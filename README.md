@@ -35,6 +35,8 @@ HomeServer
 - [Editable HS3 format notes](03-reconstruction/FORMAT-NOTES.md)
 - [Offline round-trip validation](04-validation/ROUNDTRIP.md)
 - [Windows compiler validation and QuadConfig prerequisites](04-validation/WINDOWS-COMPILER.md)
+- [QuadConfig function-template metadata](03-reconstruction/QUADCONFIG-TEMPLATES.md)
+- [QuadConfig addon diagnostics](04-validation/ADDON-DIAGNOSTICS.md)
 
 These notes record verified observations and unresolved hypotheses separately. They do not constitute a complete recompiler or a production-ready backup.
 

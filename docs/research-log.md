@@ -117,3 +117,11 @@ A disposable Windows Server 2022 CI pilot established:
 - The installer process returned exit code 0, but the first job did not progress beyond its combined installation/discovery/firewall step during observation. The exact blocking operation is unknown.
 
 A second pilot separates installation, executable discovery, firewall configuration and UI inspection, with bounded timeouts and explicit diagnostics. It has started; successful Expert UI automation and a new HST export are not yet established. No installation-specific project is used in this initial control. See [Windows compiler validation](../04-validation/WINDOWS-COMPILER.md) for the experimental protocol and acceptance gates.
+
+## Windows UI and QuadConfig dependency experiments — 2026-12-03
+
+The revised disposable Windows CI pilot completed installer execution, executable discovery and outbound firewall setup. Expert 4.4 opened an offline reconstructed project; the transfer command started separate QuadConfig and transfer processes. A modal Addon Import window disabled the main Expert form. Repeated observations of this unchanged window were stopped early in the next experiment rather than treated as compiler progress.
+
+The shared standard template library under Public Documents contained all six referenced function-template IDs and all referenced slot names. The project companion packages taken from a separate native sample did not include those exact identifiers. Staging the six verified vendor packages locally into a disposable project did not clear the import modal. No new complete QC HST was generated in these experiments. No physical deployment was attempted.
+
+A file/registry lookup tracing experiment using signed Microsoft Process Monitor has been initiated; results are pending. The exact unresolved dependency and its lookup location are not yet established. See [template metadata](../03-reconstruction/QUADCONFIG-TEMPLATES.md) and [addon diagnostics](../04-validation/ADDON-DIAGNOSTICS.md). Only generic observations are added here; no installation-specific project data or raw trace is published.

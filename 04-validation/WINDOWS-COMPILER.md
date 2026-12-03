@@ -30,12 +30,12 @@ Keep UI inspection and export timeouts bounded. Log stage transitions, errors an
 | Official archived Expert installer signature | Valid |
 | Official Muster archive contains generated QC XML | Verified |
 | Installer process | Exit code 0 observed |
-| Installed executable discovery and GUI | Pending confirmation |
-| QuadConfig open/save | Not demonstrated |
+| Installed executable discovery and Expert GUI | Verified in disposable Windows CI |
+| QuadConfig open/save | Process starts; Addon Import modal blocks further progress |
 | Fresh native QC regeneration and HST export | Not demonstrated |
 | Reconstructed project QC round-trip | Not demonstrated |
 
-The first CI attempt stalled after the installer exit message in a combined step. A revised pilot logs executable discovery and outbound firewall setup separately. Hosted runner GUI access and legacy component compatibility are still open questions. This is a research protocol, not a released automated compiler or proof of recovered functionality.
+The first CI attempt stalled after the installer exit message in a combined step. Separating executable discovery, firewall setup and UI inspection allowed the installed Expert GUI to be reached and an offline project to be opened. The QuadConfig subprocess starts, but its Addon Import modal blocks the transfer dialog. The required standard function-template IDs and slot names were found in Public Documents; copying verified packages into a disposable project did not clear the modal. See [template notes](../03-reconstruction/QUADCONFIG-TEMPLATES.md) and [addon diagnostics](ADDON-DIAGNOSTICS.md). A native positive QC regeneration control and a complete reconstructed QC export remain unverified. This is a research protocol, not a released automated compiler or proof of recovered functionality.
 
 ## Acceptance
 

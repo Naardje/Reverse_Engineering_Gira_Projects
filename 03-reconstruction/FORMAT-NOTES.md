@@ -71,3 +71,5 @@ The original source project may also have companion folders and files (e.g. hs_d
 - The Expert transfer checkbox was actually enabled in the tested UI. The missing .NET 3.5 prerequisite prevented QuadConfig opening; whether this explains the missing export remains a hypothesis pending a positive control.
 
 See [Windows compiler validation](../04-validation/WINDOWS-COMPILER.md). The public generator is still pending.
+
+The subsequent Windows CI pilot reached the installed Expert GUI and QuadConfig Addon Import dialog. All six referenced template identifiers and slot names were found in the official installed library, but copying the packages into the disposable project did not resolve the modal. See [QuadConfig templates](QUADCONFIG-TEMPLATES.md). The root cause and complete QC generation remain unverified.

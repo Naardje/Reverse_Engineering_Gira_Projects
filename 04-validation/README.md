@@ -5,3 +5,5 @@
 **Status: planned. No implementation published yet.**
 
 Goal: verify whether reconstructed projects open in the appropriate Gira Expert version and compare their contents with the available source data. Document omissions and uncertainties. Offline validation only; no upload to a production HomeServer.
+
+Research: [round-trip validation](ROUNDTRIP.md), [Windows compiler](WINDOWS-COMPILER.md) and [QuadConfig addon diagnostics](ADDON-DIAGNOSTICS.md).
