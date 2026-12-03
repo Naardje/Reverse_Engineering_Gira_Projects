@@ -18,3 +18,4 @@ backups/
 captures/
 __pycache__/
 .venv/
+HS-Recovery-*/
