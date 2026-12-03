@@ -57,3 +57,16 @@ In the public vendor sample, all 183 generated client tag targets matched native
 Static evidence and a public legacy example establish source web-request families 22700/22701 and runtime families 8130/8131/8132. The candidate uses these source families, preserving request payload data and response matching structure locally, with documentation-only network destinations. Command triggers have not been reconstructed. No production endpoints, credentials or payloads are published.
 
 The combined V4 candidate has passed structural source checks, not Expert compilation. The previous compiled V3 remains the reference. No new behavior has been validated on hardware.
+
+## V4 round-trip result — 2026-12-03
+
+Expert 4.4 compiled the combined probe successfully. Direct inspection of the resulting HST (full transfer mode, TT=ALL) confirmed:
+
+- Source gateway setting 10044 with column 5 enabled produced runtime 8180, matching the reference record. The two external object flags at runtime columns 20 and 21 now match all 614 original external objects.
+- Of 11,052 investigated external-object field values (18 per object), 11,036 match the original reference. The 16 outstanding external reference values at column 19 and one additional internal reference were not restored by the proposed source column 20 mapping.
+- All 167 alias records and all ordinary logic runtime record families 5001–5012 and 6001/6003/6004/6005 are unchanged as exact record multisets from V3.
+- All 15 web request definitions, 135 request segments and 45 response segments match the reference using sorted-record checksums, excluding the deliberately substituted documentation-only destination in the 8130 records. Original triggers remain unresolved.
+- No QuadClient registry or client project files were present in the nested HST archive. The companion XML was therefore not demonstrated to compile. Full transfer mode was already selected. Actual local placement, QuadConfig loading/saving, and any required export/activation step remain to be checked.
+- The internal object count decreased from 93 to 78, exactly the 15 intentionally removed generated placeholders. QuadClient did not regenerate them in this export. The 10 additional native system objects remain unresolved.
+
+The V4 STAMM.DAT is 166,650 bytes. These observations are offline structural results, not evidence of physical equivalence or production readiness.
