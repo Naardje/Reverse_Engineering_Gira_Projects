@@ -1,6 +1,7 @@
 # Reverse Engineering Gira Projects
 
 Independent, open-source research and recovery tools for authorized owners and maintainers of Gira HomeServer installations whose original engineering projects are missing.
+I went crazy because my installer fled to the Bahamas and didn't provide the original HS3 file.
 
 ## Recovery roadmap
 
