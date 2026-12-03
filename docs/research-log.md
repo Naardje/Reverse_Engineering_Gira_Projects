@@ -70,3 +70,17 @@ Expert 4.4 compiled the combined probe successfully. Direct inspection of the re
 - The internal object count decreased from 93 to 78, exactly the 15 intentionally removed generated placeholders. QuadClient did not regenerate them in this export. The 10 additional native system objects remain unresolved.
 
 The V4 STAMM.DAT is 166,650 bytes. These observations are offline structural results, not evidence of physical equivalence or production readiness.
+
+## V5 combined probe — source checks, not yet compiled
+
+A supplied native sample QuadConfig directory confirmed that project.xml is accompanied by experte/links.lst (source object references) and transfer/co.lst (runtime-ID to source-ID translation), as well as separate archive, sequence, camera archive, message, scene and plug-in registries. The observed sample has 228 source reference rows and 312 object translation rows. A matching project directory basename is necessary; the exact compiler prerequisites are still being tested.
+
+The separate QuadClient transfer option is documented by the vendor. Static inspection of the Expert UI setter and source serializer/parser suggests the option is stored in the general settings record at zero-based column 11; this value was already enabled in V4. The absence of QuadClient files in V4 therefore cannot be explained solely by that flag.
+
+The 17 remaining field-19 discrepancies are now suspected to be retentive-memory keys rather than references to other communication objects. Static compiler evidence reads source column 19 as a boolean gate and appends the integer from source column 20 directly. V5 restores the original numeric keys without ID remapping and sets the boolean. This hypothesis still needs an HST round-trip.
+
+The ten additional internal objects were duplicates of the last ten of the 46 native system objects, not ten newly discovered roles. The V5 probe merges the duplicate source IDs into the native roles and rewrites known graph references. It retains all 167 aliases and 32 ordinary logic blocks after semantic source normalization. The expected ordinary runtime object count is now 682 (614 external and 68 internal), with 15 generated objects pending QuadClient compilation.
+
+The experimental companion directory includes 234 source link rows covering 222 direct client IDs, 682 candidate translation rows, empty unused transfer lists, and a synthetic offline-only test user. No real credentials, rights or installation data are included in this public log. The source schema and generation of 15 additional client-linked objects remain unvalidated. Network commands are preserved; their original trigger bindings are not established, and no fabricated triggers were added.
+
+No V5 HST has been produced yet. These are structural checks on an offline candidate, not an assurance of runtime behavior.
