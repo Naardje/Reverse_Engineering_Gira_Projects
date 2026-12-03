@@ -45,3 +45,15 @@ V1 to V2: 614 object rows changed (632 field values), project metadata and compi
 - Build a generic decoder, editable project generator and semantic comparison suite using synthetic fixtures. A recovered project should open and export offline before a human reviews a separate migration/rollback plan.
 
 No public recompiler implementation is claimed by this log. See [decoding](../02-decoding/FORMAT-NOTES.md), [reconstruction](../03-reconstruction/FORMAT-NOTES.md) and [validation](../04-validation/ROUNDTRIP.md).
+
+## V4 combined probe — candidate, not yet validated
+
+A subsequent static compiler inspection corrected the gateway hypothesis: source record 10044 is converted into runtime 8180 when enabled; the source enable field is tentatively identified as zero-based column 5. Runtime 4100 instead originates from source 16200 (archive-related). The prior V3 notebook observation of the missing 4100 record was real, but its association with the gateway was incorrect.
+
+The next offline source probe combines gateway enablement, candidate object-reference reconstruction (source column 20 referencing a source object ID; expected runtime field 19), a client registry reconstruction and web-request source definitions. Runtime fields 20/21 still require a compiler test.
+
+In the public vendor sample, all 183 generated client tag targets matched native communication-object source IDs. The source QuadClient XML uses device attributes with a template identifier, subtype and slot attributes prefixed with tpl_. The private V4 candidate remaps client-linked object IDs and all known source references together, retaining the original alias address pairs and all ordinary logic records after inverse ID normalization. Its companion XML is experimental; it has no real user accounts or restored permissions. Generated color-related objects and unused client tags need separate validation.
+
+Static evidence and a public legacy example establish source web-request families 22700/22701 and runtime families 8130/8131/8132. The candidate uses these source families, preserving request payload data and response matching structure locally, with documentation-only network destinations. Command triggers have not been reconstructed. No production endpoints, credentials or payloads are published.
+
+The combined V4 candidate has passed structural source checks, not Expert compilation. The previous compiled V3 remains the reference. No new behavior has been validated on hardware.
