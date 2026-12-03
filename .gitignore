@@ -1,0 +1,20 @@
+# Private HomeServer project data and network captures
+*.dat
+*.hs3
+*.hs4
+*.hst
+*.zip
+*.pcap
+*.pcapng
+*.log
+*.key
+*.pem
+.env
+.env.*
+config.local.*
+credentials*
+output/
+backups/
+captures/
+__pycache__/
+.venv/
