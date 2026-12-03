@@ -24,9 +24,18 @@ HomeServer
 | Step | Component | Status |
 | --- | --- | --- |
 | 01 | [PRG.DAT extraction](01-extraction/) | Available — experimental v0.1.0; LAN hardware test pending |
-| 02 | [Project data decoding](02-decoding/) | Planned |
-| 03 | [Editable project reconstruction](03-reconstruction/) | Planned |
-| 04 | [Offline Expert validation](04-validation/) | Planned |
+| 02 | [Project data decoding](02-decoding/) | Format research documented; public implementation pending |
+| 03 | [Editable project reconstruction](03-reconstruction/) | Offline prototypes compiled; public implementation pending |
+| 04 | [Offline Expert validation](04-validation/) | Round-trip method documented; public implementation pending |
+
+## Research notebook
+
+- [Chronological research log](docs/research-log.md)
+- [Compiled format notes](02-decoding/FORMAT-NOTES.md)
+- [Editable HS3 format notes](03-reconstruction/FORMAT-NOTES.md)
+- [Offline round-trip validation](04-validation/ROUNDTRIP.md)
+
+These notes record verified observations and unresolved hypotheses separately. They do not constitute a complete recompiler or a production-ready backup.
 
 ## Getting started
 
