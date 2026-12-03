@@ -59,3 +59,15 @@ Graph reconstruction used explicit runtime-to-source maps and worksheet grouping
 7. Require an Expert HST and semantic comparison before marking a candidate verified.
 
 The original source project may also have companion folders and files (e.g. hs_dat, quadconfig, visualization designs and project metadata). A standalone HS3 is not guaranteed sufficient for complete recovery. No complete public generator exists yet.
+
+
+## Additional compiler-confirmed observations (V4–V6)
+
+- Source 10044 with zero-based field 5 enabled produces runtime 8180 (communication-object gateway). Runtime 4100 is archive-related, not the gateway.
+- External object runtime fields 20 and 21 match the reference after gateway activation; their independent meaning is not fully established.
+- Source external-object column 19 is the retentive-key enable gate; column 20 supplies the numeric key emitted in runtime field 19. V5 restored the 17 reference keys without treating them as object IDs. Preserve the actual numeric value; this does not restore stored remanent values.
+- Preserve native system-object roles instead of adding duplicate IDs for the same roles. The V5 round-trip removed ten duplicates of template system objects and matched the ordinary runtime object table.
+- Native QuadConfig companions include project.xml, experte/links.lst and transfer/co.lst, among additional registries and template packages. Source and runtime identifiers must be mapped coherently. The actual matching project directory and native QuadConfig open/save/export must be checked. Supplying the native template packages alone did not make QC appear in the V6 HST.
+- The Expert transfer checkbox was actually enabled in the tested UI. The missing .NET 3.5 prerequisite prevented QuadConfig opening; whether this explains the missing export remains a hypothesis pending a positive control.
+
+See [Windows compiler validation](../04-validation/WINDOWS-COMPILER.md). The public generator is still pending.

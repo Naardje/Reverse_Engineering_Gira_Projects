@@ -94,3 +94,26 @@ The ordinary logic still has 32 instances. Normalizing the compiler's new instan
 No QuadClient members are present. The 15 generated communication objects and six generated logic instances remain absent. The full native sample companion archive contains 39 function-template packages, 17 plug-in-template packages, one menu-template package, generated logic files, project identity and transfer administration, in addition to the QC source and translation registers. Both native sample HSTs previously exported using the same Expert version also lack QuadClient members, despite the full sample structure being available. All these HSTs report the same firmware indicator. This means there is not yet a positive QC compiler control from that local installation.
 
 Static inspection shows the compiler gates QC transfer on a capability property in addition to the project transfer switch. The property reader recognizes a qc=y marker in dat/prop.dat. This is diagnostic evidence, not an instruction to alter a firmware or capability setting. Verify official installed firmware/Expert support and the native sample behavior. A companion-only isolation probe retains the exact validated V5 source bytes and adds native template packages and empty working directories from the user's local reference. Do not copy stale generated logic, original sample identity or cached transfer credentials. No hardware writes or production deployment.
+
+
+## V6 companion-only experiment and settings audit — 2026-12-03
+
+The V6 probe retained exactly the V5 HS3 bytes and supplied the additional native template packages and working directories. Expert exported a full HST, but the nested archive still contained the same 287 member names, with no QuadClient members. STAMM.DAT remained 166,038 bytes; the V5/V6 functional numeric record multisets were unchanged. The ordinary object table (682 records), alias table (167), retentive keys (17) and ordinary logic (32 instances) remain the verified subset. No conclusion that the reconstructed QuadConfig XML is correct follows from this experiment.
+
+The official 4.4 help documents two distinct controls: Project > Interface > transfer QuadClient data, and the selection of hsupload directories. Both the QuadClient switch and All directories were selected in the actual Expert UI. Full transfer to file was also selected. These settings alone therefore did not solve the observed omission. The generated Expert project documentation is useful for inventorying project options, but it does not enumerate every QuadConfig or export setting. Check the actual UI and companion directory associated with the opened HS3 basename.
+
+A previously captured live debug list provided a separate read-only historical reference. Its aggregate Stammdaten counts agree with the decoded PRG.DAT: 697 objects, 167 aliases, 87 module definitions and 38 logic instances. The original system reported six telegrams per second and a USB KNX interface, corroborating the recovered settings. The debug list also provides individual logic-module checksums, generated-module versions, scan results, memory and archive status, and separate communication-object and client gateway statistics. These are valuable independent evidence, not editable project source. No raw debug list, private endpoint, identity, login data or installation-specific address mapping is published.
+
+The original client gateway was active. Its protocol and object registry must be distinguished from the graphical client interface: a replacement client may still depend on the original gateway mapping and access semantics. The separate communication-object gateway is not automatically a drop-in replacement. The 15 generated communication objects and six generated logic instances still require verification.
+
+## Windows compiler environment — 2026-12-03
+
+The local Expert installation displayed a missing .NET Framework 3.5 message when opening QuadConfig. An ordinary-user attempt to enable the Windows feature failed with DISM error 740 (elevation required), and the registry installation value was absent. The native sample also failed to produce QuadClient files in that environment. This makes missing runtime support a plausible explanation for the negative QC results, not a proven root cause.
+
+A disposable Windows Server 2022 CI pilot established:
+- NET-Framework-Core reports Installed, registry Install=1, Version=3.5.30729.4926, SP=1.
+- The archived official Expert 4.4 installer was downloaded and its Authenticode status was Valid.
+- The unmodified official English Muster archive already contains a client_project.xml (43,162 bytes).
+- The installer process returned exit code 0, but the first job did not progress beyond its combined installation/discovery/firewall step during observation. The exact blocking operation is unknown.
+
+A second pilot separates installation, executable discovery, firewall configuration and UI inspection, with bounded timeouts and explicit diagnostics. It has started; successful Expert UI automation and a new HST export are not yet established. No installation-specific project is used in this initial control. See [Windows compiler validation](../04-validation/WINDOWS-COMPILER.md) for the experimental protocol and acceptance gates.

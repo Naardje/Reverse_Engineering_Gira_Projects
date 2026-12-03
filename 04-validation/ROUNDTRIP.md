@@ -2,7 +2,7 @@
 
 The intended loop is PRG.DAT -> decoded records -> HS3 -> Expert transfer to file -> HST -> STAMM.DAT -> semantic diff.
 
-The three observed transfer HST files are ZIP archives with info.dat and hs.dat; hs.dat is itself a ZIP containing stamm.dat and other members. Parse in memory with size limits. Never extract untrusted paths directly, and never execute contents. Some other HST files are function-template archives; reject unexpected structures rather than assuming every HST is a whole-project export.
+The observed whole-project transfer HST files are ZIP archives with info.dat and hs.dat; hs.dat is itself a ZIP containing stamm.dat and other members. Parse in memory with size limits. Never extract untrusted paths directly, and never execute contents. Some other HST files are function-template archives; reject unexpected structures rather than assuming every HST is a whole-project export.
 
 ## Semantic comparison
 
@@ -13,7 +13,7 @@ The three observed transfer HST files are ZIP archives with info.dat and hs.dat;
 - Compare metadata separately from functional records; report unknown record families.
 - Inspect client registry references, access semantics and other runtime functions. Do not publish actual fixture data.
 
-V3 was successfully compiled offline; V1/V2/V3 were directly re-inspected for this notebook. It is not a production-ready backup. The compiler warning for disabled communication object gateway, missing reference fields, unresolved client communication layer and generated logic remain blockers.
+V1 through V6 were exported offline. V4 verified gateway enablement; V5 restored the 17 retentive keys and removed ten duplicated native system roles. V5/V6 match the 682 ordinary object records and 167 alias records in the reference by sorted-record comparison. The 32 ordinary logic instances match normalized input/output bindings and constant commands, but four door-communication auxiliary indices remain unresolved. The 15 generated objects, six generated logic instances and client communication layer are not restored in the exported HST. No positive native QC compiler control has been obtained from the local installation. See [Windows compiler validation](WINDOWS-COMPILER.md) and the [research log](../docs/research-log.md).
 
 ## Acceptance levels
 
