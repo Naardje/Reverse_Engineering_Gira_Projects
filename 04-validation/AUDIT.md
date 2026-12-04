@@ -1,0 +1,65 @@
+# Auditing an Expert HST export against a program download
+
+[Back to step 04](README.md)
+
+This page describes how a reconstructed project's HST export was audited against the decoded program download of the original device (PRG.DAT) before a first transfer. The method is generic. No installation data is published here.
+
+The audit found one real defect that the earlier record comparisons had missed: the QuadClient login users. That is the main reason to audit the whole archive and not only the record types that were changed.
+
+## What to compare
+
+An HST is a ZIP with a nested `hs.dat` ZIP. Compare every part of it, not only `stamm.dat`:
+
+1. `stamm.dat`, every record type, as multisets of lines.
+2. The logic records (6001–6005), as a circuit (see below).
+3. Every archive member that also exists in the program download, by content hash.
+4. The QuadClient files: `client_project.xml` (devices, connections, navigation) and `opt/quad/system/*.txt` (registers and **users**).
+
+## Pitfalls in the line comparison
+
+- **Comments.** Expert writes section comment lines (`# ...`) into `stamm.dat`, and it appends comments to many logic-definition lines (`5002|9001|1|0      # Eingang`). The decoded program download has no comments. Its lines keep the padding spaces in front of where the comment was.
+- **Trailing spaces.** A naive "strip the comment and compare" check can fail in either direction. Compare a reference line `L` with an export line `X` as equal when `X == L.rstrip()`, or when `X` starts with `L` and the remainder is whitespace followed by `#`. Do not strip `#` from records whose payload can legitimately contain it (Python code in 5012, text records).
+- **Generated timestamp.** Record 1005 is the export timestamp. It always differs.
+
+## Logic: compare the circuit, not the numbering
+
+Expert renumbers logic block instances (6001) on every compilation, so the 6003/6004/6005 lines differ textually even when nothing changed. Treat the logic as a graph:
+
+| Record | Meaning |
+| --- | --- |
+| `6001|instance|module|key|0` | block instance |
+| `6003|instance|input|x|1|value` | constant input |
+| `6003|instance|input|x|2|object` | input from a communication object |
+| `6003|instance|input|x|3|src_instance|src_output` | input from another block's output |
+| `6004|instance|output|object` | output to a communication object |
+| `6005|instance|output|a|b|object|flag` | output to an object, with a send flag |
+
+[logic_isomorphism_check.py](logic_isomorphism_check.py) matches instances by colour refinement (module, constants, object links, inter-block links) and then verifies an exact bijection of all records. In the audited project, all blocks, inter-block links, constants, objects and flags matched under a renumbering.
+
+One field did not follow the renumbering. For imported (HSL) modules, the third field of 6001 holds a key that differed between the original and the export (a contiguous range instead of a gapped range). It is not the order of the module definitions (5001). It is probably an editor-assigned key (for example for retentive storage). Its effect was not tested.
+
+## Archive members
+
+- **Path normalisation.** The program download stores design icons as `D1024V/<file>`, while the HST uses `dat/ico/D1024V/<file>` and backgrounds under `dat/bg/<design>/`. Normalise the paths (drop `dat/`, `ico/`, `bg/`) before comparing.
+- **Extra HST-only members.** `stamm.dat`, `version.dat`, `data.bef`, `putemerg.dat` and the `isdn/*.isdn` voice files exist only in the HST. They are expected.
+- **QuadClient users.** `opt/quad/system/user_stamm.txt` holds the QuadClient login users (see [format notes](../03-reconstruction/FORMAT-NOTES.md#visualisation-design-and-homeserver-users)). A reconstruction built on a neutral QuadConfig project compiled a placeholder user here, although every HomeServer user record (8005/8006/8013) matched. Only the byte comparison of this member revealed it.
+
+## Retentive memory backup
+
+HS Transfer's "Save retentive memory" downloads a small `.dat` file. As observed:
+
+- a 12-byte header (including a little-endian length of the remaining data);
+- 33 further bytes;
+- a gzip stream (stored file name `ph`).
+
+The decompressed payload contains embedded files with their paths, among them `PLUGINS/USERDEF/USERDEF<n>.DAT` (plug-in user configuration) and `SETTINGS/USERGROUP_<n>.XML` (QuadClient user-group settings). It also contains retentive values. Take this backup before a transfer: per the vendor documentation, it can only be restored while the same project is running.
+
+## HS Transfer notes
+
+The stand-alone HS Transfer program (shipped with Expert under `tools\hstransfer`) transfers an HST that Expert saved with "Save in file", without Expert being installed.
+
+- Its documentation describes no command-line options. Scripted use therefore needs UI automation or a reimplementation of the protocol.
+- It connects to the device's configured HTTP port. The login user must have administrator rights, and the user name and password are case-sensitive.
+- Use the mode "images + data + voice messages" for a first transfer, or after design or QuadConfig changes. "Delete retentive memory" also deletes user-entered QuadClient settings.
+
+These results are structural comparisons, not proof of runtime equivalence.

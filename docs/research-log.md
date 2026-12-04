@@ -165,3 +165,18 @@ Controlled recompilations on the disposable Windows runner (one change per run, 
 - **Field mapping by comparison.** Process Monitor traces of Expert's file lookups (design folder, visu background folder) and screenshots of Expert's modal messages identified missing companion files faster than guessing.
 
 No installation-specific data, credentials or vendor files are published. Results are structural comparisons, not proof of runtime equivalence. No hardware was contacted.
+
+## Time zone, QuadClient users and pre-transfer audit — 2026-12-04 (continued)
+
+- **Settings confirmed.** Router mode 6 compiles to runtime 3 and enables the device-portal record. In the 4.4 network record, the router address, router DNS and device-portal server and name are fields 20–24. The IP interface (10031) compiles to 8119.
+- **Time zone.** The time zone is record 10046 (Project > Other > Time zones), with a key from `tz.dat`. It was located through the order of the Other pages, after two attempts in the wrong record (10039), which Expert stored but did not compile. `tz.dat` ships per language under `dat\de` and `dat\en`.
+- **Audit.** A full audit of the HST against the decoded program download is described in [audit notes](../04-validation/AUDIT.md). The results:
+  - all non-logic records matched line by line, apart from Expert's comments;
+  - the logic was the same circuit under a renumbering ([check script](../04-validation/logic_isomorphism_check.py));
+  - all but one shared archive member were byte-identical.
+
+  The audit found that the QuadClient login users (`user_stamm.txt`) still came from the neutral QuadConfig base project. They had passed unnoticed because every HomeServer user record matched. After the users were set in quadconfig/project.xml, the member was byte-identical.
+- **Remaining known differences.** Two unmapped user permission flags, a key field of imported logic modules, and features that were deliberately left out.
+- **Before transfer.** A retentive-memory backup was taken with HS Transfer. Its container format is noted in the audit page.
+
+No installation-specific data, credentials or vendor files are published. Results are structural comparisons, not proof of runtime equivalence.

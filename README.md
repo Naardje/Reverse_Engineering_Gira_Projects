@@ -37,6 +37,7 @@ HomeServer
 - [Windows compiler validation and QuadConfig prerequisites](04-validation/WINDOWS-COMPILER.md)
 - [QuadConfig function-template metadata](03-reconstruction/QUADCONFIG-TEMPLATES.md)
 - [QuadConfig addon diagnostics](04-validation/ADDON-DIAGNOSTICS.md)
+- [Auditing an HST export against a program download](04-validation/AUDIT.md)
 
 These notes record verified observations and unresolved hypotheses separately. They do not constitute a complete recompiler or a production-ready backup.
 

@@ -80,13 +80,19 @@ Established by controlled recompilation on a disposable runner and by comparing 
 
 | Source record | Runtime record | Confirmed fields |
 | --- | --- | --- |
-| 10006 network | 8007 | 2 IP address, 3 netmask, 4 internet access type, 5 default gateway, 6 DNS 1, 7 DNS 2, 32 HTTP port. The 4.4 record has 34 fields, one more than older sample projects, so do not copy field positions from an older project. |
+| 10006 network | 8007, 4047 | 2 IP address, 3 netmask, 4 internet access type, 5 default gateway, 6 DNS 1, 7 DNS 2, 20 router address, 21/22 router DNS 1/2, 23 device-portal server, 24 device-portal name, 32 HTTP port. The 4.4 record has 34 fields, one more than older sample projects, so do not copy field positions from an older project: with the older positions Expert reports "Invalid DNS server". Fields 23/24 compile to runtime 4047 (`server|name`). |
 | 10010 time server | 4048 | 2 enable, 3 daily sync time (`hh:mm`), 4 interval, 5 server 1, 6 server 2 |
 | 22700 IP endpoint | 8130 | host and port as stored; the endpoint's message segments (22701) compile to 8131/8132 |
 | 16200 data archive | 4100 | `16200|ID|NAME|SIZE|A|1|B|N` compiles to `4100|index|SIZE|A|B|N` |
+| 10031 IP interface (UDP) | 8119 | 5 enable; the three port fields are kept as stored |
+| 10046 time zones (Project > Other > Time zones) | 8210 | `10046|0|0|0||1|Zxx`: 5 "use own time zone", 6 the zone key from `tz.dat`. Expert writes the zone's POSIX string to 8210. The record is absent from a new project until the setting is used. The neighbouring record 10039 is not the time zone: a key or string stored there is kept but not compiled. |
 | 10047 TK-IP gateway | 8220 | 5 enable, 6/7 status objects, 8 IP, 9 TK port, 10 HS port, 11 user, 12 password. Enabling it without IP and credentials fails validation ("user name and password must be specified", "invalid IP address or IP port"). It is not the device portal. |
 
-Internet access type (10006 field 4) follows the order of the Expert UI list: 0 no access, 1–4 ISDN variants, 5 router on demand (portal), 6 router permanent connection (portal), 7 dedicated line. Values 1–4 activate ISDN validation (USB-ISDN adapter, MSN, provider number, ISDN monitoring times), so an ISDN value fails on a system without ISDN data. The runtime 8007 field 0 uses a different enumeration than the source field. A router value is still being verified against the runtime value, and so is the field that carries the device-portal server and name (runtime 4047).
+Internet access type (10006 field 4) follows the order of the Expert UI list: 0 no access, 1–4 ISDN variants, 5 router on demand (portal), 6 router permanent connection (portal), 7 dedicated line. Values 1–4 activate ISDN validation (USB-ISDN adapter, MSN, provider number, ISDN monitoring times), so an ISDN value fails on a system without ISDN data. The runtime 8007 field 0 uses a different enumeration than the source field: source value 6 (router, permanent connection) compiles to runtime 3. The device portal (runtime 4047) is written only when a router mode is selected.
+
+The records under Project > Other follow the order of the UI pages: additional settings, user groups, error times, status objects, AGFEO system, coordinates (10037), global library (10045, `[@GLOB]`), time zones (10046) and DCS-IP gateway (10047). This order was used to locate the time-zone record.
+
+`tz.dat` is installed per language under `dat\de\` and `dat\en\` (not in `dat\` as the help says). Its format is `Zxx|description|POSIX TZ string`. Several keys can share one POSIX string (different city lists), so the key cannot be derived from a runtime 8210 value alone; any key with the same string compiles to the same runtime record.
 
 ## Visualisation design and HomeServer users
 
@@ -117,7 +123,8 @@ Internet access type (10006 field 4) follows the order of the Expert UI list: 0 
   - 31 is the start page;
   - fields 21 and 36 must stay 0, otherwise Expert reports that the IP release is missing.
 
-  The remaining permission flags are only partly mapped.
+  The remaining permission flags are only partly mapped. Two runtime flags (8005 last field, 8013 field 7) could not be reproduced from any tested source field (13001 fields 20 and 32–35 had no effect).
+- **QuadClient users are separate.** The QuadClient login users are not the HomeServer users above. They come from `<users>` in quadconfig/project.xml (`<user id caption name path pw usergrp su rsy rsu rno />`) and are compiled into `opt/quad/system/user_stamm.txt` as `"name"|"pw"|usergrp|su|rsy|rsu|rno` (CRLF), with `su` written as 1/0. User-group captions are not compiled into the runtime. A reconstruction that starts from a neutral QuadConfig project must therefore replace `<users>` explicitly, or the QuadClient app cannot log in even though every HomeServer user matches.
 - **Runtime visu element encoding (8038), partial:**
   - the font field is the 1-based index of the 17501 font;
   - colours are written as RGB hex, whereas the source uses Delphi TColor (BGR) integers;
