@@ -78,6 +78,9 @@ INTERPRETED = {
     '6003': 'logic instance input binding',
     '6004': 'logic instance output to object',
     '6005': 'logic instance output command',
+    '8005': 'HomeServer user (raw fields, partly interpreted)',
+    '8006': 'HomeServer user IP release (raw fields)',
+    '8013': 'HomeServer user flags (raw fields)',
 }
 
 
@@ -395,6 +398,38 @@ def parse_xml(data):
         raise DecodeError('client_project.xml is not well-formed: %s' % exc)
 
 
+def usergroup_bits(mask):
+    """User-group bitmask -> sorted 0-based bit positions (numbering of groups in QuadConfig not asserted)."""
+    if mask is None or mask < 0:
+        return []
+    return [i for i in range(mask.bit_length()) if mask >> i & 1]
+
+
+def parse_quad_users(data, problems):
+    """user_stamm.txt -> list of QuadClient login users.
+
+    Observed layout per line: "name"|"password"|usergroups|su|rsy|rsu|rno (see the reconstruction format
+    notes). su is the superuser flag; rsy, rsu and rno are kept as numbers without interpretation.
+    """
+    users = []
+    for n, line in enumerate(data.decode('latin1').splitlines(), 1):
+        if not line.strip():
+            continue
+        f, balanced = split_record(line)
+        nums = [as_int(x) for x in f[2:]]
+        if not balanced or len(f) != 7 or any(x is None for x in nums):
+            problems.append({'kind': 'quad_user_line_malformed', 'line': n})
+            continue
+        users.append({'name': unquote(f[0]), 'password': unquote(f[1]), 'usergroups': nums[0],
+                      'usergroup_bits': usergroup_bits(nums[0]), 'superuser': nums[1] == 1,
+                      'rsy': nums[2], 'rsu': nums[3], 'rno': nums[4]})
+    names = collections.Counter(u['name'] for u in users)
+    for name, count in names.items():
+        if count > 1:
+            problems.append({'kind': 'quad_user_duplicate', 'count': count})
+    return users
+
+
 def visibility(el):
     return {'qc': el.get('visibleinqc') == '1', 'iphone': el.get('visibleiniphone') == '1',
             'android': el.get('visibleinandroid') == '1'}
@@ -528,9 +563,53 @@ def decode_quadclient(files, objects, problems):
             'unmapped_connections': sum(l['status'] != 'mapped' for l in all_links),
             'floors': len(floors), 'rooms': len(rooms), 'function_groups': len(function_groups), 'menu_items': len(menu),
         },
-        # User names and passwords are never decoded; only the size and hash of the file are reported.
         'users_file': None if users is None else {'bytes': len(users), 'sha256': sha256(users)},
+        # Login users of the QuadClient app, including passwords: needed to rebuild the project.
+        'users': [] if users is None else parse_quad_users(users, problems),
     }
+
+
+# --------------------------------------------------------------------------- users
+
+USER_RECORDS = ('8005', '8006', '8013')
+
+
+def homeserver_users(records):
+    """HomeServer (visualisation) users: records 8005/8006/8013, raw fields.
+
+    Each user is an 8005 record (field 1 = user ID) followed by its 8006 (IP release) and 8013 records.
+    8013 field 1 is not the user ID (observed: the same value for every user), so 8006/8013 are attached
+    to the preceding 8005 by position. Only some fields are confirmed (see the reconstruction format
+    notes), so all fields are kept as written, including name, password and PIN.
+    """
+    users = []
+    for line in records:
+        f, _ = split_record(line)
+        code = f[0].strip()
+        if code not in USER_RECORDS:
+            continue
+        if code == '8005' or not users:
+            users.append({'id': as_int(f[1]) if code == '8005' and len(f) > 1 else None})
+        users[-1].setdefault(code, []).append(f)
+    return users
+
+
+def redact(projection, records, files):
+    """Copy without passwords, PINs and user records, for sharing a projection (e.g. in a bug report)."""
+    projection = json.loads(json.dumps(projection))
+    quad = projection.get('quadclient') or {}
+    for u in quad.get('users', []):
+        u['password'] = None
+        u['name'] = None
+    if quad.get('users_file'):
+        quad['users_file']['sha256'] = None        # a hash of a short file could be brute-forced
+    projection['homeserver_users'] = [{'id': u['id'], 'records': sorted(k for k in u if k != 'id')}
+                                      for u in projection['homeserver_users']]
+    projection['redacted'] = 'user names, passwords, PINs and user records removed'
+    records = [r if split_record(r)[0][0].strip() not in USER_RECORDS else '%s|<redacted>' % split_record(r)[0][0]
+               for r in records]
+    files = collections.OrderedDict((k, v) for k, v in files.items() if k != QUAD_FILES['users'])
+    return projection, records, files
 
 
 # --------------------------------------------------------------------------- projection
@@ -546,6 +625,7 @@ def decode(raw, max_inflated=MAX_INFLATED):
     rec = decode_records(records, problems)
     quad = decode_quadclient(files, rec['objects'], problems)
     objects = list(rec['objects'].values())
+    hs_users = homeserver_users(records)
     summary = {
         'records': len(records),
         'record_types': len(rec['counts']),
@@ -558,10 +638,12 @@ def decode(raw, max_inflated=MAX_INFLATED):
         'embedded_md5_failures': container['embedded_md5_failures'],
         'unresolved_record_types': len(rec['unresolved_record_types']),
         'problems': len(problems),
+        'homeserver_users': len(hs_users),
     }
     if quad:
         summary.update({'quad_' + k: v for k, v in quad['summary'].items()})
         summary['quad_registers_consistent'] = quad['registers']['sets_equal']
+        summary['quad_users'] = len(quad['users'])
     return {
         'schema': SCHEMA, 'schema_version': SCHEMA_VERSION, 'tool': TOOL, 'tool_version': TOOL_VERSION,
         'source': {'sha256': sha256(raw), 'bytes': len(raw)},
@@ -575,6 +657,7 @@ def decode(raw, max_inflated=MAX_INFLATED):
         'aliases': rec['aliases'],
         'logic': {'modules': list(rec['modules'].values()), 'instances': list(rec['instances'].values())},
         'quadclient': quad,
+        'homeserver_users': hs_users,
         'problems': problems,
         'note': 'Structural projection of a compiled program. Interpretations marked in the format notes as '
                 'provisional remain provisional; unknown records are reported, not interpreted.',
@@ -622,6 +705,8 @@ def main(argv=None):
     parser.add_argument('-o', '--output', help='write the JSON projection to this new file')
     parser.add_argument('--records', help='write the runtime records, one per line, to this new file')
     parser.add_argument('--extract', metavar='DIR', help='write every embedded file into this new directory')
+    parser.add_argument('--redact', action='store_true',
+                        help='leave out user names, passwords, PINs and user records (for sharing output)')
     parser.add_argument('--auto', action='store_true',
                         help='write projection.json, records.txt and files/ into a new PRG-Decode-<time> folder next to the input')
     parser.add_argument('--self-test', action='store_true', help='run the offline tests and exit')
@@ -644,6 +729,8 @@ def main(argv=None):
     try:
         raw = src.read_bytes()
         projection, records, files = decode(raw)
+        if args.redact:
+            projection, records, files = redact(projection, records, files)
         if args.auto:
             pathlib.Path(args.output).parent.mkdir()
         if args.output:
@@ -719,7 +806,7 @@ SAMPLE_FILES = {
     QUAD_FILES['project']: SAMPLE_PROJECT,
     QUAD_FILES['translations']: b'5001|1\n5002|2\n',
     QUAD_FILES['rights']: b'5001|1|0\n5002|1|0\n',
-    QUAD_FILES['users']: b'secret-user-line\n',
+    QUAD_FILES['users']: b'"admin"|"secret-pw"|5|1|0|0|0\r\n"guest"|"pw2"|2|0|1|0|0\r\n',
     'D1024V/ICON.PNG': b'\x89PNG fake',
 }
 
@@ -741,6 +828,7 @@ def run_self_test():
             self.assertEqual(p['summary']['objects'], 3)
             self.assertEqual(p['summary']['aliases'], 1)
             self.assertEqual(p['unresolved_record_types'], {'1005': 1, '8999': 1})
+            self.assertEqual(p['homeserver_users'], [])
             self.assertEqual(records, SAMPLE_RECORDS)
             self.assertIn('D1024V/ICON.PNG', files)
 
@@ -775,7 +863,30 @@ def run_self_test():
             self.assertEqual(q['navigation']['function_groups'], [20])
             self.assertEqual(q['summary']['rooms'], 1)
             self.assertEqual(q['header']['temp_in']['group_address'], '1/2/1')
-            self.assertNotIn('secret-user-line', json.dumps(q))
+            self.assertEqual([(u['name'], u['password'], u['usergroup_bits'], u['superuser']) for u in q['users']],
+                             [('admin', 'secret-pw', [0, 2], True), ('guest', 'pw2', [1], False)])
+
+        def test_users_and_redaction(self):
+            recs = SAMPLE_RECORDS + ['8005|7|"name"|"pw"|"x"|0|"12345"|1', '8006|7|"10.0.0.1"|"10.0.0.9"|0|""', '8013|1|0|1',
+                           '8005|8|"n2"|"p2"|"x"|0|""|1', '8006|8|""|""|0|""', '8013|1|0|0']
+            p, records, files = decode(build_prg(recs, SAMPLE_FILES))
+            self.assertEqual(p['homeserver_users'][0]['id'], 7)
+            self.assertEqual([(u['id'], sorted(u)) for u in p['homeserver_users']],
+                             [(7, ['8005', '8006', '8013', 'id']), (8, ['8005', '8006', '8013', 'id'])])
+            r, rr, rf = redact(p, records, files)
+            dump = json.dumps(r) + ''.join(rr) + repr(list(rf))
+            for secret in ('secret-pw', 'pw2', '"pw"', '12345', '10.0.0.1', 'admin', 'guest'):
+                self.assertNotIn(secret, dump)
+            self.assertNotIn(QUAD_FILES['users'], rf)
+            self.assertIsNone(r['quadclient']['users_file']['sha256'])
+            self.assertIn('8005|<redacted>', rr)
+            self.assertEqual(p['quadclient']['users'][0]['password'], 'secret-pw')   # original untouched
+
+        def test_malformed_user_line(self):
+            files = dict(SAMPLE_FILES)
+            files[QUAD_FILES['users']] = b'"a"|"b"|x\r\n'
+            p, _, _ = decode(build_prg(SAMPLE_RECORDS, files))
+            self.assertEqual([x['kind'] for x in p['problems']], ['quad_user_line_malformed'])
 
         def test_header_checksum_is_reported_not_fatal(self):
             raw = bytearray(self.sample())

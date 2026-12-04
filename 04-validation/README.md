@@ -41,14 +41,14 @@ logic: isomorphic
 | Logic (6001–6005) | As a circuit, independent of Expert's renumbering. The result is `isomorphic`, `different` (with the instances and, where possible, the bindings that differ) or `undetermined`. 6001 field 3 is reported, not judged (see AUDIT.md). |
 | QuadClient | Functions, connections (resolved to group addresses), parameters, registers and navigation (menu, rooms, device groups, header). |
 | Archive members | By content hash after path normalisation. Expected HST-only files are listed separately. |
-| QuadClient users | Equal or not, by bytes only. User names and passwords are never decoded or reported. |
+| QuadClient users | Per user name: added, removed, or changed user group, flags or password. The file is also compared byte for byte. Passwords are compared but not written to the report. HomeServer users (8005/8006/8013) are compared as records. |
 
 ### Verification
 
 - 14 offline tests on synthetic fixtures run under `--self-test`. They cover:
   - an identical export that differs only in Expert's comments;
   - renumbered, changed and symmetric logic, plus a regression test for the defect described in AUDIT.md;
-  - object, alias, record, navigation, user-file and archive differences;
+  - object, alias, record, navigation, user and archive differences;
   - path normalisation;
   - HST against HST;
   - damaged archives;
@@ -69,7 +69,7 @@ Inputs are untrusted data. The audit:
 - never writes or extracts archive members;
 - refuses XML with a DTD or entities.
 
-**The report describes your own installation** (names, group addresses, structure). Keep it local. Git ignores `audit*.json` and `HST-Audit-*` folders.
+**The report describes your own installation** (names, group addresses, structure, and HomeServer user records including passwords where they differ). Keep it local. Git ignores `audit*.json` and `HST-Audit-*` folders.
 
 Structural equality is not proof of runtime equivalence. See AUDIT.md for the confirmation on the device, and for what the device's own checksums do and do not cover.
 

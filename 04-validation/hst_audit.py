@@ -10,7 +10,7 @@ device (PRG.DAT, see step 01) or another HST. Implements the method in AUDIT.md:
   * logic (6001-6005) as a circuit, independent of instance numbering
   * QuadClient functions and connections resolved to group addresses, registers, navigation
   * every archive member by content hash, with Expert's paths normalised
-  * the QuadClient user file by hash only (its content is never decoded)
+  * QuadClient login users by name, group and flags; passwords are compared, not reported
 
 Usage:
     python3 hst_audit.py --self-test
@@ -425,8 +425,25 @@ def compare_quad(ref, exp):
         'registers': {k: {'reference': qa['registers'][k], 'export': qb['registers'][k]}
                       for k in ('tags', 'translations', 'rights', 'sets_equal')},
         'unmapped_connections': {'reference': qa['summary']['unmapped_connections'], 'export': qb['summary']['unmapped_connections']},
+        'users': compare_users(qa.get('users', []), qb.get('users', [])),
         'navigation': nav,
     }
+
+
+def compare_users(ua, ub):
+    """QuadClient login users by name. Passwords are compared, not copied into the report."""
+    a = {u['name']: u for u in ua}
+    b = {u['name']: u for u in ub}
+    fields = ('usergroups', 'superuser', 'rsy', 'rsu', 'rno')
+    changed = []
+    for name in sorted(set(a) & set(b)):
+        diff = {f: {'reference': a[name][f], 'export': b[name][f]} for f in fields if a[name][f] != b[name][f]}
+        if a[name]['password'] != b[name]['password']:
+            diff['password'] = 'differs'
+        if diff:
+            changed.append({'name': name, 'differences': diff})
+    return {'reference': len(ua), 'export': len(ub), 'only_reference': sorted(set(a) - set(b)),
+            'only_export': sorted(set(b) - set(a)), 'changed': changed}
 
 
 # --------------------------------------------------------------------------- archive
@@ -439,7 +456,7 @@ def compare_members(ref, exp):
     expected = HST_ONLY_EXPECTED if ref['kind'] == 'prg' and exp['kind'] == 'hst' else set()
     users = None
     if QUAD_USERS in fa or QUAD_USERS in fb:
-        # Hash only: user names and passwords are never decoded or reported.
+        # Byte comparison of the whole file; per-user differences are under quadclient.users.
         users = {'reference_present': QUAD_USERS in fa, 'export_present': QUAD_USERS in fb,
                  'equal': fa.get(QUAD_USERS) == fb.get(QUAD_USERS)}
     different = [k for k in shared if fa[k] != fb[k]]
@@ -511,6 +528,10 @@ def findings(r):
             if q[part]['only_reference_count'] or q[part]['only_export_count']:
                 out.append('QuadClient %s: %d only in reference, %d only in export'
                            % (part, q[part]['only_reference_count'], q[part]['only_export_count']))
+        us = q['users']
+        if us['only_reference'] or us['only_export'] or us['changed']:
+            out.append('QuadClient users: %d only in reference, %d only in export, %d changed'
+                       % (len(us['only_reference']), len(us['only_export']), len(us['changed'])))
         for k, v in q['registers'].items():
             if v['reference'] != v['export']:
                 out.append('QuadClient register %s: %s -> %s' % (k, v['reference'], v['export']))
@@ -698,14 +719,18 @@ def run_self_test():
 
         def test_quadclient_and_users(self):
             changed = dict(files)
-            changed[prg.QUAD_FILES['users']] = b'placeholder-user\n'
+            changed[prg.QUAD_FILES['users']] = b'"admin"|"other-pw"|5|1|0|0|0\r\n"probe"|"x"|1|0|0|0|0\r\n'
             changed[prg.QUAD_FILES['project']] = files[prg.QUAD_FILES['project']].replace(b'txt="Room A"', b'txt="Room B"')
             r = pair(hst_files=changed)
             self.assertFalse(r['archive_members']['quadclient_users_file']['equal'])
             self.assertEqual(r['quadclient']['navigation']['rooms']['only_export_count'], 1)
             dump = json.dumps(r)
-            self.assertNotIn('placeholder-user', dump)
-            self.assertNotIn('secret-user-line', dump)
+            self.assertNotIn('other-pw', dump)                     # passwords compared, not reported
+            self.assertNotIn('secret-pw', dump)
+            u = r['quadclient']['users']
+            self.assertEqual((u['only_reference'], u['only_export']), (['guest'], ['probe']))
+            self.assertEqual(u['changed'], [{'name': 'admin', 'differences': {'password': 'differs'}}])
+            self.assertIn('QuadClient users: 1 only in reference, 1 only in export, 1 changed', r['findings'])
             self.assertIn('QuadClient users file differs (login users; compare in Expert/QuadConfig)', r['findings'])
 
         def test_missing_and_extra_members(self):

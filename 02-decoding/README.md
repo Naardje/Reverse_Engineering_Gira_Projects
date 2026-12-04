@@ -22,6 +22,7 @@ Only continue if all offline tests pass. On Windows, drag a `prg.dat` onto `PRG-
 | `-o FILE` | Writes the JSON projection (described below). |
 | `--records FILE` | Writes the runtime records, one per line. The format is compatible with [`logic_isomorphism_check.py`](../04-validation/logic_isomorphism_check.py) and [`hst_audit.py`](../04-validation/hst_audit.py). |
 | `--extract DIR` | Writes every embedded file into a new directory. Names that could escape it are refused. |
+| `--redact` | Leaves out user names, passwords, PINs and user records (and the user file when extracting). Use this only for output you want to share, for example in a bug report. |
 
 Output files and directories must not exist yet. The tool never overwrites anything, including the input.
 
@@ -37,15 +38,15 @@ Output files and directories must not exist yet. The tool never overwrites anyth
   - floors, rooms, function groups, menu and header tags.
 - **Problems:** duplicate IDs, references to missing objects, instances or modules, malformed register lines and unmapped connections. These are reported in `problems` instead of stopping the run.
 - **Unresolved record types:** listed with their counts, kept verbatim in `--records`, and not interpreted.
-
-The user/password file of the client is never decoded: only its size and SHA-256 appear in the output.
+- **Users:** every QuadClient login user (name, password, user-group bitmask and bit positions, superuser and the other flags) and every HomeServer user (records 8005/8006/8013, all fields as written, including name, password, PIN and IP release). This is everything needed to rebuild the users in a reconstructed project.
 
 ### Verification
 
-- 14 offline tests on synthetic fixtures run under `--self-test`. They cover:
+- 16 offline tests on synthetic fixtures run under `--self-test`. They cover:
   - pickle protocols 0–4;
   - refusal of pickles that load classes, of trailing bytes, oversize or truncated gzip, bad checksums and offsets, and duplicate embedded names;
   - reference problems and quoted pipes;
+  - user decoding and redaction;
   - contained extraction;
   - a CLI that never overwrites.
 - Against one real Gira HomeServer 4.4 program download (kept private), the decoder:
@@ -62,7 +63,7 @@ Input is untrusted data:
 - XML with a DTD or entities is refused;
 - sizes, decompression and nesting are bounded.
 
-**The projection describes your own installation** (names, group addresses, structure). Keep it local and never publish it. Git ignores `PRG-Decode-*` folders and `projection*.json` / `records*.txt` files; anything else you create is your responsibility.
+**The projection describes your own installation**: names, group addresses and structure, and by default also **all user names, passwords and PINs** in plain text, as the device stores them. Keep it local and never publish it. To share output, create it with `--redact`. Git ignores `PRG-Decode-*` folders and `projection*.json` / `records*.txt` files; anything else you create is your responsibility.
 
 Field meanings beyond those listed in the format notes remain provisional. A projection is not an editable Expert project; rebuilding one is [step 03](../03-reconstruction/).
 
