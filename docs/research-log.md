@@ -209,3 +209,16 @@ The owner's first functional tests passed. Details are in [audit notes](../04-va
 - **Correction.** For the second export, which made deliberate QuadClient fixes, the new audit found one changed logic binding that the earlier check had missed. The earlier `logic_isomorphism_check.py` had a defect that silently dropped unmatched blocks; it is fixed and now uses the same comparison. The device's per-module logic checksums stayed identical across that transfer, so they do not cover bindings. The audit notes are corrected accordingly.
 
 No installation-specific data is published.
+
+## Expert compile environment under Wine — 2026-12-04
+
+- Expert 4.4 and QuadConfig run under Wine on Linux. An HST export from a project created with Gira's sample template contains the QuadClient files. This was never achieved in the earlier hosted Windows runs, where an add-on import dialog blocked QuadConfig.
+- Requirements found:
+  - a minimal process environment for Wine;
+  - manual placement of the unpacked installer folders (program, shared documents, roaming application data);
+  - UTF-8 file names;
+  - wine-mono for the .NET parts.
+- Decompiling QuadConfig shows how Expert calls it. `transfer.exe` runs `config.exe` with a negative version argument, which loads and saves the QuadConfig project without UI. Only a project state above 2 shows the add-on dialog. It then converts `project.xml` into the `hsupload/quad` files.
+- [expert_env.py](../03-reconstruction/expert_env.py) automates setup, project creation and export to file.
+
+No installation-specific data is published.
