@@ -180,3 +180,14 @@ No installation-specific data, credentials or vendor files are published. Result
 - **Before transfer.** A retentive-memory backup was taken with HS Transfer. Its container format is noted in the audit page.
 
 No installation-specific data, credentials or vendor files are published. Results are structural comparisons, not proof of runtime equivalence.
+
+## First transfer to the original device — 2026-12-04
+
+The audited export was transferred by the owner to the original HomeServer with HS Transfer, after a retentive-memory backup. A comparison of the device's debug page before and after showed:
+
+- identical record counts for all record types, except the deliberately omitted ones;
+- identical checksums and instance counts for every logic module;
+- empty error and exception lists;
+- the configured time zone and internet-access mode applied.
+
+The owner's first functional tests passed. Details are in [audit notes](../04-validation/AUDIT.md#confirmation-on-the-device). No installation-specific data is published.

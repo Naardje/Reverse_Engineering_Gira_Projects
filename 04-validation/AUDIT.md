@@ -62,4 +62,16 @@ The stand-alone HS Transfer program (shipped with Expert under `tools\hstransfer
 - It connects to the device's configured HTTP port. The login user must have administrator rights, and the user name and password are case-sensitive.
 - Use the mode "images + data + voice messages" for a first transfer, or after design or QuadConfig changes. "Delete retentive memory" also deletes user-entered QuadClient settings.
 
-These results are structural comparisons, not proof of runtime equivalence.
+## Confirmation on the device
+
+After the audit, the export was transferred to the original HomeServer (firmware 4.4) with HS Transfer by its owner. The device's debug page, taken before and after the transfer, gives an independent check:
+
+- **Stammdaten counts:** identical for every record type, except the deliberately omitted ones.
+- **Logik-Liste:** the device computes one checksum per logic module definition, with an instance count. All of them were identical before and after the transfer. This confirms on the device that the renumbered logic is equivalent, and that the comment-only differences in `stamm.dat` are not relevant.
+- **No new errors:** Stamm-Error and Exceptions were empty after the restart. The configured time zone and internet-access mode were shown as set.
+- **Retentive memory:** loaded, not cleared.
+- **First functional tests:** passed.
+
+Before the transfer, the per-module checksums could not be reproduced from file or record hashes. Comparing the device's own checksums before and after a transfer therefore remains the practical way to verify logic equivalence on the device.
+
+These results are structural comparisons plus a functional check by the owner. They are not a formal proof of runtime equivalence.
