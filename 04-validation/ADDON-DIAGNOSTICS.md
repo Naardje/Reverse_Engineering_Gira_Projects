@@ -21,4 +21,17 @@ The official template inventory found the six referenced function-template ident
 
 The first trace experiment has been started; actual requested paths and root cause remain unverified. Keep raw traces, screenshots, registry values and real configuration data private. Export only a reviewed, sanitized technical summary. Do not copy entire system libraries blindly or alter firmware capability flags.
 
+## Outcome — 2026-12-04
+
+In the tested case the root cause was a symbol (menu) package whose version.xml contained an unescaped ampersand. QuadConfig rejected it and requested the import again on every transfer. With only that character escaped the import was retained. List-box items of the dialog could be read with LB_GETCOUNT/LB_GETTEXT messages. The QuadConfig log files under the project companion directory (quadconfig/experte/error.log, quadconfig/transfer/transfer.log) give message keys that explain why a transfer stops. Examples of keys observed:
+
+| Key | Type | Observed meaning |
+| --- | --- | --- |
+| `kwslotcon` | error | required slot of a device is not connected |
+| `kwnomenu` | warning | no QuadClient menu defined |
+| `kfnodesign`, `kwnodev`, `kwnoroom`, `kwnousers` | error / warnings | appeared together when project.xml could not be read (no design, devices, rooms or users seen) |
+| `kfexcproj` | error | exception while reading project data |
+
+See the [research log](../docs/research-log.md) for the full sequence that led to a QuadClient HST export.
+
 A successful file export is not proof of correct runtime behavior; require the [round-trip validation](ROUNDTRIP.md) gates.

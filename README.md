@@ -26,7 +26,7 @@ HomeServer
 | 01 | [PRG.DAT extraction](01-extraction/) | Available — experimental v0.1.0; LAN hardware test pending |
 | 02 | [Project data decoding](02-decoding/) | Format research documented; public implementation pending |
 | 03 | [Editable project reconstruction](03-reconstruction/) | Offline prototypes compiled; public implementation pending |
-| 04 | [Offline Expert validation](04-validation/) | Ordinary object/alias round-trip validated; QC and Windows compiler pilot pending |
+| 04 | [Offline Expert validation](04-validation/) | Object/alias round-trip validated; first QuadClient HST export from a reconstruction (navigation pending) |
 
 ## Research notebook
 

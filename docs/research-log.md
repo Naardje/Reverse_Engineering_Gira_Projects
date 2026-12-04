@@ -125,3 +125,29 @@ The revised disposable Windows CI pilot completed installer execution, executabl
 The shared standard template library under Public Documents contained all six referenced function-template IDs and all referenced slot names. The project companion packages taken from a separate native sample did not include those exact identifiers. Staging the six verified vendor packages locally into a disposable project did not clear the import modal. No new complete QC HST was generated in these experiments. No physical deployment was attempted.
 
 A file/registry lookup tracing experiment using signed Microsoft Process Monitor has been initiated; results are pending. The exact unresolved dependency and its lookup location are not yet established. See [template metadata](../03-reconstruction/QUADCONFIG-TEMPLATES.md) and [addon diagnostics](../04-validation/ADDON-DIAGNOSTICS.md). Only generic observations are added here; no installation-specific project data or raw trace is published.
+
+## First reconstructed QuadClient HST export and parameter format — 2026-12-04
+
+The disposable Windows CI pilot exported, for the first time, a full HST from a reconstructed offline project that contains QuadClient members. Four obstacles were removed in this order; each was confirmed by observation, not assumed.
+
+1. **Addon Import dialog.** A menu-symbol package in the project companion directory contained an unescaped `&` in its version.xml. QuadConfig could not parse it, so it kept asking for the import again. A copy in which only that character was escaped (`&amp;`) was imported once and the dialog did not reappear. The original package was kept unchanged for reference.
+2. **Transfer blocked by QuadConfig validation.** After the import, Expert stayed idle in its main window with "Errors found". The QuadConfig transfer log (quadconfig/transfer/transfer.log) reported `kwslotcon` (type 2, error) for devices with an unconnected required slot. Six devices were removed in the disposable copy, with the owner's explicit approval: five reconstruction-only placeholders and one device without slot links. Afterwards Expert opened the transfer dialog.
+3. **Export to file.** The local HST export is in HomeServer > Transfer project, third tab ("Save in file"), which has a path field. Save in file only; no server target was selected.
+4. **Missing device parameters.** The first export kept the 4000 objects and 4002 aliases byte-identical to the decoded PRG.DAT, but 38 QuadClient slot connections were missing. Three logic timer/instance records (6003/6004) were also missing. Cause: the reconstructed quadconfig/project.xml carried slot links but no device parameters. QuadConfig then used template defaults, and those defaults disable conditional slots (for example a dimming slot under the default mode), so those links were dropped silently. The correct attribute format was established from the QuadConfig assemblies (see [template notes](../03-reconstruction/QUADCONFIG-TEMPLATES.md#device-parameters-in-projectxml)). The parameter values were taken unchanged from the `<set>` elements of client_project.xml in PRG.DAT.
+
+The comparison against the decoded PRG.DAT after the fourth step:
+
+| Scope | Result |
+| --- | --- |
+| 4000 communication objects | 697 / 697 lines identical |
+| 4002 aliases | 167 / 167 identical |
+| Non-8xxx record type counts | all equal, except three device-settings records (portal, time server, one unidentified) absent from the reconstruction |
+| QuadClient slot connections | 244 / 247 identical; the 3 missing belong to a deliberately removed device |
+| QuadClient device parameters | 867 / 867 identical |
+
+Still missing:
+- the QuadClient navigation (menu entries, rooms and device groups), which is not yet reconstructed (Expert warns `kwnomenu`);
+- the visualisation and file-index records (8xxx) and their files;
+- network settings, which were replaced by documentation-range placeholders.
+
+Matching records are a structural result, not proof of runtime equivalence. No hardware was contacted and no real project data is published here.

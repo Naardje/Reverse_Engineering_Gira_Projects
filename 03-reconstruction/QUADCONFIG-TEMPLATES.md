@@ -34,10 +34,30 @@ All referenced slot names in that probe were found in the corresponding vendor i
 
 The standard library was present in the clean installed environment. The project companion template set from a separate sample did not contain the six exact internal identifiers. A controlled experiment copied the corresponding original vendor packages from the installed library into a disposable project's qc_hst directory after verifying identifier, version, slot names and matching SHA-256 hashes. QuadConfig still displayed the Addon Import dialog. Therefore simply supplying those six packages is not sufficient in the tested case. It does not establish whether the outstanding requirement is a symbol, plug-in, registration, path, additional template or another prerequisite.
 
+## Device parameters in project.xml
+
+Verified on Expert 4.4 by reading the managed QuadConfig assemblies (interoperability analysis; no vendor code is reproduced here) and by a successful export:
+
+| What | Source project.xml (device attribute) | Generated client_project.xml |
+| --- | --- | --- |
+| Slot link | `tpl_` + slot id, value = object id (`-` = explicitly unlinked) | `<connect slot="…" tag="…"/>` |
+| Parameter | `par_` + parameter id | `<set parameter="…" value="…"/>` |
+
+Template interface.xml declares parameters as `<parameter id="…" type="…" …>`. In the tested standard templates the ids themselves already start with `par_` (and many slot ids with `slot_`). The project attributes therefore carry a double prefix, for example `par_par_mode="2"` and `tpl_slot_dim="…"`.
+
+How the components read these values:
+- QuadConfig (config) replaces a missing or empty parameter attribute with the template default.
+- The transfer component reads the attributes as stored.
+- Template defaults can disable conditional slots. A reconstruction that omits parameters can therefore lose slot connections, and logic generated for them, without an error; only the generated client_project.xml shows it.
+- When the original compiled client_project.xml is available (for example inside a decoded PRG.DAT), its `<set>` values are the authoritative source for these attributes.
+
+An incorrectly prefixed attribute is ignored silently (the defaults apply), so verify the generated client_project.xml rather than relying on the absence of errors.
+
 ## Proposed reconstruction checks
 
 - Resolve each device's tpl attribute against locally installed template metadata; preserve the subtpl value.
 - Map each tpl_ attribute to a declared slot ID; separately verify source object type, direction, required slots, subtype and access semantics.
+- Restore every parameter as `par_<parameter id>`; compare the generated `<set>` values and `<connect>` slots with the compiled original.
 - Do not silently substitute a similar template or invent a missing slot.
 - Keep package inventory and hashes local; never distribute vendor packages or real project configuration in this repository.
 - Require fresh native QC generation and semantic validation before marking a reconstruction complete.
