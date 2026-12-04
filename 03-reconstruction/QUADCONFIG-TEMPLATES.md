@@ -53,6 +53,20 @@ How the components read these values:
 
 An incorrectly prefixed attribute is ignored silently (the defaults apply), so verify the generated client_project.xml rather than relying on the absence of errors.
 
+## Navigation, plug-ins and designs in project.xml
+
+Confirmed by decompiling the managed QuadConfig components for interoperability and by an export whose generated client_project.xml matched the reference:
+
+- **Rooms and floors.** `<floor>` and `<room>` carry `id`, `floorid`, `caption`, `usergrps`, `visible` and the client flags `qc`, `gipc`, `gac`. A room also has `ftext` (the header text used in function lists) and `bg`. The flags are parsed leniently, so write them explicitly.
+- **Room and function members.** `<roomdevice>` / `<functiondevice>` carry `deviceid`, `caption`, `usergrps`, `qc`, `gipc`, `gac`. Member and menu IDs must not collide with device IDs; allocate new IDs above the highest ID in use and update `<info mid=…>`.
+- **Functions.** `<function>` carries `id`, `caption`, `useroomtext`, `bg`, `key`.
+- **Menus.** Menu entries of list types 1/2/3/4 compile to command types 1/3/4/7. Room, function, floor and hierarchic menus have their own elements.
+- **Plug-ins.** A `<plugin>` instance (`id`, `caption`, `parent`, `quad_2_pos`, `quad_3_pos`, `usergrps`, client flags, `coCallPlugIn`) needs its project file `quadconfig/plugins/<class>_<id>.xml`. Its communication-object links go in `quadconfig/plugins/links.xml` (`<link plugin_id=… id=… type="911001"/>` for an object).
+- **Client designs.** `qcdesigns` has `design_0` … `design_6`. `design_0` is the mobile-client design and must be enabled explicitly if the original used it.
+- **Transfer log keys seen:** `kwslotcon` (unconnected required slot), `kwnomenu` (no navigation), `kfexcproj` (project.xml could not be read, for example a wrongly prefixed attribute), `kfnodesign`, `kwnodev`.
+
+When a decoded original client_project.xml is available, take navigation, plug-in instances and their links from it and compare the regenerated file. Do not infer them.
+
 ## Proposed reconstruction checks
 
 - Resolve each device's tpl attribute against locally installed template metadata; preserve the subtpl value.

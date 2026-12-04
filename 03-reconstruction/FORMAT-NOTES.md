@@ -73,3 +73,53 @@ The original source project may also have companion folders and files (e.g. hs_d
 See [Windows compiler validation](../04-validation/WINDOWS-COMPILER.md). The public generator is still pending.
 
 The subsequent Windows CI pilot reached the installed Expert GUI and QuadConfig Addon Import dialog. All six referenced template identifiers and slot names were found in the official installed library, but copying the packages into the disposable project did not resolve the modal. See [QuadConfig templates](QUADCONFIG-TEMPLATES.md). The root cause and complete QC generation remain unverified.
+
+## Project settings records (Expert 4.4, compiler-confirmed unless marked)
+
+Established by controlled recompilation on a disposable runner and by comparing an Expert-saved HS3 after manual edits in the Expert UI. Field numbers are zero-based within the source record. Values below are placeholders.
+
+| Source record | Runtime record | Confirmed fields |
+| --- | --- | --- |
+| 10006 network | 8007 | 2 IP address, 3 netmask, 4 internet access type, 5 default gateway, 6 DNS 1, 7 DNS 2, 32 HTTP port. The 4.4 record has 34 fields, one more than older sample projects, so do not copy field positions from an older project. |
+| 10010 time server | 4048 | 2 enable, 3 daily sync time (`hh:mm`), 4 interval, 5 server 1, 6 server 2 |
+| 22700 IP endpoint | 8130 | host and port as stored; the endpoint's message segments (22701) compile to 8131/8132 |
+| 16200 data archive | 4100 | `16200|ID|NAME|SIZE|A|1|B|N` compiles to `4100|index|SIZE|A|B|N` |
+| 10047 TK-IP gateway | 8220 | 5 enable, 6/7 status objects, 8 IP, 9 TK port, 10 HS port, 11 user, 12 password. Enabling it without IP and credentials fails validation ("user name and password must be specified", "invalid IP address or IP port"). It is not the device portal. |
+
+Internet access type (10006 field 4) follows the order of the Expert UI list: 0 no access, 1–4 ISDN variants, 5 router on demand (portal), 6 router permanent connection (portal), 7 dedicated line. Values 1–4 activate ISDN validation (USB-ISDN adapter, MSN, provider number, ISDN monitoring times), so an ISDN value fails on a system without ISDN data. The runtime 8007 field 0 uses a different enumeration than the source field. A router value is still being verified against the runtime value, and so is the field that carries the device-portal server and name (runtime 4047).
+
+## Visualisation design and HomeServer users
+
+- **Design reference.** A project design is referenced by `10005|ID|NAME|NAME|1|1`. On load, Expert looks for the design definition in the project companion folder `<project>\<NAME>\` (`client.hsc` plus `ico\`), not in the installation's `designs\<language>\` folder. If the folder is missing, Expert asks whether to remove the design from the project. The standard designs ship with the installer under `designs\de` and `designs\en`; the English and German copies of the same design differ.
+- **Visu backgrounds** are looked up in `<project>\<NAME>\visubg\`.
+- **Design definition.** The design definition is also stored in the HS3 as records derived from `client.hsc`, in file order. The mapping below was confirmed by recompilation, and the compiled symbol, status, box, font and text-style records were identical to a reference compiled design.
+
+| client.hsc | HS3 source |
+| --- | --- |
+| 100 / 101 image symbol | 17301 `ID|DESIGN|path|code|file|mime` |
+| 200 + 201 dynamic text | 17101 + 17102 (child rows reference the parent ID) |
+| 300 + 301 dynamic status symbol | 17201 + 17202 (image codes resolved to 17301 IDs) |
+| 400 + 401 dynamic box | 17401 + 17402 |
+| 700 font / 701 text style | 17501 (font number appended) / 17502 (font number resolved to 17501 ID) |
+| 110 / 111 / 112 / 116 symbol lists | 17302 / 17303 / 17304 / 17308 |
+| 117 default font | 17503 |
+| 0–9 header, 800 client data, 900 WAP texts | not stored; read from the design folder at compile time |
+
+  A project may override design values; for example, a font size differing from the shipped design must be carried over explicitly.
+- **Users.** A HomeServer user (source 13001, runtime 8005/8006/8013) does not compile unless all of the following exist:
+  - a transferred design ("At least one design must be transferred");
+  - a starting point, i.e. a visu page 18001, which references a background 18101 ("No starting point was assigned to the user");
+  - an IP release ("User requires an IP release").
+
+  Confirmed user fields:
+  - fields 3/4/5 become runtime 8005 fields 2/3/4;
+  - 25 is the PIN;
+  - 31 is the start page;
+  - fields 21 and 36 must stay 0, otherwise Expert reports that the IP release is missing.
+
+  The remaining permission flags are only partly mapped.
+- **Runtime visu element encoding (8038), partial:**
+  - the font field is the 1-based index of the 17501 font;
+  - colours are written as RGB hex, whereas the source uses Delphi TColor (BGR) integers;
+  - alignment is the source value plus one;
+  - the dynamic-text field is the runtime 8018 index (the design's 200-type entries, offset by the header entries).

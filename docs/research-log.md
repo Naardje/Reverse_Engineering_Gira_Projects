@@ -151,3 +151,17 @@ Still missing:
 - network settings, which were replaced by documentation-range placeholders.
 
 Matching records are a structural result, not proof of runtime equivalence. No hardware was contacted and no real project data is published here.
+
+## Project settings, design and users — 2026-12-04 (continued)
+
+Controlled recompilations on the disposable Windows runner (one change per run, each compared with the decoded original) established the following. Details are in [format notes](../03-reconstruction/FORMAT-NOTES.md#project-settings-records-expert-44-compiler-confirmed-unless-marked) and [QuadConfig notes](../03-reconstruction/QUADCONFIG-TEMPLATES.md#navigation-plug-ins-and-designs-in-projectxml).
+
+- **QuadClient.** Navigation, plug-ins and client designs regenerated identically from the reconstructed project.xml.
+- **Settings records.** The source fields for network, time server, IP endpoints, data archive and TK-IP gateway were identified. A manual edit in the Expert UI, followed by a diff of the saved HS3, was the fastest reliable way to locate a field. Marker values work only in fields that the chosen mode does not validate.
+- **Internet access.** The internet access type uses the UI list order. ISDN values activate ISDN validation and block the export.
+- **Visualisation design.** The design compiles once its folder is present in the project companion directory and its definition records are written from `client.hsc`. The compiled visualisation-design records then matched the reference.
+- **Users.** HomeServer users need a design, a starting visu page and an IP release. With these, user names, descriptions, passwords, PINs and IP releases matched the reference.
+- **Cross-check against the device's debug page.** The "Stammdaten" record counts on the HomeServer's debug page are a practical independent check. 61 of 67 record types now have identical counts. The per-module logic checksums on that page could not be reproduced from file or record hashes.
+- **Field mapping by comparison.** Process Monitor traces of Expert's file lookups (design folder, visu background folder) and screenshots of Expert's modal messages identified missing companion files faster than guessing.
+
+No installation-specific data, credentials or vendor files are published. Results are structural comparisons, not proof of runtime equivalence. No hardware was contacted.
