@@ -191,3 +191,21 @@ The audited export was transferred by the owner to the original HomeServer with 
 - the configured time zone and internet-access mode applied.
 
 The owner's first functional tests passed. Details are in [audit notes](../04-validation/AUDIT.md#confirmation-on-the-device). No installation-specific data is published.
+
+## Public decoder and audit tools — 2026-12-04 (continued)
+
+- **Decoder (step 02).** [prg_decode.py](../02-decoding/prg_decode.py) turns a PRG.DAT into a versioned JSON projection. It decodes:
+  - the container;
+  - objects and aliases;
+  - logic modules and instances with their bindings;
+  - the QuadClient layer: registers, functions with resolved connections, and navigation.
+
+  On the real program download it matched an earlier private decoder field for field.
+- **New format facts.**
+  - The first 16 bytes of PRG.DAT are the MD5 of the rest of the file.
+  - Every embedded extent carries its own MD5 and length.
+  - Directory group 1 holds the design background, and group 3 the voice messages (`V0`…`V9`, `VPIN`). These are byte-identical to the HST's `dat/bg/` and `dat/isdn/*.isdn` members, which earlier notes had listed as HST-only.
+- **Audit (step 04).** [hst_audit.py](../04-validation/hst_audit.py) automates the audit method. It reproduced all known differences of the first export.
+- **Correction.** For the second export, which made deliberate QuadClient fixes, the new audit found one changed logic binding that the earlier check had missed: a block now read the feedback object of its own lamp instead of a neighbouring lamp's. In effect, this corrected a copy error in the original program. The earlier `logic_isomorphism_check.py` had a defect that silently dropped unmatched blocks; it is fixed and now uses the same comparison. The device's per-module logic checksums stayed identical across that transfer, so they do not cover bindings. The audit notes are corrected accordingly.
+
+No installation-specific data is published.

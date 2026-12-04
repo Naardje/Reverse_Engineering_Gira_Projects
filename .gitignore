@@ -19,3 +19,8 @@ captures/
 __pycache__/
 .venv/
 HS-Recovery-*/
+PRG-Decode-*/
+HST-Audit-*/
+projection*.json
+records*.txt
+audit*.json

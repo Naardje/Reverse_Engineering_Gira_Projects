@@ -24,9 +24,9 @@ HomeServer
 | Step | Component | Status |
 | --- | --- | --- |
 | 01 | [PRG.DAT extraction](01-extraction/) | Available — experimental v0.1.0; LAN hardware test pending |
-| 02 | [Project data decoding](02-decoding/) | Format research documented; public implementation pending |
+| 02 | [Project data decoding](02-decoding/) | Available — experimental v0.1.0 decoder (PRG.DAT → JSON); verified on one 4.4 installation |
 | 03 | [Editable project reconstruction](03-reconstruction/) | Offline prototypes compiled; public implementation pending |
-| 04 | [Offline Expert validation](04-validation/) | Object/alias round-trip validated; first QuadClient HST export from a reconstruction (navigation pending) |
+| 04 | [Offline Expert validation](04-validation/) | Available — experimental v0.1.0 HST audit (HST vs PRG.DAT or HST); verified on one 4.4 installation |
 
 ## Research notebook
 
@@ -50,7 +50,9 @@ The first tool is available in [01-extraction](01-extraction/).
 3. Read the [extractor instructions](01-extraction/README.md).
 4. On Windows, run `HS-Transfer-ReadOnly.bat`. Python 3.8+ is required; no third-party packages are needed.
 
-Each step has its own README, implementation and tests when available. The planned steps currently contain documentation only.
+After extraction, decode the PRG.DAT with [02-decoding](02-decoding/) (`PRG-Decode.bat` on Windows). Before transferring a reconstructed project, audit its HST export with [04-validation](04-validation/).
+
+Each step has its own README, implementation and tests when available. Step 03 currently contains documentation and research only.
 
 ## Safety and privacy
 

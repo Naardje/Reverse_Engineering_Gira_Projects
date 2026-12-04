@@ -4,7 +4,14 @@ Scope: observed Gira HomeServer compiled project format in a 4.4-era research fi
 
 ## Container
 
-In the observed PRG.DAT, three little-endian unsigned 32-bit integers at byte offset 17 identify the start of the indexed-data directory, the start of the record block, and the end of the file. Both trailing blocks were gzip-compressed Python pickle data. The directory was a list of four dictionaries; the first three contained indexed file extents. The record block was a one-element list containing a list of record strings.
+In the observed PRG.DAT, three little-endian unsigned 32-bit integers at byte offset 17 identify the start of the indexed-data directory, the start of the record block, and the end of the file. Both trailing blocks were gzip-compressed Python pickle data. The directory was a list of four dictionaries of indexed file extents. The record block was a one-element list containing a list of record strings.
+
+Further verified details (one fixture, all checks passed on it):
+
+- Bytes 0–15 are the MD5 digest of everything from byte 16 to the end of the file. Byte 16 is a single value of unknown meaning; the three offsets follow at 17, so the data area starts at byte 29.
+- Each directory entry maps an embedded path to `(offset, length, tag)`. The tag is the 16 raw MD5 bytes of the extent (as a latin-1 string), an underscore and the decimal length. Identical files share one extent, so several names can point at the same bytes.
+- Directory group 0 held web/visualisation assets, group 1 a single entry, group 2 the `OPT/` tree (including the QuadClient files), and group 3 a handful of short `V*` entries whose purpose is unknown. The decoder verifies all four groups.
+- The blocks were written with pickle protocol 2 using only primitive opcodes (strings, integers, lists, tuples, dictionaries, memo).
 
 Do not deserialize arbitrary pickle objects. Use a strict primitive-only opcode allowlist, forbid class construction and persistent lookups, bound file sizes, decompression size, operation count and offsets, and reject trailing bytes. Never evaluate embedded logic formulas. Verify file extents do not exceed the directory offset. Retain the original bytes and SHA-256 locally. This description is based on one source format, and other layouts must be detected rather than guessed.
 
@@ -22,17 +29,17 @@ Field indexes in this project are zero-based, including the record code at index
 | 5004 | Output definitions |
 | 5012 | Logic formulas; treat as inert text |
 | 6001 | Logic instance; module ID and additional fields |
-| 6003 | Input bindings and constants |
-| 6004 | Output bindings |
-| 6005 | Constant output commands |
+| 6003 | Input binding: instance, input, unknown, kind (1 constant, 2 object, 3 output of another instance), value; kind 3 adds the source output as a seventh field |
+| 6004 | Output to an object: instance, output, object ID |
+| 6005 | Output to an object with a send flag: instance, output, two uninterpreted fields, object ID, flag |
 
 For 4000 the field meanings beyond those observed by controlled comparisons remain provisional. Controlled V5 recompilation identified field 19 as a retentive-memory key, not an ordinary object reference. Fields 20 and 21 matched the reference after gateway activation in V4; their independent semantics remain provisional. Keep strings, quoting and numeric precision intact. Preserve every unknown record in a raw record stream. Do not equate KNX addresses, runtime IDs, source IDs and client tags.
 
 The client project XML, translation and rights registries are separate from the object table. Compare their identifiers locally without publishing user lists, addresses, access metadata or actual project content. Their editable reconstruction remains pending.
 
-## Decoder output contract (proposed)
+## Decoder output contract
 
-A versioned local JSON projection should include source hash, record count, ordered raw records, objects with runtime ID/class/type/address and raw fields, aliases, logic definitions, instances, bindings, client mapping, and an explicit unresolved-record list. Unknown field values are data, not executable instructions. Synthetic fixtures should cover malformed offsets, gzip limits, disallowed pickle opcodes, duplicate IDs and invalid references.
+Implemented by [`prg_decode.py`](prg_decode.py) as schema `gira-prg-projection` version 1. A versioned local JSON projection should include source hash, record count, ordered raw records, objects with runtime ID/class/type/address and raw fields, aliases, logic definitions, instances, bindings, client mapping, and an explicit unresolved-record list. Unknown field values are data, not executable instructions. Synthetic fixtures should cover malformed offsets, gzip limits, disallowed pickle opcodes, duplicate IDs and invalid references.
 
 
 ## Cross-validation with historical debug lists
