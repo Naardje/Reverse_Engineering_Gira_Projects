@@ -22,13 +22,12 @@ Only continue if all offline tests pass. On Windows, drag a `prg.dat` onto `PRG-
 | `-o FILE` | Writes the JSON projection (described below). |
 | `--records FILE` | Writes the runtime records, one per line. The format is compatible with [`logic_isomorphism_check.py`](../04-validation/logic_isomorphism_check.py) and [`hst_audit.py`](../04-validation/hst_audit.py). |
 | `--extract DIR` | Writes every embedded file into a new directory. Names that could escape it are refused. |
-| `--allow-checksum-mismatch` | Continues past a bad header checksum, to inspect a damaged file. |
 
 Output files and directories must not exist yet. The tool never overwrites anything, including the input.
 
 ### What is checked and decoded
 
-- **Container:** header MD5; offsets; the embedded-file directory, verifying every extent against its own MD5 and length; shared extents are reported. See [FORMAT-NOTES.md](FORMAT-NOTES.md).
+- **Container:** offsets; the embedded-file directory (any number of groups), verifying every extent against its own MD5 and length; shared extents are reported. A header MD5 that does not match is reported as a problem, not treated as fatal, because other firmware versions may use those bytes differently. See [FORMAT-NOTES.md](FORMAT-NOTES.md).
 - **Runtime records:** counts per record type. Records are split on `|` outside quotes, and unbalanced lines are reported.
 - **Communication objects (4000) and aliases (4002):** object ID, class, type and group address, with the raw fields kept.
 - **Logic:** modules (5001 with their 5002/5003/5004/5012 parts) and instances (6001) with decoded input bindings (6003) and outputs (6004/6005). Formulas are kept as inert text and never evaluated.
@@ -43,7 +42,7 @@ The user/password file of the client is never decoded: only its size and SHA-256
 
 ### Verification
 
-- 13 offline tests on synthetic fixtures run under `--self-test`. They cover:
+- 14 offline tests on synthetic fixtures run under `--self-test`. They cover:
   - pickle protocols 0–4;
   - refusal of pickles that load classes, of trailing bytes, oversize or truncated gzip, bad checksums and offsets, and duplicate embedded names;
   - reference problems and quoted pipes;
@@ -53,7 +52,8 @@ The user/password file of the client is never decoded: only its size and SHA-256
   - verified all embedded extents;
   - decoded every object, alias, logic instance and client function without problems;
   - matched an independent earlier decoder field for field on objects, aliases, client registers and all function connections.
-- Other firmware versions are unverified. An unknown layout is refused, not guessed.
+- Nothing in the code is specific to one installation: no object IDs, addresses, names or counts are built in.
+- Other firmware versions are unverified. Where the observed 4.4 layout could plausibly vary (header digest, number of directory groups, unknown record types, missing QuadClient), the decoder reports it and continues. A layout it cannot read is refused, not guessed.
 
 ### Safety and limitations
 

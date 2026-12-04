@@ -150,21 +150,21 @@ def unpack_block(data, max_inflated=MAX_INFLATED):
     return value
 
 
-def read_container(raw, allow_checksum_mismatch=False, max_inflated=MAX_INFLATED):
+def read_container(raw, max_inflated=MAX_INFLATED):
     """Validate the PRG.DAT container and return (container_report, files, records)."""
     require(HEADER_SIZE <= len(raw) <= MAX_INPUT, 'unexpected file size %d' % len(raw))
     digest_ok = hashlib.md5(raw[16:]).digest() == raw[:16]
-    if not digest_ok and not allow_checksum_mismatch:
-        raise DecodeError('header MD5 does not match the file contents (damaged or not a PRG.DAT); '
-                          'use --allow-checksum-mismatch to inspect it anyway')
+    # Not fatal: other firmware versions may use the first bytes differently. Damage is still caught by
+    # the gzip checks and by the per-extent MD5 below; the mismatch is reported as a problem.
     index_at, records_at, end = struct.unpack_from('<III', raw, 17)
     require(HEADER_SIZE <= index_at < records_at < end == len(raw),
             'header offsets do not describe this file (index %d, records %d, end %d, size %d)'
             % (index_at, records_at, end, len(raw)))
 
     index = unpack_block(raw[index_at:records_at], max_inflated)
-    require(isinstance(index, list) and len(index) == 4 and all(isinstance(g, dict) for g in index),
-            'unsupported directory layout (expected a list of four dictionaries)')
+    # Four groups were observed (4.4); any number of groups with the same entry layout is accepted.
+    require(isinstance(index, list) and 1 <= len(index) <= 64 and all(isinstance(g, dict) for g in index),
+            'unsupported directory layout (expected a list of dictionaries)')
 
     files = collections.OrderedDict()
     entries = []
@@ -535,9 +535,14 @@ def decode_quadclient(files, objects, problems):
 
 # --------------------------------------------------------------------------- projection
 
-def decode(raw, allow_checksum_mismatch=False, max_inflated=MAX_INFLATED):
-    container, files, records = read_container(raw, allow_checksum_mismatch, max_inflated)
+def decode(raw, max_inflated=MAX_INFLATED):
+    container, files, records = read_container(raw, max_inflated)
     problems = []
+    if not container['header_md5_ok']:
+        problems.append({'kind': 'header_md5_mismatch',
+                         'note': 'first 16 bytes are not the MD5 of the rest (other firmware layout, or damage)'})
+    if container['embedded_md5_failures']:
+        problems.append({'kind': 'embedded_md5_failures', 'count': container['embedded_md5_failures']})
     rec = decode_records(records, problems)
     quad = decode_quadclient(files, rec['objects'], problems)
     objects = list(rec['objects'].values())
@@ -619,8 +624,6 @@ def main(argv=None):
     parser.add_argument('--extract', metavar='DIR', help='write every embedded file into this new directory')
     parser.add_argument('--auto', action='store_true',
                         help='write projection.json, records.txt and files/ into a new PRG-Decode-<time> folder next to the input')
-    parser.add_argument('--allow-checksum-mismatch', action='store_true',
-                        help='continue when the header MD5 does not match (for damaged files)')
     parser.add_argument('--self-test', action='store_true', help='run the offline tests and exit')
     args = parser.parse_args(argv)
     if args.self_test:
@@ -640,7 +643,7 @@ def main(argv=None):
             parser.error('refusing to overwrite the input file')
     try:
         raw = src.read_bytes()
-        projection, records, files = decode(raw, args.allow_checksum_mismatch)
+        projection, records, files = decode(raw)
         if args.auto:
             pathlib.Path(args.output).parent.mkdir()
         if args.output:
@@ -774,11 +777,22 @@ def run_self_test():
             self.assertEqual(q['header']['temp_in']['group_address'], '1/2/1')
             self.assertNotIn('secret-user-line', json.dumps(q))
 
-        def test_header_checksum(self):
+        def test_header_checksum_is_reported_not_fatal(self):
             raw = bytearray(self.sample())
-            raw[-1] ^= 1
+            raw[0] ^= 1
+            p, _, _ = decode(bytes(raw))
+            self.assertFalse(p['container']['header_md5_ok'])
+            self.assertEqual([x['kind'] for x in p['problems']], ['header_md5_mismatch'])
+            raw = bytearray(self.sample())
+            raw[-1] ^= 1                      # damaged data is still refused (gzip check)
             with self.assertRaises(DecodeError):
                 decode(bytes(raw))
+
+        def test_other_directory_group_counts(self):
+            for groups in ([{k: k for k in SAMPLE_FILES}], [{}, {k: k for k in SAMPLE_FILES}, {}, {}, {}, {}]):
+                p, _, files = decode(build_prg(SAMPLE_RECORDS, SAMPLE_FILES, groups=groups))
+                self.assertEqual(p['container']['directory_groups'], [len(g) for g in groups])
+                self.assertIsNotNone(p['quadclient'])
 
         def test_bad_offsets(self):
             raw = bytearray(self.sample())

@@ -150,8 +150,11 @@ def load_source(raw):
         kind = 'hst'
     else:
         container, files, records = prg.read_container(raw)
-        problems = [{'kind': 'embedded_md5_failures', 'count': container['embedded_md5_failures']}] \
-            if container['embedded_md5_failures'] else []
+        problems = []
+        if not container['header_md5_ok']:
+            problems.append({'kind': 'header_md5_mismatch'})
+        if container['embedded_md5_failures']:
+            problems.append({'kind': 'embedded_md5_failures', 'count': container['embedded_md5_failures']})
         kind = 'prg'
     return {'kind': kind, 'sha256': prg.sha256(raw), 'bytes': len(raw),
             'records': records, 'files': files, 'problems': problems}
