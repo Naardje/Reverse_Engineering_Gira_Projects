@@ -2,7 +2,7 @@
 
 [Back to project overview](../README.md)
 
-**Status: v0.2.0, experimental. A compile environment, a generator from decoded runtime records to an Expert project and a PRG.DAT → HST packager are available. The per-type mappings are hand-checked on one Expert 4.4 installation and three test projects; a generic, rule-driven translator (rules derived with Expert as an oracle) is in progress. See the limits below and the [maintenance record](../docs/maintenance-tool03-v0.2.0.md).**
+**Status: v0.3.0, experimental. A compile environment, a generator from decoded runtime records to an Expert project and a PRG.DAT → HST packager are available. The per-type mappings are hand-checked on one Expert 4.4 installation and three test projects; a generic, rule-driven translator (rules derived with Expert as an oracle) is in progress. See the limits below, the [maintenance record](../docs/maintenance-tool03-v0.2.0.md) and the [QuadClient semantics](SEMANTICS.md) added in v0.3.0.**
 
 **Private result.** One HomeServer 4.4 installation was reconstructed with private, installation-specific tooling:
 - Expert compiled the editable project;
@@ -38,7 +38,8 @@ The basis is the output of step 02 (the `prg_decode.py --auto` folder with `reco
 ```
 python3 versions.py DECODED/                      # which Expert version compiled it, which one to use
 python3 prg_to_hs3.py DECODED/ --base TEMPLATE.hs3 --blank BLANK.hs3 --expert "<Expert program folder>" \
-        --out PROJECTS/ --name NAME --report report.json
+        --out PROJECTS/ --name NAME --report report.json [--names observed|inferred|legacy] [--semantics semantics.json]
+python3 quad_semantics.py DECODED/ --expert "<Expert program folder>" --investigate   # names, findings, unresolved references
 python3 expert_env.py check PROJECTS/NAME.hs3       # Expert's own project check (0 errors expected)
 python3 expert_env.py export PROJECTS/NAME.hs3 NAME.hst
 python3 ../04-validation/hst_audit.py NAME.hst PRG.DAT
@@ -55,7 +56,14 @@ Not yet rebuilt:
 - HomeServer menu visualisation (8014/8017/8020), image elements on visu pages (8037) and element actions other than "go to page";
 - cameras (1040), diagrams (8090–8094) and a few single settings records.
 
-Everything left out, and every assumption made, is listed in the JSON report. Names that are not compiled (object, page and archive names) are replaced by neutral names.
+Everything left out, and every assumption made, is listed in the JSON report.
+
+Object, worksheet and block names are not compiled. Since v0.3.0 they are proposed from the QuadClient semantic model ([SEMANTICS.md](SEMANTICS.md)):
+- an object that fills a QuadClient slot is named after its floor, room, function and slot, for example `Recovered\QuadClient\Attic\Bedroom\Ceiling light - Brightness value (KO 57)`;
+- worksheets are titled after the places and functions of the objects they use;
+- logic blocks are named after their installed module.
+
+Names come only from observed facts unless `--names inferred` is given; inferred names are then written under `Recovered (inferred)`. `--names legacy` writes the v0.2.0 neutral names. The policy changes names only; the self-test checks that every binding stays identical. Page and archive names stay neutral.
 
 Validation, kept apart by what it shows:
 - **Private result (one installation).** On its real PRG.DAT, Expert's check reports no errors and the export is logic-isomorphic to the original. This holds for that installation only.
@@ -76,6 +84,7 @@ The generator reports instead of guessing. Its JSON report holds:
 | `placeholders` | policy (`--placeholders create` or `omit`) and the QuadClient links to objects the program never contained. Placeholders are not counted as recovered objects |
 | `logic_module_check`, `recovered_logic_modules` | module definitions against the installation; a rebuilt module is a `candidate` |
 | `quadclient`, `quadclient_rights` | QuadClient conversion notes, elements without a user group (`access_defaults`) and the original object rights |
+| `semantics` | Naming policy, objects named from observed or inferred semantics, relationship and finding counts, unresolved QuadClient references ([SEMANTICS.md](SEMANTICS.md)); the full model with `--semantics FILE` |
 | `assets` | template files kept, files written, input files Expert writes again on export, original files not in the project |
 | `stages` | generated → expert_checked → compiled → structurally_audited → functionally_verified; each passed, failed or needs_review |
 
@@ -189,4 +198,4 @@ The index holds vendor content: it is built from the user's own installation at 
 
 Only Expert 4.4 is verified. `versions.py` names the version a project needs. `expert_env.py setup --installer` installs another version from an installer you download from Gira yourself. Checks and record mappings for that version are unverified.
 
-Research: [editable format notes](FORMAT-NOTES.md) and [QuadConfig template metadata](QUADCONFIG-TEMPLATES.md).
+Research: [editable format notes](FORMAT-NOTES.md), [QuadConfig template metadata](QUADCONFIG-TEMPLATES.md) and [QuadClient as a semantic reconstruction source](SEMANTICS.md).

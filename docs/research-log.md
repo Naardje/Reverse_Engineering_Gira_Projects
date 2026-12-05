@@ -299,3 +299,23 @@ Findings:
 - IP receive segments: source type 2 → runtime kind 1, type 0 → kind 2; the port goes to 8130 field 3.
 - External object: minimum and maximum of a bit object are not compiled; the remanent flag or key alone changes nothing.
 - GUI automation: screen clicks failed intermittently (the file name did not reach the transfer dialog). Export and project check now use window messages (`expert_check.cs`): controls found by class and caption, the result read from the dialog's message list.
+
+## QuadClient as a semantic reconstruction source — 2026-12-05 (continued)
+
+The compiled QuadClient configuration was examined as a description of the engineering project, not only as a source of object labels. [`quad_semantics.py`](../03-reconstruction/quad_semantics.py) joins:
+- `client_project.xml`, the QuadClient registers and the plug-in project files;
+- the installed template metadata and logic-module names;
+- the runtime records.
+
+The result is one relationship graph in which every relationship is `observed`, `derived` or `inferred` (with rule and confidence). Method and results: [SEMANTICS.md](../03-reconstruction/SEMANTICS.md).
+
+1. **Template metadata.** The installed template library gives slot captions in the project language, slot types, parameter choices, subtemplate names and the slots that feed QuadConfig's generated logic. Built-in logic-module names and port names are in `dat/<language>/logstruc.txt`; HSL modules carry them in their `5000` header.
+2. **Measured on the vendor sample project** (the only input with both compiled QuadClient files and original object names):
+   - all 183 QuadClient-linked objects received a name from observed roles;
+   - for every one the proposed room agrees with the original name (12 by synonym);
+   - one switching slot filled with an 8-bit object was found.
+   One pair of heating objects is bound the other way round from its original names; the model reports the binding and does not decide which side was wrong.
+3. **Generator gap found and fixed.** The diagram plug-in links objects with `line@tag`. QuadConfig lists these in `plugins/links.xml`, but the generator only scanned `dpt`, so such links were missing. Plug-in references to archives by source ID cannot be restored yet (archives are renumbered); they are now reported.
+4. **Generator v0.3.0.** Object, worksheet and block names come from the model under an explicit policy (`--names observed|inferred|legacy`). The policy changes names only: the self-test generates one input under all three policies and requires identical bindings and a byte-identical QuadConfig project.
+
+Since then: on the private reference installation, Expert checked and compiled projects with observed names (up to 119 characters) and inferred names (up to 167 characters, some non-ASCII) with 0 errors, and the audit against the original was identical to the v0.2.0 names ([SEMANTICS.md](../03-reconstruction/SEMANTICS.md#expert-check-of-semantic-names)).
