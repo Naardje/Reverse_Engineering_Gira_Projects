@@ -236,11 +236,13 @@ LIBRARY = {
             'part_type_1': {'ops': [('set', '22501', 0, 5, '1')]},
             'part_type_3': {'ops': [('set', '22501', 0, 5, '3')]},
             'part_type_5': {'ops': [('set', '22501', 1, 5, '5')]},
-            # runtime numbers in the demo project grow by 1 + parts per telegram: a second telegram is number 4
+            # the runtime number is the line position among the 22500 and 22501 lines together: in the demo project
+            # each telegram is followed by its parts (1, 3, 5, ...); here the second header is added right after the
+            # first one, before the parts, so it is number 2 (a first run expected 4: contradicted, rule corrected)
             'send_second': {'ops': [('add', '22500|20101|0|0|Send2|0|1|192.0.2.2|55555|0'),
                                     ('add', '22501|1|20101|0||2|44|0|0'),
                                     ('remove', '20200', -1), ('add', '20200|20304|0|11|0|20101|0')],
-                            'expect': [('6005', -1, 5, '4')]},
+                            'expect': [('6005', -1, 5, '2')]},
             'recv_name': {'ops': [('set', '22000', 0, 4, 'Other')], 'expect': []},
             'recv_port_net': {'ops': [('set', '22000', 0, 8, '4001'), ('set', '22000', 0, 9, '192.0.2.64'),
                                       ('set', '22000', 0, 10, '255.255.255.192')],

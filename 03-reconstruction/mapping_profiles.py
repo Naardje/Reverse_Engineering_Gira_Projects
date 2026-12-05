@@ -87,6 +87,16 @@ RULES_44 = [
          'parameters and size copied, camera -> its runtime number; names not compiled',
          tests=['prg_to_hs3: cameras and camera archives rebuilt; IDs from the keys; mode one lower; user data flag; '
                 'camera command resolved; archive on an unknown camera reported']),
+    rule('ip_telegrams', ['8140', '8141', '8150', '8151', '8153'], ['22500', '22501', '22000', '22004'],
+         'compiler_confirmed',
+         'experiments.py ip_telegram and a Gira demo project: 22500 address and port copied, field 6 compiled + 1, '
+         'fields 2, 3, 9 and the name not compiled, field 5 = 1 refused; 22501 type 2/3 -> runtime 1 with the text, '
+         '4 -> 2 with "%.<decimals>f" and the object, 5 -> 3 "B", field 8 -> runtime field 5, type 1 not compiled; '
+         '22000 port, network and mask copied, field 7 compiled + 1 (2 refused), field 6 = 1 adds 8153; 22004 type '
+         '2 -> 1 text, 4 -> 4 object, fields 8-11 -> 5-8; the runtime number is the line position among header and '
+         'part lines (demo project: each telegram followed by its parts)',
+         tests=['prg_to_hs3: IP telegrams to send and receive rebuilt, each followed by its parts; commands and list '
+                'entries resolved']),
     rule('diagrams', ['8090', '8091', '8092', '8093', '8094'], ['25201'], 'compiler_confirmed',
          'experiments.py diagram: one 25201 field per variant (78 variants); the vendor sample diagram is rebuilt '
          'field for field except its name; line 1 is complete, lines 2-6 compile only colour and flag; colours '
@@ -115,7 +125,10 @@ RULES_44 = [
          'archive targets (source target class 3 -> runtime 6005 class 5: \'<16200>|0|0\' kind 1 with the data '
          'archive number, \'<16300>|1|<16301>\' kind 2 with message archive and message number) by '
          'experiments.py logic_archive_commands and the vendor sample project; camera targets (source target class '
-         '2 \'<16100>\' -> runtime class 5 kind 3 with the camera archive number) by experiments.py cameras',
+         '2 \'<16100>\' -> runtime class 5 kind 3 with the camera archive number) by experiments.py cameras; '
+         'IP telegram (source type 11 \'0|<22500>|0\' -> runtime class 8 kind 5 with the telegram number) and list '
+         '(source type 7 \'<19001>|0\' -> runtime class 2 kind 1 with the list number) by experiments.py ip_telegram '
+         'and a Gira demo project',
          notes='other command kinds are reported, not guessed'),
     rule('logic.modules.installed', ['5001', '5002', '5003', '5004', '5012'], [], 'round_trip_confirmed',
          'logik.dat rows copied verbatim, HSL rows with the module ID inserted; equal on both reference projects '
@@ -126,7 +139,9 @@ RULES_44 = [
     rule('logic.generated_by_quadconfig', ['6001', '4000'], [], 'round_trip_confirmed',
          'runtime IDs >= 1,000,000,000 are rewritten by QuadConfig from the QuadClient project on every compile'),
     # --- lists, archives
-    rule('lists', ['4010', '4011'], ['19001', '19002'], 'round_trip_confirmed', '%s, generator mappings' % FN),
+    rule('lists', ['4010', '4011'], ['19001', '19002'], 'round_trip_confirmed', '%s, generator mappings; an entry '
+         'that sends an IP telegram (19002 type 11, telegram in field 8 -> 4011 \'0|8|5|<number>\') by '
+         'experiments.py ip_telegram' % FN),
     rule('archives.data', ['4100', '4101'], ['16200', '16201'], 'round_trip_confirmed',
          '16200 -> 4100 compiler-confirmed; members and number format round-trip (%s)' % FN),
     rule('archives.messages', ['4121', '4122'], ['16300', '16301'], 'round_trip_confirmed', '%s' % FN),

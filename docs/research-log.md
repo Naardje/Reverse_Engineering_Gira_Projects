@@ -371,3 +371,27 @@ Controlled experiment `experiments.py diagram`: a data archive with two members 
 - **Vendor check.** The vendor sample's diagram is rebuilt from its runtime field for field, except the name. Runtime fields that no source field was seen to change are checked against their fixed value and reported if they differ.
 - Vendor sample benchmark: 8 open findings, all visualisation (QC visu images, HomeServer menu).
 
+### Independent demo projects, IP telegrams, needs list
+
+Two demonstration projects published by the vendor were added to the local corpus. They stay local; only counts are published.
+
+- **Demo project A, first run (40 findings).**
+  - Internal objects with a group address were written without it, and Expert refused the project ("Ungültige Gruppen-Adresse", 5 times).
+  - System objects carry a group address and gateway flags (runtime 4000 fields 4, 20, 21). The template rows stop at field 13, so the fields are appended.
+- **IP telegrams.** Controlled experiment `experiments.py ip_telegram` (40 variants), checked against demo project A:
+  - **22500 → 8140.** Address and port are copied. Field 6 is stored one higher. Fields 2, 3, 9 and the name are not compiled. Field 5 = 1 is refused.
+  - **22501 → 8141.**
+    - Type 2 or 3 → runtime 1 with the text.
+    - Type 4 → runtime 2 with `%.<decimals>f` and the object.
+    - Type 5 → runtime 3 with `"B"`.
+    - Type 1 is not compiled.
+    - Field 8 → runtime field 5.
+  - **22000 → 8150.** Port, network and mask are copied. Field 7 is stored one higher; 2 is refused. Field 6 = 1 adds a record 8153.
+  - **22004 → 8151.** Type 2 → 1 (text), type 4 → 4 (object), fields 8–11 → 5–8.
+  - **Numbering.** The runtime number of a telegram is its line position among the header and part lines together. The demo project writes each telegram followed by its parts (1, 3, 5, …). In the experiment the second header came right after the first one, so it got number 2. The first expectation (4) was contradicted and the rule corrected.
+  - **Commands.** `20200|…|0|11|0|<22500>|0` → 6005 class 8 kind 5 (telegram number). `20200|…|0|7|<19001>|0` → 6005 class 2 kind 1 (list number).
+  - **List entries.** `19002|list|0|11|index|0|0|0|<22500>|0` → 4011 `list|index|0|8|5|n`. A list entry is a command from the class field on.
+- **Needs list.** `prg_to_hs3.py --needs` names the design (8012) and the logic modules (6001) that the installation lacks. `--design-dir` and `--hsl-dir` take them from the user. A supplied design goes before an installed one. A supplied module goes before a rebuilt candidate and is compared with the definition in the input.
+- **Results on demo project A.** 26 open findings from the HST alone; 16 with the design folder supplied. What remains is visualisation elements, the HomeServer menu, two user fields, the debug page setting, 8120 and the object gateway's extra entries.
+- **Demo project B.** The original does not compile in Expert 4.4: the check reports an error in the QuadClient configuration. It is a research case.
+

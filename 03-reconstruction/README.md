@@ -22,6 +22,11 @@ python3 reconstruct.py DECODED/ --reference PRG.DAT --base TEMPLATE.hs3 --blank 
         --expert "<Expert program folder>" --out "<Expert project folder>" --name NAME --work WORK
 ```
 
+0. **What the input needs (optional).** Before converting, list what the program download needs from outside:
+   ```
+   python3 prg_to_hs3.py DECODED/ --needs --expert "<Expert program folder>"
+   ```
+   It names the visualisation design (name and title) and every logic module the logic uses, each *installed*, *supplied* or *missing*, with the number, inputs and outputs of each module. A missing design or module can be supplied before generating: `--design-dir FOLDER` (a design folder with `client.hsc`, `ico/` and `visubg/`, or a folder of such folders, such as an old project folder) and `--hsl-dir FOLDER` (module files named `<number>_<name>.hsl`, as in a project's `hs_logic` folder); both options work for `prg_to_hs3.py` and `reconstruct.py`. Without them the generator rebuilds what the input allows: a candidate module file from the compiled definition, and the template design for a design that is neither installed nor supplied. A supplied module file is compared with the definition in the input and the report says whether it matches.
 1. **Generate.** The project `NAME.hs3` and its folder are written to `--out`, and the workflow stops (exit status 4). `WORK/NEXT-STEPS.txt` says what to do next.
 2. **Check in Expert.** Open `NAME.hs3` and click **Check** (*Prüfen*) in the toolbar. It must report "No errors found." (*Keine Fehler gefunden.*). If it reports errors, keep the list and report it rather than changing the project by hand.
 3. **Export in Expert.** **Transfer** (*Übertragen*) → tab **Save in file** (*In Datei speichern*) → choose a file name → **Start** (*Starten*), until "File successfully saved." (*Datei erfolgreich gespeichert.*). Never use **Via network** (*Über Netzwerk*): nothing is sent to a HomeServer here.
@@ -76,6 +81,7 @@ The basis is the output of step 02 (the `prg_decode.py --auto` folder with `reco
 
 ```
 python3 versions.py DECODED/                      # which Expert version compiled it, which one to use
+python3 prg_to_hs3.py DECODED/ --needs --expert "<Expert program folder>"   # design and logic modules it needs
 python3 prg_to_hs3.py DECODED/ --base TEMPLATE.hs3 --blank BLANK.hs3 --expert "<Expert program folder>" \
         --out PROJECTS/ --name NAME --report report.json [--names observed|inferred|legacy] [--semantics semantics.json]
 python3 quad_semantics.py DECODED/ --expert "<Expert program folder>" --investigate   # names, findings, unresolved references

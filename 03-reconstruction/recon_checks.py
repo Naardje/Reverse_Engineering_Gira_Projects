@@ -117,12 +117,13 @@ def _num(v):
 
 # Record types whose field 1 is the record's own ID (one ID space, as Expert's own projects show).
 OWN_ID = ('11001', '11002', '12001', '13001', '16100', '16200', '16300', '16301', '16400', '19001', '20100', '20101',
-          '20107', '20109', '20110', '22700')
+          '20107', '20109', '20110', '22000', '22500', '22700')
 # (record type, field) -> record types the field must refer to. Fields that may hold 0 are allowed to.
 REFERENCES = {
     ('11004', 2): ('11001', '11002'), ('11004', 3): ('11001', '11002'),
     ('12101', 1): ('12001',), ('19002', 1): ('19001',), ('19002', 7): ('11001', '11002'),
-    ('22701', 2): ('22700',),
+    ('22701', 2): ('22700',), ('22501', 2): ('22500',), ('22501', 7): ('11001', '11002'),
+    ('22004', 2): ('22000',), ('22004', 7): ('11001', '11002'),
     ('16201', 2): ('16200',), ('16201', 4): ('11001', '11002'), ('16301', 2): ('16300',),
     ('16401', 2): ('16400',), ('16401', 4): ('11001', '11002'),
     ('20101', 2): ('20100',), ('20107', 2): ('20100',), ('20109', 2): ('20100',),
@@ -153,8 +154,14 @@ def validate_ids(lines, split):
                 issues.append({'kind': 'unresolved_reference', 'record': code, 'field': k, 'id': f[k],
                                'expected': list(targets), 'found': owner.get(f[k])})
     # 20200: field 3 is the target class. 0 object (operation 1 copies the value of the object in field 6),
-    # 2 camera, 3 data archive ('|0|0') or message archive ('|1|<message>').
+    # 2 camera, 3 data archive ('|0|0') or message archive ('|1|<message>'), 7 list (field 4), 11 IP telegram
+    # (field 5). A 19002 list entry of type 11 names the IP telegram in field 8.
     objs = ('11001', '11002')
+    for f in rows:
+        if f[0] == '19002' and len(f) > 3 and f[3] == '11' and (len(f) <= 8 or owner.get(f[8]) != '22500'):
+            issues.append({'kind': 'unresolved_reference', 'record': '19002', 'field': 8,
+                           'id': f[8] if len(f) > 8 else '', 'expected': ['22500'],
+                           'found': owner.get(f[8]) if len(f) > 8 else None})
     for f in rows:
         if f[0] != '20200' or len(f) < 5:
             continue
@@ -163,6 +170,10 @@ def validate_ids(lines, split):
             wanted = [(4, objs)] + ([(6, objs)] if len(f) > 6 and f[5] == '1' else [])
         elif cls == '2':
             wanted = [(4, ('16100',))]
+        elif cls == '7':
+            wanted = [(4, ('19001',))]
+        elif cls == '11':
+            wanted = [(5, ('22500',))]
         elif cls == '3':
             wanted = [(4, ('16200',) if len(f) < 6 or f[5] != '1' else ('16300',))]
             if len(f) > 6 and f[5] == '1':
@@ -313,6 +324,12 @@ def run_self_test():
                 and ('unresolved_reference', '20200', 6, '60') in kinds and ('unresolved_reference', '20200', 4, '5') in kinds
                 and not any(i.get('record') == '20200' and i.get('field') == 4 and i['id'] in ('60', '61') for i in issues)),
                ('resolved references not reported', not any(i.get('record') == '19002' and i['id'] == '30' for i in issues))]
+    ip = validate_ids(['11001|5|a', '19001|30|L', '20100|40|0|0|S', '22500|50|0|0|T|0|1|h|1|0', '22501|1|50|0||4|0|5|0', '20110|70|40|0|C',
+                       '20200|70|0|11|0|50|0', '20200|70|0|7|30|0', '20200|70|0|11|0|30|0', '20200|70|0|7|50|0',
+                       '19002|30|0|11|2|0|0|0|50|0', '19002|30|0|11|2|0|0|0|5|0'], split)
+    ipk = [(i.get('record'), i.get('field'), i['id']) for i in ip if i['kind'] == 'unresolved_reference']
+    checks.append(('IP telegram and list command targets checked',
+                   ipk == [('19002', 8, '5'), ('20200', 5, '30'), ('20200', 4, '50')]))
     # rights
     ref = object_rights({'OPT/QUAD/SYSTEM/USER_KO.TXT': b'1|%d|%d\r\n2|3|3\r\n3|3|1\r\n' % (ALL, ALL)})
     exp = object_rights({'opt/quad/system/user_ko.txt': b'1|%d|%d\r\n2|%d|%d\r\n3|3|1\r\n' % (ALL, ALL, ALL, ALL)})

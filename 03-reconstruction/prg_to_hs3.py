@@ -952,6 +952,100 @@ def list_lines(model, objects, report, ids):
     return lines
 
 
+def ip_telegram_lines(model, objects, report, first_id):
+    """IP telegrams of the model -> source records (experiments.py ip_telegram, a Gira demo project):
+    to send 8140|n|"ip"|port|f6+1|0 -> 22500|id|0|0|name|0|f6|ip|port|0, parts 8141|n|type|text|object|flag ->
+    22501|1|id|0||type|text-or-decimals|object|flag (runtime type 1 text = source 2, 2 object value = 4 with its
+    number format, 3 = 5 with format "B"); to receive 8150|n|port|f7+1|"net"|"mask"|""|0 -> 22000|id|0|0|name|0|
+    f6|f7|port|net|mask|||0 (f6 = 1 compiles an extra 8153|n|""), parts 8151|n|type|text|object|f5..f8 -> 22004|2|id|
+    0||type|text|object|f5..f8 (runtime 1 text = source 2, 4 object = 4).
+    The runtime number of a telegram is its line position among the header and part lines together; telegrams are
+    written as the input numbers them: each followed by its parts when the numbers grow by 1 + parts (the demo
+    project's layout), headers first when they are dense. Names are not compiled; neutral names are written.
+    Returns (lines, {runtime number: source ID} of telegrams to send, handled codes)."""
+    lines, refs, done = [], {}, set()
+    nid = [first_id]
+
+    def new_id():
+        nid[0] += 1
+        return str(nid[0])
+
+    def obj(rid, what):
+        sid = objects.src_of_rt.get(rid)
+        if sid is None:
+            report['problems'].append('%s refers to object %s, which is not reconstructed' % (what, rid))
+        return sid
+
+    receive_extra = {fields(l)[1] for l in model.get('records', []) if l.startswith('8153|')}
+    for key, head_code, part_code in (('ip_send', '22500', '22501'), ('ip_receive', '22000', '22004')):
+        tels = model.get(key) or []
+        if not tels:
+            continue
+        nums = [int(t['id']) for t in tels]
+        dense = nums == list(range(1, len(tels) + 1))
+        cumulative, n = [], 1
+        for t in tels:
+            cumulative.append(n)
+            n += 1 + len(t['parts'])
+        if not dense and nums != cumulative:
+            report['problems'].append('IP telegrams (%s): runtime numbers %s follow neither layout; written each with '
+                                      'its parts, so the compiled numbers may differ' % (head_code, nums[:10]))
+        heads, parts = [], []
+        for t in tels:
+            f = t['fields']
+            sid = new_id()
+            what = 'IP telegram %s %s' % ('to send' if key == 'ip_send' else 'to receive', t['id'])
+            mine = []
+            if key == 'ip_send':
+                refs[t['id']] = sid
+                if len(f) < 6 or f[5] != '0' or not f[4].isdigit() or int(f[4]) < 1:
+                    report['problems'].append('%s: header %s has an unknown form' % (what, '|'.join(f)))
+                    continue
+                head = '22500|%s|0|0|Recovered IP telegram %s|0|%d|%s|%s|0' % (sid, t['id'], int(f[4]) - 1,
+                                                                              unq(f[2]), f[3])
+                for p in t['parts']:
+                    flag = p[5] if len(p) > 5 else '0'
+                    if p[2] == '1':
+                        mine.append('22501|1|%s|0||2|%s|0|%s' % (sid, unq(p[3]), flag))
+                    elif p[2] in ('2', '3'):
+                        o = obj(p[4], what)
+                        if o is None:
+                            continue
+                        if p[2] == '2':
+                            mine.append('22501|1|%s|0||4|%s|%s|%s' % (sid, decimals(unq(p[3]), report, what), o, flag))
+                        elif unq(p[3]) == 'B':
+                            mine.append('22501|1|%s|0||5|0|%s|%s' % (sid, o, flag))
+                        else:
+                            report['problems'].append('%s: part %s has an unknown format' % (what, '|'.join(p)))
+                    else:
+                        report['problems'].append('%s: part %s has an unknown type' % (what, '|'.join(p)))
+            else:
+                if len(f) < 8 or not f[3].isdigit() or int(f[3]) < 1 or unq(f[6]) != '' or f[7] != '0':
+                    report['problems'].append('%s: header %s has an unknown form' % (what, '|'.join(f)))
+                    continue
+                head = '22000|%s|0|0|Recovered IP receive %s|0|%s|%d|%s|%s|%s|||0' % (
+                    sid, t['id'], '1' if t['id'] in receive_extra else '0', int(f[3]) - 1, f[2], unq(f[4]), unq(f[5]))
+                for p in t['parts']:
+                    tail = '|'.join((p + ['0'] * 9)[5:9])
+                    if p[2] == '1':
+                        mine.append('22004|2|%s|0||2|%s|0|%s' % (sid, unq(p[3]), tail))
+                    elif p[2] == '4':
+                        o = obj(p[4], what)
+                        if o is not None:
+                            mine.append('22004|2|%s|0||4|0|%s|%s' % (sid, o, tail))
+                    else:
+                        report['problems'].append('%s: part %s has an unknown type' % (what, '|'.join(p)))
+            if dense:
+                heads.append(head)
+                parts += mine
+            else:
+                heads += [head] + mine
+        lines += heads + parts
+        done |= {'8140', '8141'} if key == 'ip_send' else {'8150', '8151', '8153'}
+    report['reconstructed']['ip_telegrams'] = sum(1 for l in lines if l.startswith(('22500|', '22000|')))
+    return lines, refs, done
+
+
 def decimals(fmt, report, what):
     """Runtime number format ("%.0f", "%0.1f") -> source number of decimals."""
     m = re.match(r'^%0?\.(\d+)f$', fmt)
@@ -1078,6 +1172,16 @@ def resolve_archive_refs(lines, refs, report):
             report['problems'].append('command on %s %s%s refers to a target that is not reconstructed; left out'
                                       % (action.replace('_', ' '), rid, (' message ' + number) if number else ''))
     return out
+
+
+def insert_after_code(body, lines):
+    """Insert source lines as one block, in their own order, before the first body record with a higher record code
+    than the block's first line (lines of several codes whose order matters, e.g. telegram headers and parts)."""
+    if not lines:
+        return
+    code = int(lines[0].split('|', 1)[0])
+    at = next((i for i, l in enumerate(body) if hs3_source.is_record(l) and int(l.split('|', 1)[0]) > code), len(body))
+    body[at:at] = lines
 
 
 def insert_by_code(body, lines):
@@ -1560,7 +1664,12 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
                                     {l.split('|')[1] for l in object_lines}, report)
             body = [line if l.startswith('10002|') else l for l in body]
     handled_settings = apply_settings(body, records, objects, report, expert_root)
-    arch_refs = {}
+    ip_lines, ip_refs, handled_ip = ip_telegram_lines(model, objects, report, (max(used) // 10000 + 7) * 10000)
+    insert_after_code(body, [l for l in ip_lines if l.startswith(('22000|', '22004|'))])
+    insert_after_code(body, [l for l in ip_lines if l.startswith(('22500|', '22501|'))])
+    handled_settings |= handled_ip
+    arch_refs = {'ip_telegrams': ip_refs, 'lists': {l['id']: l['_source_id'] for l in model['lists']
+                                                    if '_source_id' in l}}
     arch, handled_arch = archive_lines(model, objects, report, (max(used) // 10000 + 3) * 10000, base_body, taken,
                                        files, arch_refs)
     body = resolve_archive_refs(body, arch_refs, report)
@@ -2082,6 +2191,32 @@ def run_self_test():
                        place_status_entries(['16400|82|S', '16403|83|82|x', '16600|1', '11001|5'],
                                             ['16401|0|82|a', '16401|0|82|b'])
                        == ['16400|82|S', '16403|83|82|x', '16401|0|82|a', '16401|0|82|b', '16600|1', '11001|5']))
+        # IP telegrams (experiments.py ip_telegram): the demo layout (numbers grow by 1 + parts) keeps each
+        # telegram with its parts; list entries and logic commands name them by reference
+        irep = {'problems': [], 'reconstructed': {}}
+        im = project_model.read(['4010|1|0', '4011|1|2|0|8|5|3',
+                                 '8140|1|"192.0.2.1"|55555|2|0', '8141|1|1|"414243"|0|0',
+                                 '8140|3|"192.0.2.2"|4000|1|0', '8141|3|1|"7C"|0|0', '8141|3|2|"%.1f"|3|1',
+                                 '8150|1|55554|2|"192.0.2.0"|"255.255.255.0"|""|0', '8151|1|4|""|4|0|0|0|1',
+                                 '8153|1|""'])
+        iobj = type('O', (), {'src_of_rt': {'3': '900', '4': '901'}})()
+        il, iref, idone = ip_telegram_lines(im, iobj, irep, 70000)
+        ilist = list_lines(im, iobj, irep, SourceIds(80000, set(), {}))
+        iref_all = {'ip_telegrams': iref, 'lists': {'1': im['lists'][0]['_source_id']}}
+        icmd = resolve_archive_refs(
+            ['20200|7|0|11|0|' + ARCHIVE_REF % ('ip_send', '3', '') + '|0',
+             '20200|8|0|7|' + ARCHIVE_REF % ('run_list', '1', '') + '|0'] + ilist, iref_all, irep)
+        checks.append(('IP telegrams to send and receive rebuilt, each followed by its parts; commands and list '
+                       'entries resolved',
+                       il == ['22500|70001|0|0|Recovered IP telegram 1|0|1|192.0.2.1|55555|0',
+                              '22501|1|70001|0||2|414243|0|0',
+                              '22500|70002|0|0|Recovered IP telegram 3|0|0|192.0.2.2|4000|0',
+                              '22501|1|70002|0||2|7C|0|0', '22501|1|70002|0||4|1|900|1',
+                              '22000|70003|0|0|Recovered IP receive 1|0|1|1|55554|192.0.2.0|255.255.255.0|||0',
+                              '22004|2|70003|0||4|0|901|0|0|0|1']
+                       and icmd[0] == '20200|7|0|11|0|70002|0' and icmd[1] == '20200|8|0|7|%s|0' % iref_all['lists']['1']
+                       and icmd[3] == '19002|%s|0|11|2|0|0|0|70002|0' % iref_all['lists']['1']
+                       and {'8140', '8141', '8150', '8151', '8153'} <= idone and not irep['problems']))
         # command lists from 8115/8116/8117 (experiments.py command_list)
         crep = {'problems': [], 'reconstructed': {}}
         cm = project_model.read(['8115|1|259|0', '8116|1|1|"Up"', '8116|1|2|"Down"', '8117|1|1|1|1|3|1',

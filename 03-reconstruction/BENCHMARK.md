@@ -57,8 +57,21 @@ See [benchmark results](#measured) below. Results that come from the vendor samp
 | Corpus | Reference | Level | Generated | Expert check | Compiled | Audit (step 04) |
 | --- | --- | --- | --- | --- | --- | --- |
 | Vendor sample project (German, Expert 4.4) | compiled | **L1 reconstructed** | passed | 0 errors | passed, structure verified | 8 open findings |
+| Demo project A (published by the vendor, 2011, about 50 objects) — HST only | compiled | **L1 reconstructed** | passed | 0 errors | passed, structure verified | 26 open findings |
+| Demo project A — with its design folder supplied (`--supplied`) | compiled | **L1 reconstructed** | passed | 0 errors | passed, structure verified | 16 open findings |
+| Demo project B (published by the vendor, 2010, QuadClient plug-in demo) | **not compiled** | research case | — | — | — | — |
 
-Third-party demonstration projects: none in the corpus yet. The Gira partner downloads need a Mein Gira login, and the forum download host is not reachable from the test environment. Each user can add them locally with `benchmark.py add`.
+The two demonstration projects were published by the vendor. They stay on the test machine and only these counts are published. They are independent of the generator's template.
+
+- **Demo project A** uses a design that Expert 4.4 does not install. It is the first case for the needs list (`prg_to_hs3.py --needs`). From the HST alone the generator keeps the template design, so the design and visualisation records differ. With the project's design folder supplied, they match except for the visualisation elements still open for L2.
+- **Demo project B** does not compile even as the original: Expert 4.4's check reports an error in the QuadClient configuration ("Die Konfiguration für den QuadClient enthält Fehler"). Its QuadConfig project comes from an older QuadConfig version. It is kept as a research case.
+
+The first run of demo project A found 40 findings and these gaps, now fixed:
+- system objects with a group address and gateway flags;
+- internal objects with a group address: Expert refused the project 5 times with "Ungültige Gruppen-Adresse";
+- IP telegrams to send and to receive (8140/8141, 8150/8151);
+- logic commands that send an IP telegram or run a list (6005 class 8 and class 2);
+- list entries that send an IP telegram.
 
 **Gaps that the benchmark found and that are now fixed:**
 
@@ -71,6 +84,8 @@ Third-party demonstration projects: none in the corpus yet. The Gira partner dow
 7. **Cameras.** Cameras (source 15000, runtime 1040), camera archives (16100, 8024) and logic commands that store a camera image are rebuilt. Camera archives keep the source ID that `TRANS_CAMARCH` names. Controlled experiment: `experiments.py cameras`. Logic and the QuadClient registers now match the reference completely.
 8. **Diagrams.** Diagrams (source 25201, runtime 8090–8094) are rebuilt. On the vendor sample the rebuilt record equals the original field for field, except the name, which is not compiled. Controlled experiment: `experiments.py diagram` (78 variants, one field each).
 9. **Decoder.** Step 02 reported logic commands with six fields (valueless commands, archive and camera commands) as `malformed_binding`. It now reads the target class.
+10. **Demo project A.** System and internal objects with a group address, IP telegrams (source 22500/22501 and 22000/22004, runtime 8140/8141 and 8150/8151), and commands and list entries that send a telegram or run a list. Controlled experiment: `experiments.py ip_telegram` (40 variants).
+11. **What the input needs.** `prg_to_hs3.py --needs` lists the design and the logic modules that the installation lacks. `--design-dir` and `--hsl-dir` take them from the user before conversion.
 
 **Open for L2** (step 04 against `reference.hst`):
 
