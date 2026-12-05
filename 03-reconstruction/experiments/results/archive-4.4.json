@@ -1,0 +1,61 @@
+{
+ "experiment": "archive",
+ "description": "an internal object and a data archive with one member; variants change archive fields",
+ "expert_version": "4.4",
+ "rules": [
+  "archives.data"
+ ],
+ "records": [
+  "11001|20001|Experiment\\Object 20001|8|0|0|2147483647|0||X20001|X20001|||1||0|0|0|1|0|0|0|0",
+  "16200|20100|Experiment archive|100|0|1|0|0",
+  "16201|0|20100|Member|20001|0|0|0"
+ ],
+ "base_ok": true,
+ "variants": {
+  "size": {
+   "ops": [
+    [
+     "set",
+     "16200",
+     -1,
+     3,
+     "200"
+    ]
+   ],
+   "verdict": "confirmed",
+   "changes": [
+    {
+     "code": "4100",
+     "row": 0,
+     "rows": 1,
+     "field": 2,
+     "base": "100",
+     "variant": "200"
+    }
+   ]
+  },
+  "decimals": {
+   "ops": [
+    [
+     "set",
+     "16201",
+     -1,
+     5,
+     "2"
+    ]
+   ],
+   "verdict": "confirmed",
+   "changes": [
+    {
+     "code": "4101",
+     "row": 0,
+     "rows": 1,
+     "field": 5,
+     "base": "\"%.0f\"",
+     "variant": "\"%0.2f\""
+    }
+   ]
+  }
+ },
+ "seconds": 72
+}

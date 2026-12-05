@@ -54,11 +54,26 @@ LIBRARY = {
                      for t in range(0, 16)},
         'expect_from_table': ('object_datatype', '4000', 3),
     },
+    'datatypes_value_range': {
+        'description': 'source datatype codes 10-12, which Expert refuses with maximum 1 ("Ungültiger oder fehlender '
+                       'Maximal-Wert"): the same object with the value fields of the blank project\'s text objects '
+                       '(empty initial value, maximum 0), and with maximum 255',
+        'rules': ['objects.datatype'],
+        'records': [obj(20001)],
+        'variants': dict([('type_%d_max_0' % t, {'ops': [('set', '11001', -1, 3, str(t)), ('set', '11001', -1, 4, ''),
+                                                       ('set', '11001', -1, 6, '0')], 'expect': None})
+                          for t in (10, 11, 12)] +
+                         [('type_%d_max_255' % t, {'ops': [('set', '11001', -1, 3, str(t)), ('set', '11001', -1, 6, '255')],
+                                                   'expect': None}) for t in (11, 12)]),
+        'expect_from_table': ('object_datatype', '4000', 3),
+    },
     'external_object_fields': {
         'description': 'one external object; each variant changes one source field',
         'rules': ['objects.fields', 'objects.remanent_key'],
         'records': [obj(20001, '11002', ga='1/2/3')],
-        'variants': dict([('field_%d' % k, {'ops': [('set', '11002', -1, k, v)], 'expect': None})
+        'variants': dict([('remanent_flag_and_key', {'ops': [('set', '11002', -1, 19, '1'), ('set', '11002', -1, 20, '7')],
+                                                     'expect': None})] +
+                         [('field_%d' % k, {'ops': [('set', '11002', -1, k, v)], 'expect': None})
                           for k, v in ((4, '1'), (5, '0'), (6, '1'), (14, '1/2/4'), (15, '1'), (16, '1'), (17, '1'),
                                        (18, '0'), (19, '1'), (20, '7'), (21, '1'), (22, '1'))]),
     },
@@ -86,9 +101,10 @@ LIBRARY = {
         'description': 'the blank project\'s own system objects; a role is a position in 10002, not a name',
         'rules': ['objects.system_roles'],
         'records': [],
-        'variants': {'rename': {'ops': [('set', '11001', 1, 2, 'System\\Renamed')], 'expect': None},
+        # a name is not compiled; a role follows the position in 10002 (4005 lists the slots in that order)
+        'variants': {'rename': {'ops': [('set', '11001', 1, 2, 'System\\Renamed')], 'expect': []},
                      'swap_order': {'ops': [('set', '10002', 0, 3, '7'), ('set', '10002', 0, 4, '6')],
-                                    'expect': None}},
+                                    'expect': [('4005', 0, 2, '3'), ('4005', 0, 3, '2')]}},
     },
     'logic_commands': {
         'description': 'one built-in block (module 9001: 1 input, 2 outputs) fed by an object; output 1 drives a '
@@ -119,9 +135,12 @@ LIBRARY = {
         'records': [obj(20001, typ='4', hi='255'),
                     '22700|20200|0|0|Experiment request|192.0.2.20|80|0||http://192.0.2.20:80/||0|||0|0||0|0',
                     '22701|1|20200|0||2|20001|0|0'],
-        'variants': {'receive_object': {'ops': [('add', '22701|2|20200|0||2|20001|0|0|0|0|0')], 'expect': None},
-                     'receive_text': {'ops': [('add', '22701|2|20200|0||0|OK|0|0|0|0|0')], 'expect': None},
-                     'port': {'ops': [('set', '22700', -1, 6, '8080')], 'expect': None}},
+        # ip_segment_type: source segment type 2 -> runtime kind 1, type 0 -> kind 2 (8132 field 2)
+        'variants': {'receive_object': {'ops': [('add', '22701|2|20200|0||2|20001|0|0|0|0|0')],
+                                        'expect': [('8132', -1, 2, '1')]},
+                     'receive_text': {'ops': [('add', '22701|2|20200|0||0|OK|0|0|0|0|0')],
+                                      'expect': [('8132', -1, 2, '2')]},
+                     'port': {'ops': [('set', '22700', -1, 6, '8080')], 'expect': [('8130', -1, 3, '8080')]}},
     },
 }
 
@@ -238,7 +257,8 @@ def expectation(entry, name, variant, tables):
     spec = entry.get('expect_from_table')
     if spec and tables:
         table, code, field = spec
-        t = int(name.rsplit('_', 1)[1])
+        import re
+        t = int(re.match(r'type_(\d+)', name).group(1))
         rt = tables[table].get(t)
         return None if rt is None else [(code, -1, field, str(rt))]
     return None
@@ -308,7 +328,11 @@ def run(name, compiler, blank_body, version='4.4', only=None, tables=None, log=p
             e.update({'verdict': 'not compiled', 'error': r['error'][:500]})
         else:
             changes = diff(base['rows'], r['rows'])
-            verdict, misses = judge(r['rows'], expectation(entry, vname, v, tables))
+            exp = expectation(entry, vname, v, tables)
+            if exp == []:                                  # expectation: the runtime does not change at all
+                verdict, misses = ('confirmed', None) if not changes else ('contradicted', changes[:5])
+            else:
+                verdict, misses = judge(r['rows'], exp)
             e.update({'verdict': verdict, 'changes': changes})
             if misses:
                 e['misses'] = misses
@@ -412,7 +436,7 @@ def run_self_test():
     v = r['variants']
     checks += [('known datatype codes confirmed by the table', all(v['type_%d' % t]['verdict'] == 'confirmed'
                                                                   for t in tables['object_datatype'])),
-               ('unknown datatype codes do not compile', v['type_2']['verdict'] == 'not compiled')]
+               ('unknown datatype codes do not compile', v['type_11']['verdict'] == 'not compiled')]
     wrong = FakeCompiler(dict(tables['object_datatype'], **{}))
     wrong.table[8] = 15
     r = run('datatypes', wrong, blank, tables=tables, log=quiet, only='type_8')

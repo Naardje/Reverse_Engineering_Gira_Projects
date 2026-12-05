@@ -30,7 +30,11 @@ SCHEMA_VERSION = 1
 GENERATED_MIN = 1000000000            # runtime IDs of objects and logic that QuadConfig generates on compile
 
 # Expert 4.4 runtime datatype code -> model datatype (descriptive, from the compiled value ranges).
-DATATYPES_44 = {1: 'bit', 2: 'percent8', 4: 'float16', 10: 'uint8', 14: 'uint31', 16: 'dim4', 22: 'text14'}
+DATATYPES_44 = {1: 'bit', 2: 'percent8', 4: 'float16', 10: 'uint8', 14: 'uint31', 16: 'dim4', 22: 'text14',
+                # Compiled by controlled experiments (experiments.py datatypes): the source code of each is known,
+                # its meaning and value ranges are not, so the name says only which runtime code it is.
+                3: 'unnamed_3', 5: 'unnamed_5', 9: 'unnamed_9', 11: 'unnamed_11', 12: 'unnamed_12', 13: 'unnamed_13',
+                15: 'unnamed_15'}
 # Expert 4.4 runtime command kind (6005 field 4) -> model action.
 COMMANDS_44 = {'1': 'set_value', '2': 'copy_object', '4': 'valueless_4', '5': 'valueless_5'}
 

@@ -1,0 +1,174 @@
+{
+ "experiment": "logic_commands",
+ "description": "one built-in block (module 9001: 1 input, 2 outputs) fed by an object; output 1 drives a command; each variant gives the command another operation",
+ "expert_version": "4.4",
+ "rules": [
+  "logic.commands",
+  "logic.graph"
+ ],
+ "records": [
+  "11001|20001|Experiment\\Object 20001|0|0|0|1|0||X20001|X20001|||1||0|0|0|1|0|0|0|0",
+  "11001|20002|Experiment\\Object 20002|4|0|0|255|0||X20002|X20002|||1||0|0|0|1|0|0|0|0",
+  "11001|20003|Experiment\\Object 20003|4|0|0|255|0||X20003|X20003|||1||0|0|0|1|0|0|0|0",
+  "20100|20300|0|0|Experiment\\Sheet|1600|1131",
+  "20101|20301|20300|0|Block|500|100|9001|0|0|0|0",
+  "20107|20302|20300|0|KO inputs|30|100|1|0",
+  "20108|0|20300|20302||1|2|20001",
+  "20105|0|20300|0|20301|0|20302|0|0",
+  "20109|20303|20300|0|KO outputs|1050|100|1|0",
+  "20110|20304|20300|20303|Commands|1|1|0|1",
+  "20105|0|20300|0|20303|0|20301|0|0",
+  "20200|20304|0|0|20002|0|5|2"
+ ],
+ "base_ok": true,
+ "variants": {
+  "set_value_7": {
+   "ops": [
+    [
+     "set",
+     "20200",
+     -1,
+     6,
+     "7"
+    ]
+   ],
+   "verdict": "confirmed",
+   "changes": [
+    {
+     "code": "6005",
+     "row": 0,
+     "rows": 1,
+     "field": 6,
+     "base": "5",
+     "variant": "7"
+    }
+   ]
+  },
+  "copy_object": {
+   "ops": [
+    [
+     "set",
+     "20200",
+     -1,
+     5,
+     "1"
+    ],
+    [
+     "set",
+     "20200",
+     -1,
+     6,
+     "20003"
+    ]
+   ],
+   "verdict": "confirmed",
+   "changes": [
+    {
+     "code": "6005",
+     "row": 0,
+     "rows": 1,
+     "field": 4,
+     "base": "1",
+     "variant": "2"
+    },
+    {
+     "code": "6005",
+     "row": 0,
+     "rows": 1,
+     "field": 6,
+     "base": "5",
+     "variant": "49"
+    }
+   ]
+  },
+  "operation_3": {
+   "ops": [
+    [
+     "set",
+     "20200",
+     -1,
+     5,
+     "3"
+    ],
+    [
+     "set",
+     "20200",
+     -1,
+     6,
+     ""
+    ],
+    [
+     "set",
+     "20200",
+     -1,
+     7,
+     "4"
+    ]
+   ],
+   "verdict": "confirmed",
+   "changes": [
+    {
+     "code": "6005",
+     "row": 0,
+     "rows": 1,
+     "field": 4,
+     "base": "1",
+     "variant": "4"
+    },
+    {
+     "code": "6005",
+     "row": 0,
+     "rows": 1,
+     "field": 6,
+     "base": "5",
+     "variant": null
+    }
+   ]
+  },
+  "operation_4": {
+   "ops": [
+    [
+     "set",
+     "20200",
+     -1,
+     5,
+     "4"
+    ],
+    [
+     "set",
+     "20200",
+     -1,
+     6,
+     ""
+    ],
+    [
+     "set",
+     "20200",
+     -1,
+     7,
+     "4"
+    ]
+   ],
+   "verdict": "confirmed",
+   "changes": [
+    {
+     "code": "6005",
+     "row": 0,
+     "rows": 1,
+     "field": 4,
+     "base": "1",
+     "variant": "5"
+    },
+    {
+     "code": "6005",
+     "row": 0,
+     "rows": 1,
+     "field": 6,
+     "base": "5",
+     "variant": null
+    }
+   ]
+  }
+ },
+ "seconds": 118
+}

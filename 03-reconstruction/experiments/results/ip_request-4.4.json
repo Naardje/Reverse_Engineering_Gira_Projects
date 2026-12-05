@@ -1,0 +1,79 @@
+{
+ "experiment": "ip_request",
+ "description": "an IP request (documentation address) with one send segment; variants add receive segments",
+ "expert_version": "4.4",
+ "rules": [
+  "ip_requests"
+ ],
+ "records": [
+  "11001|20001|Experiment\\Object 20001|4|0|0|255|0||X20001|X20001|||1||0|0|0|1|0|0|0|0",
+  "22700|20200|0|0|Experiment request|192.0.2.20|80|0||http://192.0.2.20:80/||0|||0|0||0|0",
+  "22701|1|20200|0||2|20001|0|0"
+ ],
+ "base_ok": true,
+ "variants": {
+  "receive_object": {
+   "ops": [
+    [
+     "add",
+     "22701|2|20200|0||2|20001|0|0|0|0|0"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8132",
+     "rows_base": 0,
+     "rows_variant": 1,
+     "only_base": [],
+     "only_variant": [
+      "8132|1|1|\"2000\"|0|0|0|0|0"
+     ]
+    }
+   ]
+  },
+  "receive_text": {
+   "ops": [
+    [
+     "add",
+     "22701|2|20200|0||0|OK|0|0|0|0|0"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8132",
+     "rows_base": 0,
+     "rows_variant": 1,
+     "only_base": [],
+     "only_variant": [
+      "8132|1|2|\"\"|0|0|0|0|0"
+     ]
+    }
+   ]
+  },
+  "port": {
+   "ops": [
+    [
+     "set",
+     "22700",
+     -1,
+     6,
+     "8080"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8130",
+     "row": 0,
+     "rows": 1,
+     "field": 3,
+     "base": "80",
+     "variant": "8080"
+    }
+   ]
+  }
+ },
+ "seconds": 94
+}

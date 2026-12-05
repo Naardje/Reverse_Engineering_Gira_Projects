@@ -1,0 +1,331 @@
+{
+ "experiment": "datatypes",
+ "description": "one internal object; each variant gives it another source datatype code",
+ "expert_version": "4.4",
+ "rules": [
+  "objects.datatype"
+ ],
+ "records": [
+  "11001|20001|Experiment\\Object 20001|0|0|0|1|0||X20001|X20001|||1||0|0|0|1|0|0|0|0"
+ ],
+ "base_ok": true,
+ "variants": {
+  "type_0": {
+   "ops": [
+    [
+     "set",
+     "11001",
+     -1,
+     3,
+     "0"
+    ]
+   ],
+   "verdict": "confirmed",
+   "changes": []
+  },
+  "type_1": {
+   "ops": [
+    [
+     "set",
+     "11001",
+     -1,
+     3,
+     "1"
+    ]
+   ],
+   "verdict": "confirmed",
+   "changes": [
+    {
+     "code": "4000",
+     "row": 46,
+     "rows": 47,
+     "field": 3,
+     "base": "1",
+     "variant": "2"
+    }
+   ]
+  },
+  "type_2": {
+   "ops": [
+    [
+     "set",
+     "11001",
+     -1,
+     3,
+     "2"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "4000",
+     "row": 46,
+     "rows": 47,
+     "field": 3,
+     "base": "1",
+     "variant": "3"
+    }
+   ]
+  },
+  "type_3": {
+   "ops": [
+    [
+     "set",
+     "11001",
+     -1,
+     3,
+     "3"
+    ]
+   ],
+   "verdict": "confirmed",
+   "changes": [
+    {
+     "code": "4000",
+     "row": 46,
+     "rows": 47,
+     "field": 3,
+     "base": "1",
+     "variant": "4"
+    }
+   ]
+  },
+  "type_4": {
+   "ops": [
+    [
+     "set",
+     "11001",
+     -1,
+     3,
+     "4"
+    ]
+   ],
+   "verdict": "confirmed",
+   "changes": [
+    {
+     "code": "4000",
+     "row": 46,
+     "rows": 47,
+     "field": 3,
+     "base": "1",
+     "variant": "10"
+    }
+   ]
+  },
+  "type_5": {
+   "ops": [
+    [
+     "set",
+     "11001",
+     -1,
+     3,
+     "5"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "4000",
+     "row": 46,
+     "rows": 47,
+     "field": 3,
+     "base": "1",
+     "variant": "11"
+    }
+   ]
+  },
+  "type_6": {
+   "ops": [
+    [
+     "set",
+     "11001",
+     -1,
+     3,
+     "6"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "4000",
+     "row": 46,
+     "rows": 47,
+     "field": 3,
+     "base": "1",
+     "variant": "12"
+    }
+   ]
+  },
+  "type_7": {
+   "ops": [
+    [
+     "set",
+     "11001",
+     -1,
+     3,
+     "7"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "4000",
+     "row": 46,
+     "rows": 47,
+     "field": 3,
+     "base": "1",
+     "variant": "13"
+    }
+   ]
+  },
+  "type_8": {
+   "ops": [
+    [
+     "set",
+     "11001",
+     -1,
+     3,
+     "8"
+    ]
+   ],
+   "verdict": "confirmed",
+   "changes": [
+    {
+     "code": "4000",
+     "row": 46,
+     "rows": 47,
+     "field": 3,
+     "base": "1",
+     "variant": "14"
+    }
+   ]
+  },
+  "type_9": {
+   "ops": [
+    [
+     "set",
+     "11001",
+     -1,
+     3,
+     "9"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "4000",
+     "row": 46,
+     "rows": 47,
+     "field": 3,
+     "base": "1",
+     "variant": "15"
+    }
+   ]
+  },
+  "type_10": {
+   "ops": [
+    [
+     "set",
+     "11001",
+     -1,
+     3,
+     "10"
+    ]
+   ],
+   "verdict": "not compiled",
+   "error": "transfer dialog did not open; messages: []\nExpert project check: 1 error(s)\n  - Ungültiger oder fehlender Maximal-Wert.  [Object 20001]"
+  },
+  "type_11": {
+   "ops": [
+    [
+     "set",
+     "11001",
+     -1,
+     3,
+     "11"
+    ]
+   ],
+   "verdict": "not compiled",
+   "error": "transfer dialog did not open; messages: []\nExpert project check: 1 error(s)\n  - Ungültiger oder fehlender Maximal-Wert.  [Object 20001]"
+  },
+  "type_12": {
+   "ops": [
+    [
+     "set",
+     "11001",
+     -1,
+     3,
+     "12"
+    ]
+   ],
+   "verdict": "not compiled",
+   "error": "transfer dialog did not open; messages: []\nExpert project check: 1 error(s)\n  - Ungültiger oder fehlender Maximal-Wert.  [Object 20001]"
+  },
+  "type_13": {
+   "ops": [
+    [
+     "set",
+     "11001",
+     -1,
+     3,
+     "13"
+    ]
+   ],
+   "verdict": "confirmed",
+   "changes": [
+    {
+     "code": "4000",
+     "row": 46,
+     "rows": 47,
+     "field": 3,
+     "base": "1",
+     "variant": "16"
+    }
+   ]
+  },
+  "type_14": {
+   "ops": [
+    [
+     "set",
+     "11001",
+     -1,
+     3,
+     "14"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "4000",
+     "row": 46,
+     "rows": 47,
+     "field": 3,
+     "base": "1",
+     "variant": "9"
+    }
+   ]
+  },
+  "type_15": {
+   "ops": [
+    [
+     "set",
+     "11001",
+     -1,
+     3,
+     "15"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "4000",
+     "row": 46,
+     "rows": 47,
+     "field": 3,
+     "base": "1",
+     "variant": "5"
+    }
+   ]
+  }
+ },
+ "seconds": 678
+}

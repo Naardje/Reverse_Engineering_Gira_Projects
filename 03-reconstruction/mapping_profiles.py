@@ -55,8 +55,11 @@ RULES_44 = [
          '10 and 18 -> 13 compiler-confirmed (%s, Record families)' % FN,
          tests=['prg_to_hs3: generated project passes the ID check']),
     rule('objects.datatype', ['4000'], ['11001', '11002'], 'compiler_confirmed',
-         'controlled compilations of each source datatype code (%s)' % FN,
-         notes='source codes without a runtime counterpart in the table are left out and reported'),
+         'controlled compilations of each source datatype code (%s); codes 0-10, 13-15 again by experiments.py '
+         '(datatypes, datatypes_value_range): 14 codes compile to one runtime code each' % FN,
+         notes='source codes 11 and 12 are refused by Expert with every value range tried (open); the meaning of '
+               'the seven codes found by experiment (model names unnamed_N) is not known, only their code; source '
+               'codes without a runtime counterpart in the table are left out and reported'),
     rule('objects.value_list', ['4000'], ['11001', '11002'], 'round_trip_confirmed',
          'runtime field 9 "_" list <-> source field 8 "," list, both reference projects (%s)' % FN),
     rule('objects.remanent_key', ['4000'], ['11001', '11002'], 'compiler_confirmed',
@@ -134,10 +137,14 @@ RULES_44 = [
 
 TABLES_44 = {
     # Source datatype code -> runtime datatype code (controlled compilations).
-    'object_datatype': {0: 1, 1: 2, 3: 4, 4: 10, 8: 14, 10: 22, 13: 16},
+    # 2, 5, 6, 7, 9, 14, 15: experiments/results/datatypes-4.4.json (one source field changed, nothing else).
+    'object_datatype': {0: 1, 1: 2, 3: 4, 4: 10, 8: 14, 10: 22, 13: 16,
+                        2: 3, 5: 11, 6: 12, 7: 13, 9: 15, 14: 9, 15: 5},
     # Model datatype (project_model.py) -> source datatype code; the runtime codes are in object_datatype.
     'model_datatype_to_source': {'bit': 0, 'percent8': 1, 'float16': 3, 'uint8': 4, 'uint31': 8, 'text14': 10,
-                                 'dim4': 13},
+                                 'dim4': 13,
+                                 'unnamed_3': 2, 'unnamed_11': 5, 'unnamed_12': 6, 'unnamed_13': 7, 'unnamed_15': 9,
+                                 'unnamed_9': 14, 'unnamed_5': 15},
     # Model command action -> source 20200 (operation, entry type).
     'model_command': {'set_value': ('0', '2'), 'copy_object': ('1', '2'), 'valueless_4': ('3', '4'),
                       'valueless_5': ('4', '4')},

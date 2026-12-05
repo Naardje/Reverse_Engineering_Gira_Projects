@@ -1,0 +1,63 @@
+{
+ "experiment": "system_roles",
+ "description": "the blank project's own system objects; a role is a position in 10002, not a name",
+ "expert_version": "4.4",
+ "rules": [
+  "objects.system_roles"
+ ],
+ "records": [],
+ "base_ok": true,
+ "variants": {
+  "rename": {
+   "ops": [
+    [
+     "set",
+     "11001",
+     1,
+     2,
+     "System\\Renamed"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": []
+  },
+  "swap_order": {
+   "ops": [
+    [
+     "set",
+     "10002",
+     0,
+     3,
+     "7"
+    ],
+    [
+     "set",
+     "10002",
+     0,
+     4,
+     "6"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "4005",
+     "row": 0,
+     "rows": 1,
+     "field": 2,
+     "base": "2",
+     "variant": "3"
+    },
+    {
+     "code": "4005",
+     "row": 0,
+     "rows": 1,
+     "field": 3,
+     "base": "3",
+     "variant": "2"
+    }
+   ]
+  }
+ },
+ "seconds": 71
+}

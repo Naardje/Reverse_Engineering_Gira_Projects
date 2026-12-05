@@ -1,0 +1,226 @@
+{
+ "experiment": "external_object_fields",
+ "description": "one external object; each variant changes one source field",
+ "expert_version": "4.4",
+ "rules": [
+  "objects.fields",
+  "objects.remanent_key"
+ ],
+ "records": [
+  "11002|20001|Experiment\\Object 20001|0|0|0|1|0||X20001|X20001|||1|1/2/3|0|0|0|1|0|0|0|0"
+ ],
+ "base_ok": true,
+ "variants": {
+  "field_4": {
+   "ops": [
+    [
+     "set",
+     "11002",
+     -1,
+     4,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "4000",
+     "row": 46,
+     "rows": 47,
+     "field": 5,
+     "base": "0",
+     "variant": "1"
+    }
+   ]
+  },
+  "field_5": {
+   "ops": [
+    [
+     "set",
+     "11002",
+     -1,
+     5,
+     "0"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": []
+  },
+  "field_6": {
+   "ops": [
+    [
+     "set",
+     "11002",
+     -1,
+     6,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": []
+  },
+  "field_14": {
+   "ops": [
+    [
+     "set",
+     "11002",
+     -1,
+     14,
+     "1/2/4"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "4000",
+     "row": 46,
+     "rows": 47,
+     "field": 4,
+     "base": "\"1/2/3\"",
+     "variant": "\"1/2/4\""
+    }
+   ]
+  },
+  "field_15": {
+   "ops": [
+    [
+     "set",
+     "11002",
+     -1,
+     15,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "4000",
+     "row": 46,
+     "rows": 47,
+     "field": 10,
+     "base": "0",
+     "variant": "1"
+    }
+   ]
+  },
+  "field_16": {
+   "ops": [
+    [
+     "set",
+     "11002",
+     -1,
+     16,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "4000",
+     "row": 46,
+     "rows": 47,
+     "field": 11,
+     "base": "0",
+     "variant": "1"
+    }
+   ]
+  },
+  "field_17": {
+   "ops": [
+    [
+     "set",
+     "11002",
+     -1,
+     17,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "4000",
+     "row": 46,
+     "rows": 47,
+     "field": 12,
+     "base": "0",
+     "variant": "1"
+    }
+   ]
+  },
+  "field_18": {
+   "ops": [
+    [
+     "set",
+     "11002",
+     -1,
+     18,
+     "0"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "4000",
+     "row": 46,
+     "rows": 47,
+     "field": 13,
+     "base": "1",
+     "variant": "0"
+    }
+   ]
+  },
+  "field_19": {
+   "ops": [
+    [
+     "set",
+     "11002",
+     -1,
+     19,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": []
+  },
+  "field_20": {
+   "ops": [
+    [
+     "set",
+     "11002",
+     -1,
+     20,
+     "7"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": []
+  },
+  "field_21": {
+   "ops": [
+    [
+     "set",
+     "11002",
+     -1,
+     21,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": []
+  },
+  "field_22": {
+   "ops": [
+    [
+     "set",
+     "11002",
+     -1,
+     22,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": []
+  }
+ },
+ "seconds": 307
+}
