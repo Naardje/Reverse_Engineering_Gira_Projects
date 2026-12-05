@@ -1,6 +1,9 @@
 @echo off
 setlocal
-cd /d "%~dp0"
+rem Resolve the launcher folder and the input before changing directory: when the
+rem launcher is started by a relative path, cmd re-evaluates %~dp0 against the new folder.
+set "HERE=%~dp0"
+cd /d "%HERE%"
 title Gira HomeServer PRG.DAT Extractor v0.1.0
 set "PYEXE="
 set "PYARGS="
@@ -25,14 +28,14 @@ if not defined PYEXE (
   exit /b 1
 )
 echo Running offline safety tests - no network traffic.
-"%PYEXE%" %PYARGS% -I -B "%~dp0hs_transfer_readonly.py" --self-test
+"%PYEXE%" %PYARGS% -I -B "%HERE%hs_transfer_readonly.py" --self-test
 if errorlevel 1 (
   echo Safety tests failed. All network traffic blocked.
   pause
   exit /b 1
 )
 echo.
-"%PYEXE%" %PYARGS% -I -B "%~dp0hs_transfer_readonly.py"
+"%PYEXE%" %PYARGS% -I -B "%HERE%hs_transfer_readonly.py"
 set "RC=%ERRORLEVEL%"
 echo.
 pause

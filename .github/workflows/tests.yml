@@ -38,3 +38,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Run all offline tests
         run: python -I -B tests/run_all.py
+      - name: Run the .bat launchers by a relative path, without input (Windows)
+        if: runner.os == 'Windows'
+        # The launchers choose their own Python (py -3, else python), not necessarily the matrix version.
+        run: python -I -B tests/check_launchers.py
