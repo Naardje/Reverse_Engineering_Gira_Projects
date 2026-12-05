@@ -422,3 +422,39 @@ See [audit-tool03-generic.md](audit-tool03-generic.md).
   - Demo project C: 24 → 5 findings. One archive member differs; the other 4 are decoder notices identical on both sides.
   - Demo project A with its design supplied: 16 → 14.
   - Real installation: 3 findings (8013 field 7 and the intended placeholders) plus 4 logic instance keys, unjudged.
+
+### A newer Expert: 4.13 next to 4.4
+
+Question: does the tooling work with HST exports of newer Expert versions? No public installer for 4.7 exists; 4.12 and 4.13 are public. Expert 4.13 (build 4.13.0.250731, firmware 207) was installed in a separate Wine environment with `expert_env.py setup --installer`. The 4.4 environment is unchanged.
+
+- **Setting up 4.13 under Wine.** Five fixes in `expert_env.py` and `expert_check.cs`:
+  - The installer holds one `experte.dat` per language, and 7z keeps the last one (Italian). Setup now writes `language=de`.
+  - 4.13 does not maximise its window. A project counts as loaded once the title names the project file.
+  - A hidden progress form (`FProgress`) no longer counts as a message box.
+  - The file export is on the tab "Über USB-Speicher" with the radio button "Als Datei:" (4.4: tab "In Datei speichern"). The tool checks the tab and the radio button before "Starten". The tab "Über Netzwerk" is never used.
+  - The dialog's message list is a list view. The success message reads "Daten erfolgreich übertragen".
+- **Project format.** 4.13 saves projects as `.hs4`: the same source record codes, without the header and sections of `.hs3`, with a `99999` line first. It opens older projects only through "Projekt importieren" (a ZIP). Under Wine the import of demo project C stopped without a message.
+- **QuadClient under Wine.** The 4.13 sample project did not convert:
+  - Terminals without `usertype` are refused. QuadConfig reads a missing value as 1 and writes it on saving.
+  - Plug-in instance files that QuadConfig creates on saving are missing.
+  - QuadConfig's GUI does not work under wine-mono 8.1 (a grid component's licence check needs SHA-1 RSA).
+
+  For the test, the QuadClient configuration of a local copy was set aside. The HomeServer part then compiled: 313 internal objects and 157 logic blocks.
+- **HST layout of 4.13.** One flat archive with no `info.dat` and no nested `hs.dat`:
+  - `project/stamm.dat`, `putemerg.dat` and the `dat/` tree;
+  - a `<file>.hash` member per record file (SHA-256);
+  - the password records in their own files (`stammpw.dat`, `putemergpw.dat`).
+
+  `stamm.dat` has the same record format with comments. `hst_audit.read_hst` (used by steps 03 and 04) now reads both layouts, checks the hashes and adds the password records.
+- **Tooling on a 4.13 HST.**
+  - Reading: 6177 records, all hashes correct.
+  - `versions.py` recognises firmware 207 and lists 36 record types whose layout differs from 4.4 (more fields, or new families such as 8010, 8039, 8042, 8401–8410).
+  - `--needs` names the design and five logic modules missing from Expert 4.4.
+  - With `--allow-unverified-version` the generator writes a 4.4 project and reports 778 problems, mostly runtime fields with no known source field.
+  - Expert 4.4 cannot load the supplied 4.13 modules: their header has an extra version field, and they are newer than 4.4.
+- **New information in newer runtimes.** 4.13 compiles the object names and list names into the runtime records (for example object field 15). A newer HST holds information that a 4.4 HST lacks.
+- **Conclusion.**
+  - Reading, version detection and the needs list work for 4.13 HSTs.
+  - A complete rebuild needs a profile for the newer version: its field layouts, a writer for the `.hs4` source format, and compiling with that Expert.
+  - Rebuilding a newer program as a 4.4 project fails as soon as it uses modules or features newer than 4.4.
+- **Side finding.** The 4.4 layout table lacked 1072 (3 fields, measured on the 4.4 references); added.

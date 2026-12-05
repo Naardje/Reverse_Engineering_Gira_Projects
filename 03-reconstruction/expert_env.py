@@ -18,6 +18,7 @@ Vendor files are downloaded from the vendors' own sites and are never redistribu
 import argparse
 import collections
 import hashlib
+import ntpath
 import os
 import pathlib
 import re
@@ -283,6 +284,10 @@ def install(home, dl, extracted):
         shutil.copytree(extracted / '$DOCUMENTS', prefix / PUBLIC, dirs_exist_ok=True)
         user = win_user(home)
         shutil.copytree(extracted / '$APPDATA', prefix / 'drive_c/users' / user / 'AppData/Roaming', dirs_exist_ok=True)
+    # The installer holds one experte.dat per language; 7z keeps whichever comes last (Italian in 4.13). The
+    # automation matches the German captions, so the language is set to German.
+    for dat in (prefix / 'drive_c/users').glob('*/AppData/Roaming/Gira/%s/experte.dat' % FOLDER):
+        dat.write_text('language=de')
     if not (prefix / 'drive_c/windows/mono').exists():
         print('installing wine-mono (for QuadConfig)')
         wine(home, 'msiexec', '/i', str(dl / 'wine-mono-8.1.0-x86.msi'), '/qn')
@@ -345,7 +350,7 @@ def is_main(w):
 
 def message_boxes():
     return [w for w in windows() if not is_main(w) and 150 < w['w'] and 60 < w['h'] < 300
-            and not w['title'].startswith('Projekt übertragen')]
+            and not w['title'].startswith('Projekt übertragen') and w['title'] != 'FProgress']   # 4.13: hidden progress form
 
 
 ADDON_HELP = ('QuadConfig shows its "Addon Import" dialog: an add-on package of the project (qc_hsm, qc_hst, qc_hsp) '
@@ -518,10 +523,22 @@ def dialog_messages(home):
     return [l.split('\t', 1)[1] for l in lines if l.startswith('MSG\t')]
 
 
+# The page of the transfer dialog that saves to a file. Expert 4.4: the tab "In Datei speichern". Expert 4.13: the tab
+# "Über USB-Speicher" with its radio button "Als Datei:" checked. The tab "Über Netzwerk" is never used.
+def file_page():
+    if FOLDER == 'HS+FS Experte 4.4':
+        return 'In Datei', None
+    return 'Über USB', 'Als Datei:'
+
+
 def file_tab_shown(home):
+    tab, radio = file_page()
     rc, lines = ui(home, 'controls')
-    return any(l.split('\t')[1:4:2] == ['TTabSheet', '1'] and l.split('\t')[2].startswith('In Datei') for l in lines
-               if l.startswith('CTL\t'))
+    rows = [l.split('\t') for l in lines if l.startswith('CTL\t')]
+    shown = any(r[1] == 'TTabSheet' and r[3] == '1' and r[2].startswith(tab) for r in rows)
+    if radio is None or not shown:
+        return shown
+    return any(r[1] == 'TRadioButton' and r[2].replace('&', '') == radio and r[3] == '1' and r[-1] == '1' for r in rows)
 
 
 def transfer_tabs(home):
@@ -541,12 +558,17 @@ def select_file_tab(home, dialog=None):
     The dialog's tabs depend on the project (a project with users also offers "Über Netzwerk", which would
     address a real HomeServer), so the tab is found by its text, and nothing is started unless the file page is
     confirmed shown."""
+    tab, radio = file_page()
     for _ in range(3):
-        rc, lines = ui(home, 'selecttab', 'In Datei')
+        rc, lines = ui(home, 'selecttab', tab)
+        if rc == 0 and radio:
+            time.sleep(0.5)
+            rc, lines = ui(home, 'press', radio)
+            time.sleep(0.5)
         if rc == 0 and file_tab_shown(home):
             return
         time.sleep(1)
-    raise EnvError('could not select the "In Datei speichern" tab (%s); nothing was started' % lines)
+    raise EnvError('could not select the save-to-file page (%s); nothing was started' % lines)
 
 
 def check_errors(home):
@@ -604,6 +626,12 @@ def open_project(home, hs3):
         if main and main[0]['x'] <= 0 and not message_boxes():
             time.sleep(2)
             return hs3_win, messages
+        # Expert 4.13 does not maximise its window; it names the project file in the title once it is loaded.
+        if main and FOLDER != 'HS+FS Experte 4.4' and ntpath.basename(hs3_win).lower() in main[0]['title'].lower() \
+                and not message_boxes():
+            time.sleep(3)
+            if not message_boxes():
+                return hs3_win, messages
         if any(w['title'] == 'Warnung' for w in message_boxes()):
             # e.g. "design definition not found, remove the design from the project?": answering would change
             # the project, so stop and leave the decision to the user.
@@ -686,7 +714,7 @@ def _export(home, hs3, out, hst_win, started):
                 dismiss(messages, home=home)
                 time.sleep(0.5)
                 continue
-            end = until(10)
+            end = until(30)                            # Expert 4.13 needs about 20 s before the dialog shows
             while time.time() < end and dialog_messages(home) is None and not box_shown(home):
                 time.sleep(0.5)
             if dialog_messages(home) is not None:
@@ -711,7 +739,7 @@ def _export(home, hs3, out, hst_win, started):
         if rc:
             raise EnvError('file name not set in the transfer dialog (%s); nothing was started' % lines)
         if not file_tab_shown(home):
-            raise EnvError('the "In Datei speichern" page is no longer shown; nothing was started')
+            raise EnvError('the save-to-file page is no longer shown; nothing was started')
         if ui(home, 'press', 'Starten')[0]:
             raise EnvError('"Starten" could not be pressed; nothing was started')
         # The dialog's message list says when the file is saved ("Datei erfolgreich gespeichert").
@@ -720,7 +748,8 @@ def _export(home, hs3, out, hst_win, started):
         while time.time() < end and not done:
             dismiss(messages, home=home)
             log = dialog_messages(home) or []
-            done = any('erfolgreich gespeichert' in l for l in log) and out.exists()
+            # 4.4: "Datei erfolgreich gespeichert"; 4.13 (save-to-file page): "Daten erfolgreich übertragen"
+            done = any('erfolgreich gespeichert' in l or 'erfolgreich übertragen' in l for l in log) and out.exists()
             if not done and any('Fehler' in l or 'abgebrochen' in l for l in log):
                 raise EnvError('the transfer reports: %s' % ' / '.join(log[-5:]))
             if not done:

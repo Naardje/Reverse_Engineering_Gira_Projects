@@ -242,6 +242,21 @@ def verify_hst(raw):
     if bad:
         problems.append('damaged member %s' % bad)
     names = outer.namelist()
+    if 'hs.dat' not in names and 'project/stamm.dat' in names:
+        # Expert 4.13: one flat archive; every record file has a SHA-256 "<file>.hash" member
+        for need in ('project/stamm.dat', 'project/version.dat'):
+            if names.count(need) != 1:
+                problems.append('%s present %d times' % (need, names.count(need)))
+        for name in names:
+            if name.endswith('.hash'):
+                want = outer.read(name).decode('latin-1').split()[:1]
+                if name[:-5] not in names:
+                    problems.append('%s has no file' % name)
+                elif want != [hashlib.sha256(outer.read(name[:-5])).hexdigest()]:
+                    problems.append('%s does not match its file' % name)
+        if not problems and not any(l[:4].isdigit() for l in outer.read('project/stamm.dat').decode('latin-1').splitlines()):
+            problems.append('stamm.dat holds no records')
+        return problems
     for need in ('info.dat', 'hs.dat'):
         if names.count(need) != 1:
             problems.append('%s present %d times' % (need, names.count(need)))
@@ -361,6 +376,16 @@ def run_self_test():
                    hst(hashlib.md5(nostamm).hexdigest(), nostamm)))),
                ('nested data that is no archive refused', any('ZIP' in p for p in verify_hst(
                    hst(hashlib.md5(b'x').hexdigest(), b'x'))))]
+
+    def flat(digest):
+        b = io.BytesIO()
+        with zipfile.ZipFile(b, 'w') as z:
+            z.writestr('project/stamm.dat', '1005|"x"\r\n')
+            z.writestr('project/version.dat', '207\r\n')
+            z.writestr('project/stamm.dat.hash', digest + '  stamm.dat')
+        return b.getvalue()
+    checks += [('flat HST of Expert 4.13 accepted', verify_hst(flat(hashlib.sha256(b'1005|"x"\r\n').hexdigest())) == []),
+               ('flat HST with a wrong hash refused', bool(verify_hst(flat('0' * 64))))]
     for name, ok in checks:
         print('%s %s' % ('ok  ' if ok else 'FAIL', name))
     return 0 if all(ok for _, ok in checks) else 1

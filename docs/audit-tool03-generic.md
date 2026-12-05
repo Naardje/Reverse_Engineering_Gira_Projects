@@ -59,6 +59,12 @@ What remains open on each input:
 ## Limits
 
 1. **Expert version.** Only Expert 4.4 (firmware 145) has a verified profile. An input from another firmware is a research case: nothing is generated unless `--allow-unverified-version` is given, and then every rule counts as a hypothesis. Profiles for 4.12 and 4.13 do not exist yet.
+
+   A first test with Expert 4.13 (firmware 207):
+   - Its HSTs are read (new flat layout), its version is recognised, and the needs list works.
+   - Rebuilding needs a 4.13 profile and a writer for its `.hs4` source format. Expert 4.4 cannot load modules that are newer than 4.4.
+
+   See the research log, "A newer Expert".
 2. **Breadth of the corpus.** Each new independent project has shown new families. Demo project A brought five gaps at once:
    - system objects with group addresses;
    - internal objects with group addresses;

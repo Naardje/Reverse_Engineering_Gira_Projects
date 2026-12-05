@@ -4,7 +4,7 @@
 //   expert_check.exe controls          child controls of that dialog: class, text, visible, enabled, rectangle
 //   expert_check.exe selecttab PREFIX  select the tab whose text starts with PREFIX (no mouse)
 //   expert_check.exe setfile PATH      set the file name: the visible, enabled edit of the shown tab sheet
-//   expert_check.exe press CAPTION     press the dialog's button with that caption (BM_CLICK, no mouse)
+//   expert_check.exe press CAPTION     press the dialog's button or radio button with that caption (BM_CLICK, no mouse)
 //   expert_check.exe menu [PATH]       list the main window's menu, or run the item PATH ("HomeServer/Übertragen")
 //   expert_check.exe messages          the dialog's "Meldungen" list, one line per entry
 //   expert_check.exe toolbar [CAPTION] list the main toolbar's buttons, or press the one with that caption
@@ -67,7 +67,8 @@ class C {
   static void Controls(){
     IntPtr dlg=Dialog(); if(dlg==IntPtr.Zero){Console.WriteLine("NO_DIALOG");return;}
     foreach(var h in Children(dlg)){ RC r; GetWindowRect(h,out r);
-      Console.WriteLine("CTL\t"+Cls(h)+"\t"+Text(h).Replace("\t"," ")+"\t"+(Shown(h,dlg)?1:0)+"\t"+(IsWindowEnabled(h)?1:0)+"\t"+r.l+"\t"+r.t+"\t"+(r.r-r.l)+"\t"+(r.b-r.t)); }
+      Console.WriteLine("CTL\t"+Cls(h)+"\t"+Text(h).Replace("\t"," ")+"\t"+(Shown(h,dlg)?1:0)+"\t"+(IsWindowEnabled(h)?1:0)+"\t"+r.l+"\t"+r.t+"\t"+(r.r-r.l)+"\t"+(r.b-r.t)
+        +((Cls(h)=="TRadioButton"||Cls(h)=="TCheckBox")?"\t"+(int)SendMessage(h,0x00F0/*BM_GETCHECK*/,IntPtr.Zero,IntPtr.Zero):"")); }
   }
   static int SelectTab(string prefix){
     IntPtr dlg=Dialog(); if(dlg==IntPtr.Zero){Console.WriteLine("NO_DIALOG");return 1;}
@@ -104,7 +105,7 @@ class C {
   }
   static int Press(IntPtr top, string caption){
     foreach(var h in Children(top)){
-      string c=Cls(h); if((c=="TButton"||c=="Button"||c=="TBitBtn") && Text(h).Replace("&","")==caption && Shown(h,top) && IsWindowEnabled(h)){
+      string c=Cls(h); if((c=="TButton"||c=="Button"||c=="TBitBtn"||c=="TRadioButton") && Text(h).Replace("&","")==caption && Shown(h,top) && IsWindowEnabled(h)){
         // posted, not sent: Expert runs a whole transfer inside the button's handler, and a sent message would
         // wait for it to finish
         PostMessage(h,0x00F5/*BM_CLICK*/,IntPtr.Zero,IntPtr.Zero); Console.WriteLine("PRESSED\t"+caption); return 0; }
@@ -172,6 +173,22 @@ class C {
       int n=(int)SendMessage(h,0x018B/*LB_GETCOUNT*/,IntPtr.Zero,IntPtr.Zero);
       Console.WriteLine("COUNT\t"+n);
       for(int i=0;i<n;i++){ var t=new StringBuilder(2048); SendMessage(h,0x0189/*LB_GETTEXT*/,(IntPtr)i,t); Console.WriteLine("MSG\t"+t.ToString().Replace("\t"," ")); }
+      return 0; }
+    // Expert 4.13: a TListView with the columns time and message
+    foreach(var h in Children(dlg)) if(Cls(h)=="TListView"){
+      uint pid; GetWindowThreadProcessId(dlg,out pid); proc=OpenProcess(0x1F0FFF,false,pid); buf=VirtualAllocEx(proc,IntPtr.Zero,16384,0x3000,0x04);
+      int n=(int)SendMessage(h,0x1004/*LVM_GETITEMCOUNT*/,IntPtr.Zero,IntPtr.Zero);
+      Console.WriteLine("COUNT\t"+n);
+      for(int i=0;i<n && i<2000;i++){
+        var row=new List<string>();
+        for(int sub=0;sub<2;sub++){
+          var hdr=new byte[64];
+          BitConverter.GetBytes(1).CopyTo(hdr,0); BitConverter.GetBytes(i).CopyTo(hdr,4); BitConverter.GetBytes(sub).CopyTo(hdr,8);
+          BitConverter.GetBytes(buf.ToInt32()+64).CopyTo(hdr,20); BitConverter.GetBytes(4000).CopyTo(hdr,24);
+          row.Add(Remote(h,0x102D/*LVM_GETITEMTEXTA*/,(IntPtr)i,hdr,64,true));
+        }
+        Console.WriteLine("MSG\t"+string.Join(" ",row.ToArray()).Replace("\t"," "));
+      }
       return 0; }
     Console.WriteLine("NO_LIST"); return 1;
   }

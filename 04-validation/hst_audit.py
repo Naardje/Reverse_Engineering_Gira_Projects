@@ -118,8 +118,25 @@ def normalise_member(name):
     return '/'.join(parts).upper()
 
 
+# Expert 4.13 (firmware 207) writes the program as one flat archive: the members of the former hs.dat lie under
+# "project/", each record file has a "<name>.hash" member (SHA-256, hex, then two spaces and the file name), and the
+# password records are in their own files (stammpw.dat, putemergpw.dat). Expert 4.4 (firmware 145) nests hs.dat.
+FLAT_PREFIX = 'project/'
+PASSWORD_FILES = ('STAMMPW.DAT',)
+
+
+def hst_layout(names):
+    """'nested' (outer ZIP with hs.dat), 'flat' (members under project/) or None."""
+    if 'hs.dat' in names:
+        return 'nested'
+    if FLAT_PREFIX + 'stamm.dat' in names:
+        return 'flat'
+    return None
+
+
 def read_hst(raw):
-    """HST (ZIP with a nested hs.dat ZIP) -> (records, files, problems). Nothing is written."""
+    """HST (ZIP with a nested hs.dat ZIP, or the flat layout of Expert 4.13) -> (records, files, problems).
+    Nothing is written."""
     problems = []
     budget = [MAX_TOTAL]
     try:
@@ -128,16 +145,26 @@ def read_hst(raw):
         names = {i.filename: i for i in outer.infolist()}
         # Two members with one name: which one a reader uses depends on the reader. Refused, not guessed.
         require(len(names) == len(outer.infolist()), 'duplicate member name in the HST archive')
-        require('hs.dat' in names, 'no hs.dat in the HST (not an Expert export?)')
-        inner = zipfile.ZipFile(io.BytesIO(_read_member(outer, names['hs.dat'], budget)))
-        infos = inner.infolist()
-        require(len(infos) <= MAX_MEMBERS, 'too many members in hs.dat')
-        require(len({i.filename for i in infos}) == len(infos), 'duplicate member name in hs.dat')
+        layout = hst_layout(names)
+        require(layout is not None, 'no hs.dat and no project/stamm.dat in the HST (not an Expert export?)')
+        if layout == 'nested':
+            inner = zipfile.ZipFile(io.BytesIO(_read_member(outer, names['hs.dat'], budget)))
+            infos = inner.infolist()
+            require(len(infos) <= MAX_MEMBERS, 'too many members in hs.dat')
+            require(len({i.filename for i in infos}) == len(infos), 'duplicate member name in hs.dat')
+        else:
+            inner = outer
+            infos = [i for i in outer.infolist() if i.filename.startswith(FLAT_PREFIX)]
         files = collections.OrderedDict()
+        hashes = {}
         for info in infos:
             if info.is_dir():
                 continue
-            key = normalise_member(info.filename)
+            name = info.filename[len(FLAT_PREFIX):] if layout == 'flat' else info.filename
+            if layout == 'flat' and name.lower().endswith('.hash'):
+                hashes[name[:-5]] = _read_member(inner, info, budget)
+                continue
+            key = normalise_member(name)
             if key is None:
                 problems.append({'kind': 'unsafe_member_name', 'name': info.filename})
                 continue
@@ -151,8 +178,17 @@ def read_hst(raw):
         # Damaged or unusual ZIP data: report, never crash.
         raise DecodeError('not a valid HST archive: %s: %s' % (type(exc).__name__, exc))
     require('STAMM.DAT' in files, 'no stamm.dat in hs.dat')
+    for name, value in sorted(hashes.items()):
+        want = value.decode('latin1').split()[:1]
+        got = files.get(normalise_member(name) or '')
+        if got is None:
+            problems.append({'kind': 'hash_without_file', 'name': name})
+        elif want != [hashlib.sha256(got).hexdigest()]:
+            problems.append({'kind': 'hash_mismatch', 'name': name})
     # latin-1 maps every byte to one character, like the decoder does for PRG.DAT records.
     text = files['STAMM.DAT'].decode('latin1')
+    # Expert 4.13 keeps the password records apart; they belong to the same program.
+    text += ''.join('\r\n' + files[k].decode('latin1') for k in PASSWORD_FILES if k in files)
     records = []
     for number, line in enumerate(text.splitlines(), 1):
         if line[:1].isdigit():
@@ -1366,6 +1402,28 @@ def run_self_test():
                     z.writestr('hs.dat', dup.getvalue())
                 with self.assertRaisesRegex(DecodeError, 'duplicate member name in hs.dat'):
                     audit(out.getvalue(), prg.build_prg(base, files))
+
+        def test_flat_layout_of_expert_413(self):
+            # Expert 4.13 writes one flat archive: project/stamm.dat, SHA-256 .hash members, passwords apart.
+            stamm = '# comment\r\n1005|"x"\r\n4000|1|2\r\n'.encode('latin1')
+            pw = b'8010|1|"synthetic"\r\n'
+
+            def flat(hash_of_stamm):
+                out = io.BytesIO()
+                with zipfile.ZipFile(out, 'w') as z:
+                    z.writestr('project/version.dat', '207\r\n')
+                    z.writestr('project/stamm.dat', stamm)
+                    z.writestr('project/stamm.dat.hash', hash_of_stamm + '  stamm.dat')
+                    z.writestr('project/stammpw.dat', pw)
+                    z.writestr('project/dat/ico/D1024V/a.gif', b'GIF')
+                return out.getvalue()
+            records, files, problems = read_hst(flat(hashlib.sha256(stamm).hexdigest()))
+            self.assertEqual(records, ['1005|"x"', '4000|1|2', '8010|1|"synthetic"'])
+            self.assertEqual(problems, [])
+            self.assertIn('D1024V/A.GIF', files)
+            self.assertNotIn('STAMM.DAT.HASH', files)
+            _, _, problems = read_hst(flat('0' * 64))
+            self.assertEqual(problems, [{'kind': 'hash_mismatch', 'name': 'stamm.dat'}])
 
         def test_stamm_lines_that_are_not_records_are_reported(self):
             # v0.2.0 dropped every line that did not start with a digit, without a trace.
