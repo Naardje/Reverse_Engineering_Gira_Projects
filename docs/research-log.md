@@ -395,3 +395,16 @@ Two demonstration projects published by the vendor were added to the local corpu
 - **Results on demo project A.** 26 open findings from the HST alone; 16 with the design folder supplied. What remains is visualisation elements, the HomeServer menu, two user fields, the debug page setting, 8120 and the object gateway's extra entries.
 - **Demo project B.** The original does not compile in Expert 4.4: the check reports an error in the QuadClient configuration. It is a research case.
 
+### Audit: how generic is tool 03
+
+See [audit-tool03-generic.md](audit-tool03-generic.md).
+
+- **Real installation**, through the complete workflow:
+  - 0 Expert errors;
+  - all objects equal;
+  - logic isomorphic, with 4 instance keys unjudged;
+  - QuadClient rights equal;
+  - open findings: two user flags that Expert sets itself, and the intended placeholders.
+- **Template cleanup.** The IP telegram families were not removed from the template before being rebuilt. This is fixed, and an invariant test now covers every content family.
+- **Verdict.** Generic for Expert 4.4 projects within the families seen so far. It is not yet generic for the HomeServer menu visualisation, QuadClient image elements, an unsupplied custom design, other Expert versions, or families no corpus project has shown.
+

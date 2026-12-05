@@ -46,7 +46,8 @@ RUNTIME_TO_SOURCE_TYPE = {v: k for k, v in SOURCE_TO_RUNTIME_TYPE.items()}
 SAMPLE_CONTENT = ('11001', '11002', '11003', '11004', '12001', '12101', '13001', '14020', '14030', '14031',
                   '14032', '15000', '16100', '16200', '16201', '16300', '16301', '18001', '18002', '18004',
                   '18005', '18101', '19001', '19002', '20100', '20101', '20105', '20107', '20108', '20109',
-                  '20110', '20111', '20200', '22700', '22701', '25201', '99002', '99008')
+                  '20110', '20111', '20200', '22000', '22004', '22500', '22501', '22700', '22701', '25201',
+                  '99002', '99008')
 
 
 class GenerateError(RuntimeError):
@@ -2191,6 +2192,14 @@ def run_self_test():
                        place_status_entries(['16400|82|S', '16403|83|82|x', '16600|1', '11001|5'],
                                             ['16401|0|82|a', '16401|0|82|b'])
                        == ['16400|82|S', '16403|83|82|x', '16401|0|82|a', '16401|0|82|b', '16600|1', '11001|5']))
+        # every content family a mapping rule writes is first removed from the template, so a template that holds
+        # such content (an IP telegram, a camera, ...) cannot leave duplicates; settings (10xxx), the status list and
+        # the design/visu families are replaced in place by their own code
+        written = {c for r in mapping_profiles.get('4.4')['rules'] for c in r['source'] if c.isdigit()}
+        content = {c for c in written if not 10000 <= int(c) < 11000 and c not in ('16400', '16401', '16403')
+                   and not c.startswith(('17', '18'))}
+        checks.append(('every content family the rules write is removed from the template first',
+                       content <= set(SAMPLE_CONTENT) and {'22000', '22500'} <= content))
         # IP telegrams (experiments.py ip_telegram): the demo layout (numbers grow by 1 + parts) keeps each
         # telegram with its parts; list entries and logic commands name them by reference
         irep = {'problems': [], 'reconstructed': {}}
