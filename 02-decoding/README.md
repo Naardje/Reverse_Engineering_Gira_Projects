@@ -15,7 +15,7 @@ python3 prg_decode.py --self-test
 python3 prg_decode.py path/to/prg.dat -o projection.json --records records.txt
 ```
 
-Only continue if all offline tests pass. On Windows, drag a `prg.dat` onto `PRG-Decode.bat`: it runs the self-test first, then writes a new `PRG-Decode-*` folder next to the input.
+Only continue if all offline tests pass. On Windows, drag a `prg.dat` onto `PRG-Decode.bat`: it runs the self-test first, then writes a new `PRG-Decode-*` folder next to the input. The launcher also works when started from a terminal by a relative path (fixed after v0.3.0; tested in Windows CI and in a private run against a real 4.4 PRG.DAT).
 
 | Option | Effect |
 | --- | --- |

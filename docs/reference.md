@@ -64,7 +64,7 @@ The extractor's code also has a retentive-memory download mode (`rem`), but its 
 | Linux | Ubuntu 22.04 (Python 3.8, 3.9) and the current `ubuntu-latest`, reported by the runner as Ubuntu 26.04 (Python 3.10–3.14) | GitHub Actions |
 | Windows | `windows-latest`, Python 3.8–3.14 | GitHub Actions. The `.bat` launchers run without input, started by a relative path ([`tests/check_launchers.py`](../tests/check_launchers.py)). |
 | macOS | Not tested | — |
-| HomeServer firmware / Expert | 4.4 only, one installation | Private verification of decoder and audit v0.1.0; the device confirmed the reconstruction |
+| HomeServer firmware / Expert | 4.4 only, one installation | Private verification of decoder and audit v0.1.0; the device confirmed the reconstruction. Private Windows run of the launchers, redaction and audit after v0.3.0 ([details](maintenance-v0.3.0.md#launcher-fix-after-v030)) |
 | Other firmware | Unverified. Layouts that differ in known ways are reported; unknown layouts are refused. | — |
 
 **CI evidence.** Run [47472709120](https://github.com/Naardje/Reverse_Engineering_Gira_Projects/actions/runs/47472709120) (commit `22d0990`, tools v0.2.0) passed all 14 jobs:
@@ -74,6 +74,8 @@ The extractor's code also has a retentive-memory download mode (`rem`), but its 
 - Windows with Python 3.8–3.14.
 
 The first run on the v0.2.0 commit failed in one job only: Python 3.9 could not be installed on Ubuntu 26.04, so 3.9 was moved to Ubuntu 22.04. No test failed. Run [47473835584](https://github.com/Naardje/Reverse_Engineering_Gira_Projects/actions/runs/47473835584) (commit `8dcc79c`, tools v0.3.0) passed the same 14 jobs; details are in the [v0.3.0 maintenance record](maintenance-v0.3.0.md#test-results).
+
+Run [47475654378](https://github.com/Naardje/Reverse_Engineering_Gira_Projects/actions/runs/47475654378) (commit `776952d`, launcher path fix) passed the same 14 jobs, including the new launcher check on all 7 Windows jobs.
 
 ## Troubleshooting
 

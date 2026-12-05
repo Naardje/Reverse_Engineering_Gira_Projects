@@ -189,10 +189,27 @@ The launchers use their own Python (`py -3`, else `python`), so this step tests 
 
 CI run [47475654378](https://github.com/Naardje/Reverse_Engineering_Gira_Projects/actions/runs/47475654378) (commit `776952d`) passed all 14 jobs, and the launcher check passed on all 7 Windows jobs.
 
-The private Windows run with the fixed launchers then passed:
+The private Windows run with the fixed launchers then passed. Setup:
+
+- GitHub Actions `windows-latest`, in the private repository, so the installation data stays private;
+- the tools pinned to commit `776952d`, and Python 3.12 for the audit step;
+- the launchers started with `call` from cmd, with no input, and a working folder with spaces (`C:\bat test\input folder`);
+- no secrets, no uploaded artifacts and no device contact; the log shows only exit codes, counts and finding lines.
+
+Results:
 
 - `PRG-Decode.bat` decoded the real PRG.DAT with 0 problems and all embedded files extracted.
 - `--redact` left no record of a sensitive type unredacted.
 - `HS-Transfer-ReadOnly.bat` passed its self-test and stopped before any network code.
 - `hst_audit.py --strict` reproduced exactly the accepted findings for the transferred HST.
+
+| Step | Expected | Result |
+| --- | --- | --- |
+| `PRG-Decode.bat` without an argument | exit 1 | exit 1 |
+| `PRG-Decode.bat prg.dat` | self-test OK, one output folder, exit 0 | 32 tests OK; 0 problems; every embedded file extracted with a matching MD5; no `.partial` left; exit 0 |
+| `prg_decode.py --redact` | warning; no sensitive record left | warning printed; 0 unredacted lines of the sensitive types, including 8220; 0 QuadClient users with a name or password |
+| `HS-Transfer-ReadOnly.bat` without input | self-test OK, stop, exit 1 | 11 tests OK; stopped at the first question; no recovery folder; exit 1 |
+| `hst_audit.py --strict` | exit 2; findings equal the accepted list | exit 2; 14 of 14 findings equal; 0 unjudged |
+
+Before the fix, the same private run failed at the decode step (exit 1, "Self-test failed", no output). That is how the defect was found.
 
