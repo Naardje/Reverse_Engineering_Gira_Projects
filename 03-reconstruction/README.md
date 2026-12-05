@@ -2,7 +2,7 @@
 
 [Back to project overview](../README.md)
 
-**Status: in progress (experimental). A compile environment and a generator from decoded runtime records to an Expert project are available; see the limits below.**
+**Status: v0.1.0, experimental. A compile environment, a generator from decoded runtime records to an Expert project and a PRG.DAT → HST packager are available. The per-type mappings are hand-checked on one Expert 4.4 installation and three test projects; a generic, rule-driven translator (rules derived with Expert as an oracle) is in progress. See the limits below.**
 
 Goal: investigate whether decoded project data can be reconstructed as an editable HS3/HS4 engineering project. Missing information must be reported rather than silently invented. No claim of complete or compatible reconstruction is made.
 
