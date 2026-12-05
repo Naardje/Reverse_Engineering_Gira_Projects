@@ -235,7 +235,9 @@ def run_project(bench, pid, entry, a, env=None, workflow=None):
         for name in (refname, recname):        # a run replaces its own earlier output, nothing else
             clear_project(projects, name)
         if orig.with_suffix('').is_dir():
-            shutil.copytree(orig.with_suffix(''), projects / refname)
+            # upload staging, transfer logs and plug-in assemblies are not part of the project
+            shutil.copytree(orig.with_suffix(''), projects / refname,
+                            ignore=shutil.ignore_patterns('hsupload', 'backup', 'transfer.log', 'project-transfer.xml'))
         (projects / (refname + '.hs3')).write_bytes(
             hs3_source.write(hdr, hs3_source.rename_body(body, refname + '.hs3'), refname + '.hs3'))
         ref = work / 'blind' / 'reference.hst'
