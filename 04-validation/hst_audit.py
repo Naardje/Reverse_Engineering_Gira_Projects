@@ -434,7 +434,7 @@ def compare_users(ua, ub):
     """QuadClient login users by name. Passwords are compared, not copied into the report."""
     a = {u['name']: u for u in ua}
     b = {u['name']: u for u in ub}
-    fields = ('usergroups', 'superuser', 'rsy', 'rsu', 'rno')
+    fields = ('usergroups', 'superuser', 'rsu', 'rsy', 'rno')
     changed = []
     for name in sorted(set(a) & set(b)):
         diff = {f: {'reference': a[name][f], 'export': b[name][f]} for f in fields if a[name][f] != b[name][f]}

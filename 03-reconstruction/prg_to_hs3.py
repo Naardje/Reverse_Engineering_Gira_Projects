@@ -1,0 +1,676 @@
+#!/usr/bin/env python3
+"""Generate an editable Gira Expert 4.4 project (HS3 + companion folder) from a decoded PRG.DAT (experimental).
+
+Input:  the folder written by `prg_decode.py --auto` (projection.json, records.txt, files/), or a PRG.DAT.
+Base:   a project created by Expert itself from Gira's sample template (`expert_env.py new NAME --template
+        muster`). Its settings, system objects, design and QuadConfig template folders are kept; its sample
+        content is replaced.
+Output: a new project folder <out>/<name>.hs3 + <out>/<name>/ and a JSON report of everything that was
+        reconstructed, filled with neutral values, or left out.
+
+Runtime object IDs are preserved: Expert numbers communication objects in the order of their source records,
+so the generator writes them in runtime-ID order. Only records the generator understands are reconstructed;
+every other runtime record type is listed in the report. Nothing is sent anywhere.
+"""
+import argparse
+import json
+import pathlib
+import re
+import shutil
+import sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent / '02-decoding'))
+import hs3_source  # noqa: E402
+import quad_project  # noqa: E402
+import prg_decode  # noqa: E402
+
+TOOL = 'prg_to_hs3'
+TOOL_VERSION = '0.1.0'
+GENERATED_MIN = 1000000000          # runtime IDs from QuadConfig template logic; regenerated, never written
+
+# Source datatype code -> runtime datatype code (controlled compilations, see FORMAT-NOTES.md).
+SOURCE_TO_RUNTIME_TYPE = {0: 1, 1: 2, 3: 4, 4: 10, 8: 14, 10: 22, 13: 16}
+RUNTIME_TO_SOURCE_TYPE = {v: k for k, v in SOURCE_TO_RUNTIME_TYPE.items()}
+
+# Base-template record families that hold sample content and are replaced or dropped.
+SAMPLE_CONTENT = ('11001', '11002', '11003', '11004', '12001', '12101', '13001', '14020', '14030', '14031',
+                  '14032', '15000', '16100', '16200', '16201', '16300', '16301', '18001', '18002', '18004',
+                  '18005', '18101', '19001', '19002', '20100', '20101', '20105', '20107', '20108', '20109',
+                  '20110', '20111', '20200', '22700', '22701', '25201', '99002', '99008')
+
+
+class GenerateError(RuntimeError):
+    pass
+
+
+# --------------------------------------------------------------------------- input
+
+def load_input(path):
+    """Return (records, files) from a prg_decode output folder or a PRG.DAT."""
+    path = pathlib.Path(path)
+    if path.is_file() and path.name.lower().endswith('.json'):
+        path = path.parent
+    if path.is_dir():
+        rec = path / 'records.txt'
+        if not rec.exists():
+            raise GenerateError('%s has no records.txt; run prg_decode.py with --auto' % path)
+        records = rec.read_text('utf-8').splitlines()
+        files = {}
+        root = path / 'files'
+        if root.is_dir():
+            for f in root.rglob('*'):
+                if f.is_file():
+                    files[f.relative_to(root).as_posix().upper()] = f.read_bytes()
+        proj = path / 'projection.json'
+        if proj.exists():
+            p = json.loads(proj.read_text('utf-8'))
+            if p.get('redacted'):
+                raise GenerateError('this projection was written with --redact; users and passwords are missing')
+        return records, files
+    raw = path.read_bytes()
+    _, records, files = prg_decode.decode(raw)
+    return records, {k.upper(): v for k, v in files.items()}
+
+
+def fields(line):
+    f, ok = prg_decode.split_record(line)
+    if not ok:
+        raise GenerateError('unbalanced quotes in record %r' % line[:60])
+    return f
+
+
+def unq(value):
+    return prg_decode.unquote(value)
+
+
+# --------------------------------------------------------------------------- objects
+
+class Objects:
+    def __init__(self, base_body, records, quad_names, report):
+        self.report = report
+        rt = [fields(l) for l in records if l.startswith('4000|')]
+        rt = [f for f in rt if int(f[1]) < GENERATED_MIN]
+        rt.sort(key=lambda f: int(f[1]))
+        ids = [int(f[1]) for f in rt]
+        if ids != list(range(1, len(ids) + 1)):
+            raise GenerateError('runtime object IDs are not 1..N; this layout is not supported yet')
+        self.runtime = rt
+        self.system = [f for f in hs3_source.records(base_body, '11001')
+                       if f[1].isdigit() and int(f[1]) < 1000 and f[2].startswith('System\\')]
+        self.quad_names = quad_names
+        self.src_of_rt = {}
+        self.kind_of_src = {}
+        self.lines = []
+
+    def build(self, preferred_ids):
+        """preferred_ids: runtime ID -> source ID the QuadClient registers use (tags)."""
+        n_sys = 0
+        for sysrec, rt in zip(self.system, self.runtime):
+            if rt[2] != '2' or SOURCE_TO_RUNTIME_TYPE.get(int(sysrec[3])) != int(rt[3]):
+                break
+            n_sys += 1
+        if n_sys < len(self.system):
+            self.report['problems'].append('only %d of %d template system objects match the first runtime objects'
+                                           % (n_sys, len(self.system)))
+        taken = set()
+        for sysrec, rt in zip(self.system[:n_sys], self.runtime):
+            self.src_of_rt[rt[1]] = sysrec[1]
+            self.kind_of_src[sysrec[1]] = '11001'
+            taken.add(int(sysrec[1]))
+            self.lines.append('|'.join(sysrec))
+        for rid, sid in preferred_ids.items():
+            taken.add(int(sid))
+        next_free = [20000]
+
+        def allocate(rid):
+            pref = preferred_ids.get(rid)
+            if pref:
+                return pref
+            cand = 20000 + int(rid)
+            if cand in taken:
+                while next_free[0] in taken:
+                    next_free[0] += 1
+                cand = next_free[0]
+            taken.add(cand)
+            return str(cand)
+
+        unknown_types = {}
+        for rt in self.runtime[n_sys:]:
+            rid = rt[1]
+            sid = allocate(rid)
+            external = rt[2] == '1'
+            ga = unq(rt[4])
+            rtype = int(rt[3])
+            stype = RUNTIME_TO_SOURCE_TYPE.get(rtype)
+            if stype is None:
+                unknown_types.setdefault(rtype, []).append(int(rid))
+                continue
+            label = self.quad_names.get(sid, '')
+            folder = ('Recovered KNX\\%s\\' % ga.split('/')[0]) if external else 'Recovered internal\\'
+            name = '%s%s KO %s%s' % (folder, ga if external else '', rid, (' ' + label) if label else '')
+            name = name.replace('|', '/').replace('\r', ' ').replace('\n', ' ')
+            key = rt[19]
+            src = ['11002' if external else '11001', sid, name, str(stype),
+                   unq(rt[5]), unq(rt[6]), unq(rt[7]), unq(rt[8]), unq(rt[9]), 'COBJ' + sid, 'COBJ' + sid, '', '', '1',
+                   ga if external else '', rt[10], rt[11], rt[12], rt[13],
+                   '1' if key not in ('0', '') else '0', key if key not in ('', '0') else '0', rt[20], rt[21]]
+            for i in (14, 15, 16, 17):
+                if unq(rt[i]) != '':
+                    self.report['problems'].append('object %s: runtime field %d (%r) has no known source field' % (rid, i, rt[i]))
+            if rt[18] != '0':
+                self.report['problems'].append('object %s: runtime field 18 (%r) has no known source field' % (rid, rt[18]))
+            self.src_of_rt[rid] = sid
+            self.kind_of_src[sid] = src[0]
+            self.lines.append('|'.join(src))
+        for t, rids in unknown_types.items():
+            self.report['problems'].append('runtime datatype %d has no known source code; %d object(s) left out: %s'
+                                           % (t, len(rids), rids[:10]))
+        return self.lines
+
+
+def alias_lines(records, objects, report):
+    by_ga = {}
+    for rt in objects.runtime:
+        if rt[2] == '1':
+            by_ga.setdefault(unq(rt[4]), rt[1])
+    out = []
+    for l in records:
+        if not l.startswith('4002|'):
+            continue
+        f = fields(l)
+        owner = objects.src_of_rt.get(f[1])
+        target_rt = by_ga.get(unq(f[2]))
+        target = objects.src_of_rt.get(target_rt) if target_rt else None
+        if not owner or not target:
+            report['problems'].append('alias %s -> %s: owner or target object not found; left out' % (f[1], unq(f[2])))
+            continue
+        out.append('11004|0|%s|%s' % (owner, target))
+    return out
+
+
+# --------------------------------------------------------------------------- logic
+
+class Logic:
+    """Runtime logic (6001/6003/6004/6005) -> worksheets (20100-20111, 20200), one sheet per connected group."""
+
+    def __init__(self, records, objects, report, first_id):
+        self.report = report
+        self.objects = objects
+        self.next_id = first_id
+        self.inst = {}
+        self.inputs = {}
+        self.outputs = {}
+        self.commands = {}
+        for l in records:
+            code = l.split('|', 1)[0]
+            if code not in ('6001', '6003', '6004', '6005'):
+                continue
+            f = fields(l)
+            if int(f[1]) >= GENERATED_MIN:
+                continue                                     # QuadConfig template logic, regenerated
+            if code == '6001':
+                self.inst[f[1]] = f
+            elif code == '6003':
+                self.inputs.setdefault(f[1], []).append(f)
+            elif code == '6004':
+                self.outputs.setdefault(f[1], []).append(f)
+            else:
+                self.commands.setdefault((f[1], f[2]), []).append(f)
+
+    def new_id(self):
+        self.next_id += 1
+        return str(self.next_id - 1)
+
+    def groups(self):
+        parent = {i: i for i in self.inst}
+
+        def find(x):
+            while parent[x] != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+        for i, ins in self.inputs.items():
+            for f in ins:
+                if f[4] == '3' and f[5] in parent and i in parent:
+                    parent[find(i)] = find(f[5])
+        out = {}
+        for i in sorted(self.inst, key=int):
+            out.setdefault(find(i), []).append(i)
+        return sorted(out.values(), key=lambda g: int(g[0]))
+
+    def obj(self, rid, what):
+        sid = self.objects.src_of_rt.get(rid)
+        if sid is None:
+            self.report['problems'].append('logic: %s refers to object %s, which is not reconstructed' % (what, rid))
+        return sid
+
+    def build(self):
+        lines = []
+        for n, group in enumerate(self.groups(), 1):
+            ws = self.new_id()
+            ids = {i: self.new_id() for i in group}
+            height = max(1131, 200 + 350 * len(group))
+            lines.append('20100|%s|0|0|Recovered logic\\Group %02d - runtime %s|1600|%d' % (ws, n, group[0], height))
+            for k, i in enumerate(group):
+                f = self.inst[i]
+                y = 100 + 350 * k
+                lines.append('20101|%s|%s|0|Runtime %s - module %s|500|%d|%s|0|0|0|0' % (ids[i], ws, i, f[2], y, f[2]))
+                ko_inputs = [b for b in self.inputs.get(i, []) if b[4] == '2']
+                if ko_inputs:
+                    box = self.new_id()
+                    lines.append('20107|%s|%s|0|KO inputs %s|30|%d|%d|0' % (box, ws, i, y, len(ko_inputs)))
+                    for pos, b in enumerate(ko_inputs, 1):
+                        sid = self.obj(b[5], 'input %s of block %s' % (b[2], i))
+                        if sid is None:
+                            continue
+                        lines.append('20108|0|%s|%s||%d|2|%s' % (ws, box, pos, sid))
+                        lines.append('20105|0|%s|0|%s|%d|%s|%d|0' % (ws, ids[i], int(b[2]) - 1, box, pos - 1))
+                for b in self.inputs.get(i, []):
+                    if b[3] != '0':
+                        self.report['problems'].append('logic: block %s input %s has field 3 = %s (unknown meaning)' % (i, b[2], b[3]))
+                    if b[4] == '1':
+                        value = unq(b[5])
+                        if '|' in value:
+                            self.report['problems'].append('logic: constant with "|" for block %s left out' % i)
+                            continue
+                        lines.append('20111|0|%s|%s||%d|%s' % (ws, ids[i], int(b[2]) - 1, value))   # input index from 0
+                    elif b[4] == '3':
+                        src = ids.get(b[5])
+                        if src is None or len(b) < 7:
+                            self.report['problems'].append('logic: block %s input %s from unknown block %s' % (i, b[2], b[5]))
+                            continue
+                        lines.append('20105|0|%s|0|%s|%d|%s|%d|0' % (ws, ids[i], int(b[2]) - 1, src, int(b[6]) - 1))
+                    elif b[4] != '2':
+                        self.report['problems'].append('logic: block %s input %s has unknown kind %s' % (i, b[2], b[4]))
+                outs = self.outputs.get(i, [])
+                cmds = sorted({k[1] for k in self.commands if k[0] == i}, key=int)
+                if outs or cmds:
+                    box = self.new_id()
+                    lines.append('20109|%s|%s|0|KO outputs %s|1050|%d|%d|0' % (box, ws, i, y, len(outs) + len(cmds)))
+                    pos = 0
+                    for o in outs:
+                        sid = self.obj(o[3], 'output %s of block %s' % (o[2], i))
+                        if sid is None:
+                            continue
+                        pos += 1
+                        lines.append('20110|%s|%s|%s|KO %s|%d|1|%s|0' % (self.new_id(), ws, box, o[3], pos, sid))
+                        lines.append('20105|0|%s|0|%s|%d|%s|%d|0' % (ws, box, pos - 1, ids[i], int(o[2]) - 1))
+                    for out in cmds:
+                        pos += 1
+                        entry = self.new_id()
+                        lines.append('20110|%s|%s|%s|Commands %s:%s|%d|1|0|1' % (entry, ws, box, i, out, pos))
+                        lines.append('20105|0|%s|0|%s|%d|%s|%d|0' % (ws, box, pos - 1, ids[i], int(out) - 1))
+                        for c in self.commands[(i, out)]:
+                            if (c[3], c[4]) != ('1', '1'):
+                                self.report['problems'].append('logic: command %s has fields 3/4 = %s/%s (only 1/1 is known)'
+                                                               % ('|'.join(c), c[3], c[4]))
+                            sid = self.obj(c[5], 'command of block %s' % i)
+                            if sid is not None:
+                                lines.append('20200|%s|0|0|%s|0|%s|2' % (entry, sid, unq(c[6])))
+        return lines
+
+
+def library_modules(expert_root):
+    """Logic module IDs available to Expert: built-in (dat/logik.dat) and installed HSL files."""
+    ids = set()
+    if expert_root is None:
+        return None
+    program = pathlib.Path(expert_root)
+    for p in [program / 'dat' / 'logik.dat']:
+        if p.exists():
+            for line in p.read_bytes().decode('latin-1').splitlines():
+                if line.startswith('5001|'):
+                    ids.add(line.split('|')[1])
+    return ids
+
+
+# --------------------------------------------------------------------------- project settings
+
+INTERNET_RUNTIME_TO_SOURCE = {3: 6}      # only "router, permanent connection" observed so far
+
+
+def _set(body, code, values, report, what):
+    idx = [i for i, l in enumerate(body) if l.split('|', 1)[0] == code]
+    if len(idx) != 1:
+        report['problems'].append('%s: template has %d %s records; not applied' % (what, len(idx), code))
+        return False
+    f = body[idx[0]].split('|')
+    for k, v in values.items():
+        while len(f) <= k:
+            f.append('')
+        if '|' in v or '\r' in v or '\n' in v:
+            report['problems'].append('%s: value for field %d contains a separator; not applied' % (what, k))
+            continue
+        f[k] = v
+    body[idx[0]] = '|'.join(f)
+    return True
+
+
+def tz_key(posix, expert_root):
+    """Find a time-zone key (Zxx) in Expert's tz.dat with this POSIX string."""
+    if expert_root is None:
+        return None
+    for lang in ('en', 'de'):
+        p = pathlib.Path(expert_root, 'dat', lang, 'tz.dat')
+        if p.exists():
+            for line in p.read_bytes().decode('cp1252').splitlines():
+                parts = line.split('|')
+                if len(parts) >= 3 and parts[2].strip() == posix:
+                    return parts[0]
+    return None
+
+
+def apply_settings(body, records, objects, report, expert_root):
+    """Confirmed runtime -> source settings (see FORMAT-NOTES.md). Returns the set of runtime codes handled."""
+    rec = {}
+    for l in records:
+        rec.setdefault(l.split('|', 1)[0], []).append(fields(l))
+    done = set()
+    one = lambda c: rec[c][0] if len(rec.get(c, [])) == 1 else None
+    r = one('8007')
+    if r:
+        inet = INTERNET_RUNTIME_TO_SOURCE.get(int(r[1]))
+        vals = {2: unq(r[2]), 3: unq(r[3]), 5: unq(r[4]), 6: unq(r[5]), 7: unq(r[6]), 20: unq(r[4]),
+                21: unq(r[5]), 22: unq(r[6]), 32: unq(r[7]), 33: unq(r[8])}
+        if inet is None:
+            report['problems'].append('network: internet access mode %s has no known source value; "no access" kept' % r[1])
+        else:
+            vals[4] = str(inet)
+        p = one('4047')
+        if p:
+            vals.update({23: unq(p[1]), 24: unq(p[2])})
+            done.add('4047')
+        if _set(body, '10006', vals, report, 'network'):
+            done.add('8007')
+    r = one('4048')
+    if r and _set(body, '10010', {2: '1', 3: unq(r[1]), 4: unq(r[2]), 5: unq(r[3]), 6: unq(r[4]), 7: unq(r[8]),
+                                  8: unq(r[5]), 9: unq(r[6]), 10: unq(r[7])}, report, 'time server'):
+        done.add('4048')
+    r = one('8119')
+    if r and _set(body, '10031', {5: '1', 6: unq(r[1]), 7: unq(r[2]), 8: unq(r[3])}, report, 'IP interface'):
+        done.add('8119')
+    r = one('8180')
+    if r and _set(body, '10044', {5: '1', 6: unq(r[1])}, report, 'object gateway'):
+        done.add('8180')
+    r = one('8220')
+    if r:
+        st = [objects.src_of_rt.get(r[1]), objects.src_of_rt.get(r[2])]
+        if None in st:
+            report['problems'].append('TK-IP gateway: status objects %s/%s not found; not applied' % (r[1], r[2]))
+        elif _set(body, '10047', {5: '1', 6: st[0], 7: st[1], 8: unq(r[3]), 9: unq(r[4]), 10: unq(r[5]),
+                                   11: unq(r[6]), 12: unq(r[7])}, report, 'TK-IP gateway'):
+            done.add('8220')
+    r = one('8210')
+    if r:
+        key = tz_key(unq(r[1]), expert_root)
+        if key is None:
+            report['problems'].append('time zone %r not found in tz.dat; not applied' % unq(r[1]))
+        else:
+            line = '10046|0|0|0||1|%s' % key
+            idx = [i for i, l in enumerate(body) if l.startswith('10046|')]
+            if idx:
+                body[idx[0]] = line
+            else:
+                at = next((i for i, l in enumerate(body) if l.startswith('10047|')), None)
+                body.insert(at if at is not None else len(body), line)
+            done.add('8210')
+    return done
+
+
+# --------------------------------------------------------------------------- network requests
+
+SEGMENT_TYPE = {('8131', '1'): '2', ('8132', '1'): '2', ('8132', '2'): '0'}   # runtime -> source segment type
+
+
+def network_lines(records, report, next_id):
+    """IP requests: runtime 8130 (endpoint) with 8131 (send) / 8132 (receive) segments -> 22700 / 22701."""
+    ends, segs = [], {}
+    for l in records:
+        code = l.split('|', 1)[0]
+        if code == '8130':
+            ends.append(fields(l))
+        elif code in ('8131', '8132'):
+            f = fields(l)
+            segs.setdefault(f[1], []).append((code, f))
+    out = []
+    for e in ends:
+        if len(e) != 5 or e[4] != '500000':
+            report['problems'].append('IP request %s: layout %r not seen before; left out' % (e[1], '|'.join(e)[:60]))
+            continue
+        rid = str(next_id)
+        next_id += 1
+        host, port = unq(e[2]), unq(e[3])
+        out.append('22700|%s|0|0|Recovered request %s|%s|%s|0||http://%s:%s/||0|||0|0||0|0' % (rid, e[1], host, port, host, port))
+        for code, f in segs.get(e[1], []):
+            typ = SEGMENT_TYPE.get((code, f[2]))
+            tail = f[4:]
+            if typ is None or any(t != '0' for t in tail):
+                report['problems'].append('IP request %s: segment %r not supported; left out' % (e[1], '|'.join(f)[:60]))
+                continue
+            data = unq(f[3]) or '0'
+            if code == '8131':
+                out.append('22701|1|%s|0||%s|%s|0|0' % (rid, typ, data))
+            else:
+                out.append('22701|2|%s|0||%s|%s|0|0|0|0|0' % (rid, typ, data))
+    return out
+
+
+# --------------------------------------------------------------------------- QuadClient
+
+QC = 'OPT/QUAD/'
+
+
+def quad_inputs(files):
+    get = lambda name: files.get(QC + name)
+    client = get('CLIENT/CLIENT_PROJECT.XML')
+    if client is None:
+        return None
+    plugins = {k.rsplit('/', 1)[1]: v for k, v in files.items() if k.startswith(QC + 'PLUGINS/PROJECT/')}
+    designs = sorted(int(m.group(1)) for k in files for m in [re.match(QC + r'CLIENT/DESIGN_(\d)/', k)] if m)
+    users = get('SYSTEM/USER_STAMM.TXT')
+    return {'client': client, 'plugin_xml': get('CLIENT/QUAD_PLUGIN.XML'), 'plugins': plugins,
+            'designs': sorted(set(designs)) or [0], 'users': users.decode('latin-1') if users else ''}
+
+
+def quad_tags(files):
+    """tag (source object ID) -> runtime object ID, from the translation register trans_ko.txt."""
+    data = files.get(QC + 'SYSTEM/TRANS_KO.TXT')
+    out = {}
+    if not data:
+        return out
+    for line in data.decode('latin-1').splitlines():
+        parts = line.strip().split('|')
+        if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
+            out[parts[0]] = parts[1]
+    return out
+
+
+def quad_labels(client_xml):
+    """tag -> 'device caption [slot]' for readable object names."""
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring(client_xml.decode('utf-8-sig'))
+    out = {}
+    for d in root.findall('./devices/device'):
+        for c in d.findall('connect'):
+            if c.get('tag'):
+                out.setdefault(c.get('tag'), '%s [%s]' % (d.get('txt', ''), c.get('slot')))
+    return out
+
+
+def placeholder_lines(missing, client_xml, object_lines, objects):
+    """Internal objects for QuadClient tags the program never contained. The datatype is copied from an object
+    connected to the same template slot elsewhere in the project, if there is one."""
+    import xml.etree.ElementTree as ET
+    if not missing:
+        return []
+    root = ET.fromstring(client_xml.decode('utf-8-sig'))
+    stype = {l.split('|')[1]: l.split('|')[3] for l in object_lines}
+    slot_type = {}
+    tag_slot = {}
+    for d in root.findall('./devices/device'):
+        tpl = d.get('template', '').split('_')[0]
+        for c in d.findall('connect'):
+            t = c.get('tag')
+            if not t:
+                continue
+            tag_slot[t] = (tpl, c.get('slot'))
+            if t in stype:
+                slot_type.setdefault((tpl, c.get('slot')), stype[t])
+    out = []
+    for tag in missing:
+        typ = slot_type.get(tag_slot.get(tag), '0')
+        rtype = SOURCE_TO_RUNTIME_TYPE[int(typ)]
+        lo, hi, step = {1: ('0', '1', '0'), 2: ('0', '100', '0'), 4: ('-671088', '670760', '0'),
+                        10: ('0', '255', '0'), 14: ('0', '2147483647', '0'), 16: ('0', '15', '0')}.get(rtype, ('0', '1', '0'))
+        out.append('|'.join(['11001', tag, 'Recovered internal\\Placeholder for QuadClient tag %s' % tag, typ,
+                             '' if rtype == 22 else '0', lo, hi, step, '', 'COBJ' + tag, 'COBJ' + tag, '', '', '1', '',
+                             '0', '0', '0', '0', '0', '0', '0', '0']))
+        objects.kind_of_src[tag] = '11001'
+    return out
+
+
+# --------------------------------------------------------------------------- project
+
+def find_templates(expert_root):
+    """QuadConfig device templates of an Expert installation: <drive>/users/<Public|user>/Documents/Gira/
+    HS+FS Experte 4.4/quad/templates/data (the installer puts them in the shared documents folder)."""
+    if expert_root is None:
+        return None
+    program = pathlib.Path(expert_root).resolve()
+    drive = program.parents[2] if len(program.parents) > 2 else program
+    rel = pathlib.Path('Documents', 'Gira', 'HS+FS Experte 4.4', 'quad', 'templates', 'data')
+    candidates = [drive / 'users' / 'Public' / rel, drive / 'Users' / 'Public' / rel]
+    for users in (drive / 'users', drive / 'Users'):
+        if users.is_dir():
+            candidates += sorted(p / rel for p in users.iterdir() if p.is_dir())
+    for c in candidates:
+        if c.is_dir() and any(c.glob('*/interface.xml')):
+            return c
+    return None
+
+
+def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=None):
+    report = {'tool': TOOL, 'tool_version': TOOL_VERSION, 'problems': [], 'left_out_record_types': {},
+              'reconstructed': {}, 'quadclient': None}
+    if not re.match(r'^[A-Za-z0-9_-]{1,40}$', name):
+        raise GenerateError('project name: letters, digits, - and _ only')
+    records, files = load_input(source)
+    base_hs3 = pathlib.Path(base_hs3)
+    base_dir = base_hs3.with_suffix('')
+    header, base_body = hs3_source.read(base_hs3.read_bytes())
+
+    qin = quad_inputs(files)
+    templates = None
+    if qin:
+        templates_dir = templates_dir or find_templates(expert_root)
+        if templates_dir is None:
+            report['problems'].append('QuadConfig device templates not found (give --expert or --templates): slots '
+                                      'hidden by template parameters are not marked, so QuadConfig may report '
+                                      '"slot not connected" and refuse the project')
+        else:
+            templates = quad_project.load_templates(templates_dir)
+    tags = quad_tags(files)
+    labels = quad_labels(qin['client']) if qin else {}
+    # trans_ko maps tag -> runtime ID; invert to prefer the original source IDs.
+    preferred = {}
+    for tag, rid in tags.items():
+        if int(rid) < GENERATED_MIN and int(tag) < GENERATED_MIN:
+            preferred.setdefault(rid, tag)
+
+    objects = Objects(base_body, records, labels, report)
+    object_lines = objects.build(preferred)
+    aliases = alias_lines(records, objects, report)
+    if qin:
+        _, _, links = quad_project.build(qin['client'], qin['plugin_xml'], qin['plugins'], qin['users'],
+                                         objects.kind_of_src, qin['designs'], templates)
+        placeholders = placeholder_lines([t for t in links if t not in objects.kind_of_src], qin['client'],
+                                         object_lines, objects)
+        if placeholders:
+            report['problems'].append(
+                'the QuadClient project refers to %d object(s) that are not in the compiled program (they did not '
+                'work in the original either); neutral internal placeholder objects were added at the end of the '
+                'object list so QuadConfig accepts the project: %s' % (len(placeholders), [p.split('|')[1] for p in placeholders]))
+            object_lines = object_lines + placeholders
+
+    used = [int(l.split('|')[1]) for l in object_lines + base_body if l.split('|')[1].isdigit()]
+    logic = Logic(records, objects, report, (max(used) // 10000 + 1) * 10000)
+    logic_lines = logic.build()
+    report['reconstructed']['logic_blocks'] = len(logic.inst)
+    report['reconstructed']['logic_sheets'] = sum(1 for l in logic_lines if l.startswith('20100|'))
+    modules = sorted({f[2] for f in logic.inst.values()}, key=int)
+    report['logic_modules_used'] = modules
+
+    net = network_lines(records, report, logic.next_id + 10000)
+    report['reconstructed']['ip_requests'] = sum(1 for l in net if l.startswith('22700|'))
+
+    kept = [l for l in base_body if l.split('|', 1)[0] not in SAMPLE_CONTENT]
+    # Object records go where the template had its first object record, so runtime numbering is by file order.
+    first = next((i for i, l in enumerate(kept) if l.split('|', 1)[0] > '11000'), len(kept))
+    body = kept[:first] + object_lines + aliases + logic_lines + net + kept[first:]
+    handled_settings = apply_settings(body, records, objects, report, expert_root)
+    body = hs3_source.rename_body(body, name + '.hs3')
+    report['reconstructed'].update({'objects': len(object_lines), 'aliases': len(aliases)})
+
+    handled = {'4000', '4002', '6001', '6003', '6004', '6005', '8130', '8131', '8132'} | handled_settings
+    if qin:
+        handled |= set()
+    counts = {}
+    for l in records:
+        code = l.split('|', 1)[0]
+        if code not in handled:
+            counts[code] = counts.get(code, 0) + 1
+    report['left_out_record_types'] = counts
+
+    out_dir = pathlib.Path(out_dir)
+    target_hs3 = out_dir / (name + '.hs3')
+    target_dir = out_dir / name
+    if target_hs3.exists() or target_dir.exists():
+        raise GenerateError('output exists: %s' % target_hs3)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(base_dir, target_dir, ignore=shutil.ignore_patterns('hsupload', 'backup', 'transfer.log',
+                                                                         'project-transfer.xml'))
+    if qin:
+        qfiles, qreport, links = quad_project.build(qin['client'], qin['plugin_xml'], qin['plugins'], qin['users'],
+                                                    objects.kind_of_src, qin['designs'], templates)
+        qdir = target_dir / 'quadconfig'
+        if qdir.exists():
+            shutil.rmtree(qdir)
+        for rel, data in qfiles.items():
+            p = qdir / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(data)
+        report['quadclient'] = qreport
+    else:
+        report['problems'].append('no QuadClient project in the input; the template QuadConfig project was kept')
+    target_hs3.write_bytes(hs3_source.write(header, body, name + '.hs3'))
+    return report
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    ap.add_argument('source', help='prg_decode output folder (or its projection.json), or a PRG.DAT')
+    ap.add_argument('--base', required=True, help='HS3 of a project created by Expert from the sample template')
+    ap.add_argument('--out', required=True, help='folder for the new project')
+    ap.add_argument('--name', default='Recovered', help='project name (default %(default)s)')
+    ap.add_argument('--report', help='write the JSON report to this new file')
+    ap.add_argument('--expert', help='Expert program folder (for tz.dat, the logic library and QuadConfig templates)')
+    ap.add_argument('--templates', help='QuadConfig template folder (quad/templates/data), if not found via --expert')
+    args = ap.parse_args(argv)
+    try:
+        report = generate(args.source, args.base, args.out, args.name, args.expert, args.templates)
+    except (GenerateError, prg_decode.DecodeError, hs3_source.SourceError, quad_project.QuadError, OSError) as exc:
+        print('ERROR:', exc, file=sys.stderr)
+        return 1
+    text = json.dumps(report, indent=1, ensure_ascii=False)
+    if args.report:
+        with open(args.report, 'x', encoding='utf-8') as fh:
+            fh.write(text + '\n')
+    print(json.dumps({k: report[k] for k in ('reconstructed', 'left_out_record_types')}, indent=1))
+    print('%d problem(s)' % len(report['problems']))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

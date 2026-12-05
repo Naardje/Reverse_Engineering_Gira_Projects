@@ -16,6 +16,7 @@ Nothing is uploaded to a HomeServer: only Expert's "In Datei speichern" (save to
 Vendor files are downloaded from the vendors' own sites and are never redistributed by this project.
 """
 import argparse
+import collections
 import hashlib
 import os
 import pathlib
@@ -229,13 +230,28 @@ def dismiss(messages, limit=1):
     """Press the default (bottom centre) button of message boxes, recording their titles."""
     for w in message_boxes()[:limit]:
         messages.append(w['title'])
-        click(w['x'] + w['w'] // 2, w['y'] + w['h'] - 28)
+        if w['title'] == 'Achtung':
+            # "Your settings make the HomeServer connect to the internet permanently": a notice about the
+            # project's own internet setting; the focused default button continues ("Übertragen")
+            click(w['x'] + 20, w['y'] + 8)
+            _x('xdotool', 'key', 'Return')
+        elif w['title'] == 'Bestätigung':
+            # "Save the project before transferring?": the default button is "Ja" (yes)
+            click(w['x'] + 20, w['y'] + 8)
+            _x('xdotool', 'key', 'Return')
+        else:
+            click(w['x'] + w['w'] // 2, w['y'] + w['h'] - 28)
         time.sleep(1.5)
 
 
-def start_expert(home, *args):
-    subprocess.run(['pkill', '-f', 'experte.exe'])
+def stop_expert(home):
+    """End every Wine process of this environment's prefix only (other prefixes keep running)."""
+    subprocess.run(['wineserver', '-k'], env=wine_env(home), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(2)
+
+
+def start_expert(home, *args):
+    stop_expert(home)
     ensure_display()
     return wine(home, 'experte.exe', *args, cwd=home / 'prefix' / PROGRAM, wait=False, log=home / 'experte.log')
 
@@ -278,13 +294,77 @@ def new_project(home, name, template='blank'):
     return path
 
 
-def export_hst(home, hs3, hst):
+def quad_status(home, hs3_win, since):
+    """QuadConfig's verdict on the last conversion (quadconfig/transfer/transfer.log); Expert stops silently on errors."""
+    folder = win_to_unix(home, hs3_win[:-4])
+    log = folder / 'quadconfig' / 'transfer' / 'transfer.log'
+    if not log.exists() or log.stat().st_mtime < since:
+        return ''
+    text = log.read_text('latin-1')
+    state = re.search(r'<state>(\d+)</state>', text)
+    keys = collections.Counter(re.findall(r'key="([^"]+)"', text))
+    detail = os.path.join(str(home / 'prefix/drive_c/users'), win_user(home), 'AppData/Roaming/Gira/HS+FS Experte 4.4/transfer_log_error.txt')
+    return ('\nQuadConfig conversion state %s (0 = ok), messages by key: %s\nDetails: %s'
+            % (state.group(1) if state else '?', dict(keys), detail))
+
+
+CHECK_SRC = pathlib.Path(__file__).with_name('expert_check.cs')
+CSC = r'C:\windows\Microsoft.NET\Framework\v4.0.30319\csc.exe'      # ships with wine-mono
+
+
+def check_tool(home):
+    """Build tools/expert_check.exe (reads Expert's check result window) with wine-mono's C# compiler."""
+    exe = home / 'tools' / 'expert_check.exe'
+    if not exe.exists() or exe.stat().st_mtime < CHECK_SRC.stat().st_mtime:
+        exe.parent.mkdir(exist_ok=True)
+        wine(home, CSC, '/nologo', '/out:' + unix_to_win(home, exe), unix_to_win(home, CHECK_SRC))
+        if not exe.exists():
+            raise EnvError('could not build %s' % exe.name)
+    return exe
+
+
+def check_errors(home):
+    """(error count or None, [(message, detail), ...]) from the open Expert window ("Meldungen" tab, status bar)."""
+    r = subprocess.run(['wine', str(check_tool(home))], env=wine_env(home), capture_output=True)
+    count, rows = None, []
+    for line in r.stdout.decode('utf-8', 'replace').splitlines():
+        part = line.rstrip('\r').split('\t')
+        if part[0] == 'STATUS':
+            text = part[1] if len(part) > 1 else ''
+            m = re.search(r'Fehler: (\d+)', text)
+            if m:
+                count = int(m.group(1))
+            elif 'erfolgreich abgeschlossen' in text:   # "Prüfvorgang erfolgreich abgeschlossen": no errors
+                count = 0
+        elif part[0] == 'ROW' and len(part) >= 4 and part[2]:
+            rows.append((part[2], part[3]))
+    return count, rows
+
+
+def run_check(home, timeout=300):
+    """Press "Prüfen" and wait for the result; returns check_errors()."""
+    click(72, 36); time.sleep(1.5)                     # menu "HomeServer"
+    click(88, 56)                                      # "Projekt prüfen" (the toolbar button may only focus)
+    end = time.time() + timeout
+    while time.time() < end:
+        time.sleep(3)
+        count, rows = check_errors(home)
+        if count is not None:
+            return count, rows
+    raise EnvError('project check did not finish')
+
+
+def format_check(count, rows, limit=40):
+    lines = ['Expert project check: %s error(s)' % count]
+    for msg, detail in rows[:limit]:
+        lines.append('  - %s  [%s]' % (msg, detail))
+    if len(rows) > limit:
+        lines.append('  ... %d more' % (len(rows) - limit))
+    return '\n'.join(lines)
+
+
+def open_project(home, hs3):
     hs3_win = hs3 if re.match(r'^[A-Za-z]:\\', hs3) else unix_to_win(home, hs3)
-    out = pathlib.Path(hst).resolve()
-    out.parent.mkdir(parents=True, exist_ok=True)
-    if out.exists():
-        raise EnvError('output exists: %s' % out)
-    hst_win = unix_to_win(home, out)
     start_expert(home, hs3_win)
     messages = []
     end = time.time() + 240
@@ -292,14 +372,36 @@ def export_hst(home, hs3, hst):
         first_run_dialog()
         if find('Neues Projekt'):
             raise EnvError('Expert did not open the project (new-project dialog shown)')
-        if find('^HS Experte') and not message_boxes():
-            break
+        main = find('^HS Experte')
+        # The main window appears while the project is still being read (splash "Projekt einlesen");
+        # it is maximised (at the top left) only once loading has finished.
+        if main and main[0]['x'] <= 0 and not message_boxes():
+            time.sleep(2)
+            return hs3_win, messages
         dismiss(messages)
         time.sleep(1)
-    else:
-        raise EnvError('Expert did not finish loading the project')
+    raise EnvError('Expert did not finish loading the project')
+
+
+def check_project(home, hs3):
+    open_project(home, hs3)
     time.sleep(2)
-    for _ in range(12):
+    count, rows = run_check(home)
+    stop_expert(home)
+    print(format_check(count, rows, limit=10000))
+    return count, rows
+
+
+def export_hst(home, hs3, hst):
+    out = pathlib.Path(hst).resolve()
+    out.parent.mkdir(parents=True, exist_ok=True)
+    if out.exists():
+        raise EnvError('output exists: %s' % out)
+    hst_win = unix_to_win(home, out)
+    started = time.time()
+    hs3_win, messages = open_project(home, hs3)
+    time.sleep(2)
+    for _ in range(6):
         click(338, 64)                                 # toolbar "Übertragen"
         try:
             w = wait_for('Projekt übertragen', 15)
@@ -307,7 +409,14 @@ def export_hst(home, hs3, hst):
         except EnvError:
             dismiss(messages)
     else:
-        raise EnvError('transfer dialog did not open; messages: %r' % messages)
+        detail = quad_status(home, hs3_win, started)
+        try:
+            count, rows = run_check(home, timeout=120)
+            detail += '\n' + format_check(count, rows)
+        except EnvError as exc:
+            detail += '\n(project check result not readable: %s)' % exc
+        stop_expert(home)
+        raise EnvError('transfer dialog did not open; messages: %r%s' % (messages, detail))
     x, y = w['x'], w['y']
     click(x + 252, y + 16); time.sleep(1.5)            # tab "In Datei speichern"
     click(x + 187, y + 46, 3); type_text(hst_win); time.sleep(0.5)
@@ -322,7 +431,7 @@ def export_hst(home, hs3, hst):
     while size != out.stat().st_size:                  # wait until the file is complete
         size = out.stat().st_size
         time.sleep(3)
-    subprocess.run(['pkill', '-f', 'experte.exe'])
+    stop_expert(home)
     print('exported', out, 'messages:', messages)
     return messages
 
@@ -334,6 +443,7 @@ def main(argv=None):
     s = sub.add_parser('setup'); s.add_argument('--yes', action='store_true', help='confirm the download non-interactively')
     n = sub.add_parser('new'); n.add_argument('name'); n.add_argument('--template', choices=('blank', 'muster'), default='blank')
     e = sub.add_parser('export'); e.add_argument('hs3'); e.add_argument('hst')
+    c = sub.add_parser('check'); c.add_argument('hs3')
     p = sub.add_parser('shot'); p.add_argument('png')
     args = ap.parse_args(argv)
     args.home = args.home.expanduser().resolve()
@@ -344,6 +454,9 @@ def main(argv=None):
             new_project(args.home, args.name, args.template)
         elif args.cmd == 'export':
             export_hst(args.home, args.hs3, args.hst)
+        elif args.cmd == 'check':
+            count, _ = check_project(args.home, args.hs3)
+            return 0 if count == 0 else 2
         elif args.cmd == 'shot':
             shot(args.png)
     except EnvError as exc:
