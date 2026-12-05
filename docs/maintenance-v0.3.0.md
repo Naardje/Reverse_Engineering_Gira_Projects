@@ -159,4 +159,12 @@ PASS logic_isomorphism_check (changed flag)
 5/5 passed
 ```
 
-GitHub Actions: see below. The result is added after the run on the pushed commit.
+GitHub Actions run [47473835584](https://github.com/Naardje/Reverse_Engineering_Gira_Projects/actions/runs/47473835584) on commit `8dcc79c` passed all 14 jobs:
+
+| Runner | Python | Result |
+| --- | --- | --- |
+| `ubuntu-22.04` | 3.8, 3.9 | passed |
+| `ubuntu-latest` (Ubuntu 26.04) | 3.10, 3.11, 3.12, 3.13, 3.14 | passed |
+| `windows-latest` | 3.8, 3.9, 3.10, 3.11, 3.12, 3.13, 3.14 | passed |
+
+For example, the Windows / Python 3.8.10 job log shows 11, 32 and 29 tests passing and 5/5 suites.

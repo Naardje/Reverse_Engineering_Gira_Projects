@@ -73,7 +73,7 @@ The extractor's code also has a retentive-memory download mode (`rem`), but its 
 - `ubuntu-latest` with Python 3.10–3.14;
 - Windows with Python 3.8–3.14.
 
-The first run on the v0.2.0 commit failed in one job only: Python 3.9 could not be installed on Ubuntu 26.04, so 3.9 was moved to Ubuntu 22.04. No test failed. The CI results for v0.3.0 are in the [v0.3.0 maintenance record](maintenance-v0.3.0.md#test-results).
+The first run on the v0.2.0 commit failed in one job only: Python 3.9 could not be installed on Ubuntu 26.04, so 3.9 was moved to Ubuntu 22.04. No test failed. Run [47473835584](https://github.com/Naardje/Reverse_Engineering_Gira_Projects/actions/runs/47473835584) (commit `8dcc79c`, tools v0.3.0) passed the same 14 jobs; details are in the [v0.3.0 maintenance record](maintenance-v0.3.0.md#test-results).
 
 ## Troubleshooting
 
