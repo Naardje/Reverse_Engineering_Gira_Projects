@@ -37,13 +37,28 @@ MONO_SHA256 = '0ed3ec533aef79b2f312155931cf7b1080009ac0c5b4c2bcfeb678ac948e0810'
 
 DEFAULT_HOME = pathlib.Path(os.environ.get('GIRA_EXPERT_HOME', pathlib.Path.home() / '.gira-expert'))
 DISPLAY = os.environ.get('GIRA_EXPERT_DISPLAY', ':99')
-PROGRAM = 'drive_c/Program Files/Gira/HS+FS Experte 4.4'
+FOLDER = 'HS+FS Experte 4.4'          # Expert's folder name; another version's is read from its installer
+PROGRAM = 'drive_c/Program Files/Gira/' + FOLDER
 PUBLIC = 'drive_c/users/Public/Documents'
-PROJECTS_WIN = r'C:\users\{user}\Documents\Gira\HS+FS Experte 4.4\Projekte'
+PROJECTS_WIN = 'C:\\users\\{user}\\Documents\\Gira\\' + FOLDER + '\\Projekte'
 
 
 class EnvError(RuntimeError):
     pass
+
+
+def use_folder(folder):
+    """Point the module at another Expert version's folder name (stored by setup in <home>/expert-folder.txt)."""
+    global FOLDER, PROGRAM, PROJECTS_WIN
+    FOLDER = folder
+    PROGRAM = 'drive_c/Program Files/Gira/' + FOLDER
+    PROJECTS_WIN = 'C:\\users\\{user}\\Documents\\Gira\\' + FOLDER + '\\Projekte'
+
+
+def load_folder(home):
+    marker = home / 'expert-folder.txt'
+    if marker.exists():
+        use_folder(marker.read_text('utf-8').strip())
 
 
 # --------------------------------------------------------------------------- helpers
@@ -126,10 +141,12 @@ def unix_to_win(home, path):
 
 # --------------------------------------------------------------------------- setup
 
-def setup(home, assume_yes=False):
+def setup(home, assume_yes=False, installer=None):
     for tool in ('wine', 'Xvfb', 'xdotool', 'xwininfo', '7z'):
         if not shutil.which(tool):
             raise EnvError('missing tool: %s (see the install line at the top of this file)' % tool)
+    if installer:
+        return setup_other(home, pathlib.Path(installer), assume_yes)
     print('This downloads the official Gira HS/FS Expert 4.4 package (about 250 MB) from partner.gira.de\n'
           'and wine-mono 8.1.0 (about 85 MB) from dl.winehq.org. By continuing you accept the Gira licence\n'
           'shipped with Expert (lizenz_gira.rtf / licence_gira.rtf).')
@@ -152,6 +169,44 @@ def setup(home, assume_yes=False):
         subprocess.run(['7z', 'x', '-y', '-o' + str(extracted), str(setup_exe)], check=True, stdout=subprocess.DEVNULL)
         fix_names(extracted)
 
+    install(home, dl, extracted)
+
+
+def setup_other(home, installer, assume_yes):
+    """Install an Expert version this repository has not verified, from an installer (setup .exe or the ZIP
+    around it) the user downloaded from Gira. Nothing is downloaded except wine-mono."""
+    if not installer.is_file():
+        raise EnvError('installer not found: %s' % installer)
+    print('Installer %s\nSHA-256 %s\nThis Expert version is NOT verified by this repository: the compile automation,\n'
+          'checks and record mappings were measured on Expert 4.4. Compare the checksum with what Gira publishes,\n'
+          'and accept the Gira licence shipped with Expert.' % (installer, sha256_file(installer)))
+    if not assume_yes and input('Type YES to continue: ').strip() != 'YES':
+        raise EnvError('not confirmed; nothing installed')
+    home.mkdir(parents=True, exist_ok=True)
+    dl = home / 'downloads'
+    dl.mkdir(exist_ok=True)
+    download(MONO_URL, dl / 'wine-mono-8.1.0-x86.msi', MONO_SHA256)
+    setup_exe = installer
+    if zipfile.is_zipfile(installer):
+        with zipfile.ZipFile(installer) as z:
+            names = [n for n in z.namelist() if re.search(r'setup.*\.exe$', n, re.I) and '/' not in n.strip('/')]
+            if len(names) != 1:
+                raise EnvError('expected one setup .exe in the ZIP, found %s' % names)
+            z.extract(names[0], dl)
+            setup_exe = dl / names[0]
+    extracted = dl / ('expert-' + sha256_file(setup_exe)[:12])
+    if not extracted.exists():
+        subprocess.run(['7z', 'x', '-y', '-o' + str(extracted), str(setup_exe)], check=True, stdout=subprocess.DEVNULL)
+        fix_names(extracted)
+    folders = [p.name for p in (extracted / '$DOCUMENTS' / 'Gira').iterdir()] if (extracted / '$DOCUMENTS' / 'Gira').is_dir() else []
+    if len(folders) != 1:
+        raise EnvError('cannot tell the Expert folder name from the installer (found %s)' % folders)
+    use_folder(folders[0])
+    (home / 'expert-folder.txt').write_text(folders[0], 'utf-8')
+    install(home, dl, extracted)
+
+
+def install(home, dl, extracted):
     ensure_display()
     if not (home / 'prefix').exists():
         print('initialising Wine prefix')
@@ -232,9 +287,10 @@ def dismiss(messages, limit=1):
         messages.append(w['title'])
         if w['title'] == 'Achtung':
             # "Your settings make the HomeServer connect to the internet permanently": a notice about the
-            # project's own internet setting; the focused default button continues ("Übertragen")
-            click(w['x'] + 20, w['y'] + 8)
-            _x('xdotool', 'key', 'Return')
+            # project's own internet setting. Return does not reliably reach the box (the transfer then stays
+            # cancelled), so its "Übertragen" button (left of "Abbrechen", bottom right) is clicked. This box only
+            # appears after "Starten", which export_hst presses only with the file tab confirmed.
+            click(w['x'] + w['w'] - 127, w['y'] + w['h'] - 20)
         elif w['title'] == 'Bestätigung':
             # "Save the project before transferring?": the default button is "Ja" (yes)
             click(w['x'] + 20, w['y'] + 8)
@@ -303,7 +359,7 @@ def quad_status(home, hs3_win, since):
     text = log.read_text('latin-1')
     state = re.search(r'<state>(\d+)</state>', text)
     keys = collections.Counter(re.findall(r'key="([^"]+)"', text))
-    detail = os.path.join(str(home / 'prefix/drive_c/users'), win_user(home), 'AppData/Roaming/Gira/HS+FS Experte 4.4/transfer_log_error.txt')
+    detail = os.path.join(str(home / 'prefix/drive_c/users'), win_user(home), 'AppData/Roaming/Gira', FOLDER, 'transfer_log_error.txt')
     return ('\nQuadConfig conversion state %s (0 = ok), messages by key: %s\nDetails: %s'
             % (state.group(1) if state else '?', dict(keys), detail))
 
@@ -456,7 +512,9 @@ def export_hst(home, hs3, hst):
         raise EnvError('transfer dialog did not open; messages: %r%s' % (messages, detail))
     x, y = w['x'], w['y']
     select_file_tab(home, w)
-    click(x + 187, y + 46, 3); type_text(hst_win); time.sleep(0.5)
+    click(x + 187, y + 46)
+    _x('xdotool', 'key', 'ctrl+a', 'BackSpace')        # a triple click does not select the whole path
+    type_text(hst_win); time.sleep(0.5)
     if not [t for t in transfer_tabs(home) if t['selected'] and t['text'].replace('&', '').startswith('In Datei')]:
         raise EnvError('the "In Datei speichern" tab is no longer selected; nothing was started')
     click(x + 523, y + 365)                            # "Starten"
@@ -480,15 +538,18 @@ def main(argv=None):
     ap.add_argument('--home', type=pathlib.Path, default=DEFAULT_HOME, help='environment folder (default %(default)s)')
     sub = ap.add_subparsers(dest='cmd', required=True)
     s = sub.add_parser('setup'); s.add_argument('--yes', action='store_true', help='confirm the download non-interactively')
+    s.add_argument('--installer', help='an Expert installer (setup .exe or its ZIP) of another version, downloaded '
+                                       'from Gira yourself; see versions.py for the version a project needs')
     n = sub.add_parser('new'); n.add_argument('name'); n.add_argument('--template', choices=('blank', 'muster'), default='blank')
     e = sub.add_parser('export'); e.add_argument('hs3'); e.add_argument('hst')
     c = sub.add_parser('check'); c.add_argument('hs3')
     p = sub.add_parser('shot'); p.add_argument('png')
     args = ap.parse_args(argv)
     args.home = args.home.expanduser().resolve()
+    load_folder(args.home)
     try:
         if args.cmd == 'setup':
-            setup(args.home, args.yes)
+            setup(args.home, args.yes, args.installer)
         elif args.cmd == 'new':
             new_project(args.home, args.name, args.template)
         elif args.cmd == 'export':

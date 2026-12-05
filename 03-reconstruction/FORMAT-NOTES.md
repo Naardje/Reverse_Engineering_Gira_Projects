@@ -130,3 +130,57 @@ The records under Project > Other follow the order of the UI pages: additional s
   - colours are written as RGB hex, whereas the source uses Delphi TColor (BGR) integers;
   - alignment is the source value plus one;
   - the dynamic-text field is the runtime 8018 index (the design's 200-type entries, offset by the header entries).
+
+## Runtime → source mappings used by the generator (round-trip confirmed)
+
+Measured on two Expert 4.4 compilations: a real PRG.DAT, and the vendor sample project converted from its HST,
+re-exported and compared with `hst_audit.py`. Field numbers are zero-based and include the record code.
+
+| Runtime | Source | Notes |
+| --- | --- | --- |
+| 6003 field 3 | 20105 last field | connection flag of a block input (0/1) |
+| 6005 commands | 20200 `entry|0|0|object|op|value|type` | runtime kind 1 → op 0 type 2 (fixed value); 2 → op 1 type 2 (value of another object, the value field is that object's ID); 4 → op 3 type 4; 5 → op 4 type 4 (no value field in the runtime) |
+| 4000 field 9 | 11001/11002 field 8 | value list; runtime separator `_`, source `,` |
+| 4010/4011 | 19001/19002 | list header / entry (`19002|list|0|0|index|0|0|object|0|value|1`); names are not compiled |
+| 4100/4101 | 16200/16201 | data archive and its members; number format `%.0f`/`%0.Nf` ↔ decimals N |
+| 4121/4122 | 16300/16301 | message archive and its messages |
+| 4110/4111 | 16400/16401 | status list entries (object, decimals, name) |
+| 4044, 4120, 8023, 8053, 8054, 8055, 8061, 8068, 8080, 8081, 8118, 8121 | 10009, 10016, 10020, 10014+10019, 10015, 10017, 10018 (8061 = fields 2–24, 8068 = 25–35), 10027, 10026, 10037 (5–6), 10035 (5–7) | field copies of the settings texts |
+| 8122 | 10038 | language texts (day names, filters, …), by position (the runtime numbers have a gap) |
+| 8073 | 10023 | refresh rates; source fields 10 and 11 are swapped in the runtime |
+
+### Design and project language
+
+- `8012` names the design. The project language is source 10009 field 6 (`Deutsch`, `English`, as in `dat/langopt.dat`). Expert compiles the design header, client data (8065) and texts (8043) from `designs/<language>/<design>/client.hsc` of the installation, so the language has to be right. It is not compiled directly. `visu_design.detect` picks the language whose `client.hsc` type-900 texts equal the runtime 8043 texts. A project's own copy of a standard design can carry a language suffix (`D1024V_EN`); it is matched with the installed design of that language.
+- Runtime design records → HS3: 8021 → 17301, 8015/8016 → 17201/17202, 8018 (numbers ≥ 5; 1–3 are header formats) / 8019 → 17101/17102, 8040/8041 → 17401/17402, 8044 → 17501, 8074 → 17502. Colours: runtime `RRGGBB`, source decimal BGR.
+- Codes and labels of dynamic images/texts are not compiled. When the runtime entries line up with the installed `client.hsc`, they are taken from there. A source dynamic text of type 3 (14-byte text) compiles to an empty type 2 with `%.0f`, so the installed entry is used when it compiles to the same runtime.
+- Rebuilt from a real PRG.DAT, all 15 design record families equal a hand-verified reconstruction whose compilation matched that PRG.DAT.
+
+### QuadClient visualisation pages
+
+- 8035 → 18101 (background; file in `<project>/<design>/visubg/`).
+- 8036 → 18001 `ID|DESIGN|path|background ID|title|field 3|title image ID|1`.
+- 8038 → 18005:
+
+  | Source field | Content |
+  | --- | --- |
+  | 2 | page |
+  | 4–7 | x, y, w, h |
+  | 8 | action |
+  | 10/11 | object / object flag |
+  | 12 | text |
+  | 13 | dynamic text ID |
+  | 14 | font ID (runtime field 7 is the 1-based 17501 number, not a text style) |
+  | 15 | horizontal alignment (runtime field 11 minus 1) |
+  | 16 | runtime field 10 |
+  | 17 | text colour |
+  | 18 | background colour (runtime field 9; −1 = none, runtime "") |
+  | 19 | 1 |
+
+  The action parameters follow field 19, then mask image, an unknown value (0, 268, 274 or 275 in the sample) and 0.
+- 8022 `element|action|parameters` holds element actions. Runtime action 1 (go to page, parameter = runtime page number) = source action 1 with the page ID. Other actions (timer 18 ← 19, user list 15 ← 7, value entry 9 ← 4, date/time 12 ← 8) are seen in the sample project but not generated yet; image elements (8037 ↔ 18002) are not generated yet.
+- Runtime users (8005) carry no start page: the generator uses the first reconstructed page.
+
+### Version fingerprint
+
+`versions.py` compares the field count of every record type with the Expert 4.4 layout (identical in both 4.4 compilations). It also uses the firmware build of an HST (`VERSION.DAT`, 145 for 4.4) and the compile date (1005). A different layout, or a record type 4.4 does not compile, means another Expert version.

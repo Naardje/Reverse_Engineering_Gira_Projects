@@ -23,6 +23,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / '02-decoding'))
 import hs3_source  # noqa: E402
+import visu_design  # noqa: E402
 import quad_project  # noqa: E402
 import prg_decode  # noqa: E402
 
@@ -743,6 +744,79 @@ def insert_by_code(body, lines):
         body.insert(at, line)
 
 
+def text_settings(body, records, report):
+    """Language-dependent texts: 8122 (day names, filter texts, ...) -> 10038, 8073 (refresh rates) -> 10023
+    (fields 6 and 7 swapped). Returns the runtime codes handled."""
+    done = set()
+    texts = [fields(l) for l in records if l.startswith('8122|')]
+    # by position: the runtime numbers have gaps (35 records numbered up to 36 in Expert 4.4)
+    if texts and _set(body, '10038', {2 + k: unq(f[2]) for k, f in enumerate(texts)}, report, 'texts 8122'):
+        done.add('8122')
+    rates = [fields(l) for l in records if l.startswith('8073|')]
+    if rates:
+        rows = []
+        for f in rates:
+            v = [unq(x) for x in f[2:]]
+            if len(v) < 10 or any('|' in x for x in v):
+                report['problems'].append('refresh rate %s has an unknown form; template rates kept' % f[1])
+                return done
+            v[8], v[9] = v[9], v[8]
+            rows.append('10023|0|' + '|'.join(v))
+        at = [i for i, l in enumerate(body) if l.startswith('10023|')]
+        if at:
+            body[at[0]:at[-1] + 1] = rows
+            done.add('8073')
+    return done
+
+
+def apply_design(body, records, files, report, expert_root, first_id, objects):
+    """Rebuild the visualisation design from the runtime (see visu_design.py). Returns (body, handled codes,
+    (installed design folder, design name, extra image files) or None)."""
+    det = visu_design.detect(records, expert_root) if expert_root else None
+    if det is None:
+        if any(l.startswith('8012|') for l in records):
+            report['problems'].append('design: no Expert installation given (--expert); template design kept')
+        return body, set(), None
+    design, title, lang, lang_name, hsc = det
+    if hsc is None:
+        report['problems'].append('design %s is not installed in this Expert version; template design kept' % design)
+        return body, set(), None
+    lines, used, maps = visu_design.design_lines(records, design, hsc, first_id, report)
+    pages, backgrounds, page_ids = visu_design.qc_pages(records, design, maps, objects.src_of_rt,
+                                                        maps['next_id'] + 1000, report)
+    drop = set(visu_design.DESIGN_RECORDS) | ({'18001', '18002', '18004', '18005', '18101'} if page_ids else set())
+    body = [l for l in body if l.split('|', 1)[0] not in drop]
+    if page_ids:
+        # users start on the first reconstructed page instead of the template's
+        body = ['|'.join(f[:31] + [page_ids[0]] + f[32:]) if f[0] == '13001' and len(f) > 31 else l
+                for l, f in ((l, l.split('|')) for l in body)]
+        report['reconstructed']['visu_pages'] = len(page_ids)
+    insert_by_code(body, lines + pages)
+    _set(body, '10009', {6: lang_name}, report, 'project language')
+    report['reconstructed']['design'] = {'name': design, 'language': lang}
+    # images the installed design does not have come from the input (the design folder is in the files)
+    have = {f.name.upper() for f in (pathlib.Path(hsc).parent / 'ico').iterdir()} if (pathlib.Path(hsc).parent / 'ico').is_dir() else set()
+    extra = {}
+    for code, path in used.items():
+        name = path.rsplit('/', 1)[-1]
+        if name.upper() not in have:
+            data = next((v for k, v in files.items() if k.upper() == path.upper()), None)
+            if data is None:
+                report['problems'].append('design: image %s is neither installed nor in the input' % path)
+            else:
+                extra[name] = data
+    for code, path in backgrounds.items():
+        data = next((v for k, v in files.items() if k.upper() == path.upper()), None)
+        if data is None:
+            report['problems'].append('visu background %s is not in the input' % path)
+        else:
+            extra['visubg/' + path.rsplit('/', 1)[-1]] = data
+    handled = {'8012', '8015', '8016', '8018', '8019', '8021', '8040', '8041', '8044', '8074', '8043', '8065'}
+    if page_ids:
+        handled |= {'8035', '8036', '8038', '8022'}
+    return body, handled, (pathlib.Path(hsc).parent, design, extra)
+
+
 def net_next_id(net, logic):
     used = [int(l.split('|')[1]) for l in net if l.split('|')[1].isdigit()]
     return max(used + [logic.next_id + 10000]) + 1000
@@ -750,12 +824,13 @@ def net_next_id(net, logic):
 
 def find_templates(expert_root):
     """QuadConfig device templates of an Expert installation: <drive>/users/<Public|user>/Documents/Gira/
-    HS+FS Experte 4.4/quad/templates/data (the installer puts them in the shared documents folder)."""
+    <Expert folder, e.g. HS+FS Experte 4.4>/quad/templates/data (the installer puts them in the shared documents
+    folder; the folder is named like the program folder)."""
     if expert_root is None:
         return None
     program = pathlib.Path(expert_root).resolve()
     drive = program.parents[2] if len(program.parents) > 2 else program
-    rel = pathlib.Path('Documents', 'Gira', 'HS+FS Experte 4.4', 'quad', 'templates', 'data')
+    rel = pathlib.Path('Documents', 'Gira', program.name, 'quad', 'templates', 'data')
     candidates = [drive / 'users' / 'Public' / rel, drive / 'Users' / 'Public' / rel]
     for users in (drive / 'users', drive / 'Users'):
         if users.is_dir():
@@ -848,6 +923,10 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
         body = [l for l in body if not l.startswith('16401|')]
     insert_by_code(body, arch)
     handled_settings |= handled_arch
+    handled_settings |= text_settings(body, records, report)
+    body, handled_design, design_copy = apply_design(body, records, files, report, expert_root,
+                                                     (max(used) // 10000 + 4) * 10000, objects)
+    handled_settings |= handled_design
     body = hs3_source.rename_body(body, name + '.hs3')
     report['reconstructed'].update({'objects': len(object_lines), 'aliases': len(aliases)})
 
@@ -869,6 +948,15 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
     out_dir.mkdir(parents=True, exist_ok=True)
     shutil.copytree(base_dir, target_dir, ignore=shutil.ignore_patterns('hsupload', 'backup', 'transfer.log',
                                                                          'project-transfer.xml'))
+    if design_copy:
+        folder, design, extra = design_copy
+        for old in [p for p in target_dir.iterdir() if p.is_dir() and (p / 'client.hsc').exists()]:
+            shutil.rmtree(old)          # the template's design folders
+        shutil.copytree(folder, target_dir / design)
+        for fname, data in extra.items():
+            p = target_dir / design / (fname if '/' in fname else 'ico/' + fname)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(data)
     if qin:
         qfiles, qreport, links = quad_project.build(qin['client'], qin['plugin_xml'], qin['plugins'], qin['users'],
                                                     objects.kind_of_src, qin['designs'], templates)
