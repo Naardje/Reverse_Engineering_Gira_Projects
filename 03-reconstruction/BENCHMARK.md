@@ -22,7 +22,7 @@ python3 benchmark.py publish --bench DIR [--out results.md]
 
 For each project, the run does the following:
 
-1. **Reference.** The local Expert compiles the original HS3 offline ("In Datei", never "Über Netzwerk") into `blind/reference.hst`. This file is what a HomeServer would hold.
+1. **Reference.** The local Expert compiles the original HS3 offline ("Save in file" / "In Datei speichern", never "Via network" / "Über Netzwerk") into `blind/reference.hst`. This file is what a HomeServer would hold.
 2. **Blind reconstruction.** `reconstruct.py` gets a folder that holds only `reference.hst`. The original HS3 is never given to it. The template (`--base`) comes from the vendor sample project, not from the project under test.
 3. **Workflow.** The reconstruction passes these stages: generated, Expert check, compiled, then the structural audit against `reference.hst` (step 04).
 4. **Independent comparison.** The reconstructed HS3 is compared with the original HS3, which the generator never saw. The comparison covers:
@@ -62,7 +62,7 @@ Third-party demonstration projects: none in the corpus yet. The Gira partner dow
 
 **Gaps that the benchmark found and that are now fixed:**
 
-1. **Text commands.** A logic command that sends text was written with source entry type 2. The Expert check refused it ("Ungültiger Wert in Befehl verwendet", 4 times). The model now names such a command `set_text`, and the generator writes entry type 11. A controlled experiment (`experiments.py logic_commands`) confirms entry type 11 and shows entry type 2 refused.
+1. **Text commands.** A logic command that sends text was written with source entry type 2. The Expert check refused it ("Invalid value used in command." / "Ungültiger Wert in Befehl verwendet.", 4 times). The model now names such a command `set_text`, and the generator writes entry type 11. A controlled experiment (`experiments.py logic_commands`) confirms entry type 11 and shows entry type 2 refused.
 2. **Sequence and archive IDs.** QuadConfig refused the conversion (`kfseqnf`): a QuadClient function named a sequence by its original source ID, which the generator had renumbered. Sequences and archives now keep the source ID that the QuadClient registers name.
 
 **Open for L2** (step 04 against `reference.hst`):

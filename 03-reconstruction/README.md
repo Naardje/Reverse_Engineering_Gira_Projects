@@ -23,14 +23,29 @@ python3 reconstruct.py DECODED/ --reference PRG.DAT --base TEMPLATE.hs3 --blank 
 ```
 
 1. **Generate.** The project `NAME.hs3` and its folder are written to `--out`, and the workflow stops (exit status 4). `WORK/NEXT-STEPS.txt` says what to do next.
-2. **Check in Expert.** Open `NAME.hs3` and run "Projekt prüfen". It must report no errors. If it reports errors, keep the list and report it rather than changing the project by hand.
-3. **Export in Expert.** "Übertragen" → tab "In Datei" → choose a file name → "Starten". Never use "Über Netzwerk": nothing is sent to a HomeServer here.
+2. **Check in Expert.** Open `NAME.hs3` and click **Check** (*Prüfen*) in the toolbar. It must report "No errors found." (*Keine Fehler gefunden.*). If it reports errors, keep the list and report it rather than changing the project by hand.
+3. **Export in Expert.** **Transfer** (*Übertragen*) → tab **Save in file** (*In Datei speichern*) → choose a file name → **Start** (*Starten*), until "File successfully saved." (*Datei erfolgreich gespeichert.*). Never use **Via network** (*Über Netzwerk*): nothing is sent to a HomeServer here.
 4. **Audit.** Give the saved file back to the workflow:
    ```
    python3 reconstruct.py --resume --work WORK --hst SAVED.hst --checked
    ```
    `--checked` confirms that the check in step 2 reported no errors. The workflow checks the structure of the HST and audits it against the original program download ([step 04](../04-validation/)). Every difference is listed in `WORK/report.json` and `WORK/audit.json`.
 5. **Test on the installation.** Only you can do this; no tool claims that the functions work.
+
+Expert's labels in its English and German versions (from the installed `dat/en/lang.xml` and `dat/de/lang.xml`):
+
+| English Expert | German Expert | Where |
+| --- | --- | --- |
+| Create a new project | Neues Projekt anlegen | New project dialog |
+| Select template for the new project | Vorlage für neues Projekt auswählen | New project dialog |
+| Check | Prüfen | Toolbar: project check |
+| No errors found. | Keine Fehler gefunden. | Result of the check |
+| Transfer | Übertragen | Toolbar: opens the transfer dialog |
+| Save in file | In Datei speichern | Transfer dialog: the only tab to use |
+| Via network | Über Netzwerk | Transfer dialog: never used by this project |
+| Start | Starten | Transfer dialog |
+| File successfully saved. | Datei erfolgreich gespeichert. | Transfer dialog messages |
+| Important → Transfer | Achtung → Übertragen | Warning box before a transfer |
 
 `TEMPLATE.hs3` is a project made from the vendor sample of your Expert installation, `BLANK.hs3` a new empty project made by the same Expert. Both stay on your machine.
 
@@ -43,13 +58,13 @@ Runs the official Gira HS/FS Expert 4.4 with QuadConfig under Wine on Linux, wit
 ```
 python3 expert_env.py setup                        # asks for confirmation, downloads ~250 MB from Gira + wine-mono, verifies SHA-256
 python3 expert_env.py new NAME --template muster   # new project from Gira's sample template (designs, QuadClient templates)
-python3 expert_env.py export PROJECT.hs3 OUT.hst   # "Übertragen" → "In Datei speichern"; nothing is sent to a HomeServer
+python3 expert_env.py export PROJECT.hs3 OUT.hst   # Transfer → Save in file (Übertragen → In Datei speichern); nothing is sent
 ```
 
 - Vendor files are downloaded from the vendors' sites at setup time and checked against fixed SHA-256 values; they are never stored in this repository.
 - Wine must run with a minimal environment (large environment variables crash the 32-bit loader); the installer is unpacked with 7z and its Latin-1 file names converted to UTF-8, because the NSIS installer does not run silently under Wine.
 - wine-mono provides the .NET runtime for QuadConfig. Without it Expert silently exports an HST without QuadClient files; with it the export contains them.
-- Export and project check are driven with window messages by `expert_check.exe` (built from [expert_check.cs](expert_check.cs) with wine-mono's compiler): toolbar buttons, the transfer dialog's tab, file name, "Starten" and message boxes are found by class and caption, and the result is read from the dialog's message list ("Datei erfolgreich gespeichert"). A moved or covered window does not change what is done. Creating a new project and the first-run dialog still use xdotool at fixed positions. Tested only with the German Expert 4.4.0.
+- Export and project check are driven with window messages by `expert_check.exe` (built from [expert_check.cs](expert_check.cs) with wine-mono's compiler): toolbar buttons, the transfer dialog's tab, file name, Start (*Starten*) and message boxes are found by class and caption, and the result is read from the dialog's message list ("File successfully saved." / "Datei erfolgreich gespeichert."). A moved or covered window does not change what is done. Creating a new project and the first-run dialog still use xdotool at fixed positions. The automation matches the German captions and is tested only with the German Expert 4.4.0; the English captions are in the table above.
 - Verified: two independently set-up environments exported the same sample project; [hst_audit.py](../04-validation/hst_audit.py) found the logic isomorphic and only one archive member different.
 - An export counts only when the written HST passes a structural check (complete ZIP, info.dat hashes, nested stamm.dat); otherwise it is renamed `*.incomplete`. Expert is stopped after every command, also after an error.
 - Wine maps the host file system as drive `Z:`, so Expert can read files outside its prefix. Run the environment as a user, or in a container, without access to unrelated private data.
@@ -63,8 +78,8 @@ python3 versions.py DECODED/                      # which Expert version compile
 python3 prg_to_hs3.py DECODED/ --base TEMPLATE.hs3 --blank BLANK.hs3 --expert "<Expert program folder>" \
         --out PROJECTS/ --name NAME --report report.json [--names observed|inferred|legacy] [--semantics semantics.json]
 python3 quad_semantics.py DECODED/ --expert "<Expert program folder>" --investigate   # names, findings, unresolved references
-python3 expert_env.py check PROJECTS/NAME.hs3       # optional, Wine: Expert's own project check (or "Projekt prüfen" in Expert)
-python3 expert_env.py export PROJECTS/NAME.hs3 NAME.hst   # optional, Wine (or "Übertragen" -> "In Datei" in Expert)
+python3 expert_env.py check PROJECTS/NAME.hs3       # optional, Wine (or Check / Prüfen in Expert)
+python3 expert_env.py export PROJECTS/NAME.hs3 NAME.hst   # optional, Wine (or Transfer → Save in file / Übertragen → In Datei speichern)
 python3 ../04-validation/hst_audit.py NAME.hst PRG.DAT
 python3 prg_to_hs3.py --self-test                  # synthetic regression tests (also recon_checks.py, expert_env.py)
 ```

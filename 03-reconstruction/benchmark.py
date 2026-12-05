@@ -3,7 +3,7 @@
 
 For every project of a local corpus (third-party HS3 projects, kept local, never in Git):
 
-  reference     the original HS3 is compiled by the local Expert ("In Datei speichern", offline) into
+  reference     the original HS3 is compiled by the local Expert (Save in file / In Datei speichern, offline) into
                 reference.hst: the program download a HomeServer would hold;
   blind         the generator gets a folder that holds only that reference.hst. The original HS3 is never
                 passed to it; the template project (--base) is the vendor sample of the Expert installation;

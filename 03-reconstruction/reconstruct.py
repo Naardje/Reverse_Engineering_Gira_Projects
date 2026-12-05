@@ -2,8 +2,9 @@
 """The complete offline reconstruction workflow, one stage after another, each recorded with its evidence.
 
   1 generated             prg_to_hs3.py writes the HS3 project and its report
-  2 expert_checked        Expert's own project check ("Projekt prüfen") reports no errors
-  3 compiled              Expert exports an HST ("Übertragen" -> "In Datei") that passes the structural check
+  2 expert_checked        Expert's own project check (Check / Prüfen) reports no errors
+  3 compiled              Expert exports an HST (Transfer / Übertragen -> Save in file / In Datei speichern) that
+                          passes the structural check
   4 structurally_audited  hst_audit.py compares the HST with the original program download, QuadClient object
                           rights are compared; without differences the stage passes, otherwise it needs review
   5 functionally_verified never set here: only the owner's test on the installation can show it
@@ -15,7 +16,7 @@ Two modes for stages 2 and 3:
   manual (default)  you run them in your own Expert. The workflow stops after stage 1 (exit status 4) and writes
                     NEXT-STEPS.txt in WORKDIR; then give it the HST you saved:
                     python3 reconstruct.py --resume --work WORKDIR --hst SAVED.hst --checked [--accept FILE]
-                    --checked confirms that "Projekt prüfen" reported no errors.
+                    --checked confirms that Expert's check (Check / Prüfen) reported no errors.
   wine              expert_env.py runs Expert under Wine and drives it (Linux; for tests and many projects).
 
   python3 reconstruct.py INPUT --reference PRG.DAT --base TEMPLATE.hs3 --blank BLANK.hs3 --expert "<program>" \\
@@ -52,15 +53,18 @@ The project was written to:
 
 1. Copy both into Expert's project folder if they are not there yet
    (usually Documents\\Gira\\HS+FS Experte {version}\\Projekte).
-2. Open {name}.hs3 in Expert and run "Projekt prüfen". It must report no errors.
+   Labels below: English Expert / German Expert.
+2. Open {name}.hs3 in Expert and click "Check" / "Prüfen" in the toolbar.
+   It must report "No errors found." / "Keine Fehler gefunden.".
    If it reports errors, do not change the project by hand: keep the list and report it.
-3. "Übertragen" -> tab "In Datei" -> choose a file name -> "Starten".
-   Never use "Über Netzwerk": nothing is sent to a HomeServer in this workflow.
+3. "Transfer" / "Übertragen" -> tab "Save in file" / "In Datei speichern" -> choose a file name
+   -> "Start" / "Starten", until "File successfully saved." / "Datei erfolgreich gespeichert.".
+   Never use "Via network" / "Über Netzwerk": nothing is sent to a HomeServer in this workflow.
 4. Give the saved HST back to the workflow; it checks the file and audits it against the original:
 
    python3 reconstruct.py --resume --work "{work}" --hst "<saved file>.hst" --checked
 
-   --checked confirms that "Projekt prüfen" reported no errors in step 2.
+   --checked confirms that the check in step 2 reported no errors.
 """
 
 
@@ -218,7 +222,7 @@ class Workflow:
         if self.report.get('stages', {}).get('generated', {}).get('status') != 'passed':
             raise prg_to_hs3.GenerateError('the project was not generated in %s' % self.work)
         if not checked:
-            raise prg_to_hs3.GenerateError('confirm with --checked that "Projekt prüfen" in Expert reported no '
+            raise prg_to_hs3.GenerateError('confirm with --checked that Expert\'s check (Check / Prüfen) reported no '
                                            'errors; if it reported errors, the project is not ready')
         hst = pathlib.Path(hst)
         if not hst.is_file():
@@ -245,9 +249,9 @@ def parser():
                     help='manual: you run the Expert check and export yourself (default); wine: expert_env.py does')
     ap.add_argument('--home', help='expert_env.py environment folder (--mode wine)')
     ap.add_argument('--resume', action='store_true', help='manual mode: continue with the HST saved in Expert')
-    ap.add_argument('--hst', help='with --resume: the HST you saved with "Übertragen" -> "In Datei"')
+    ap.add_argument('--hst', help='with --resume: the HST you saved with Transfer / Übertragen -> Save in file / In Datei speichern')
     ap.add_argument('--checked', action='store_true',
-                    help='with --resume: "Projekt prüfen" in Expert reported no errors')
+                    help='with --resume: Expert\'s check (Check / Prüfen) reported no errors')
     ap.add_argument('--names', choices=prg_to_hs3.NAME_POLICIES, default='observed')
     ap.add_argument('--lang', default='en')
     ap.add_argument('--stop-after', choices=RUN_STAGES)
@@ -332,8 +336,8 @@ def run_self_test():
         steps = (tmp / 'w_man' / 'NEXT-STEPS.txt')
         checks.append(('manual mode stops after generating and says what to do in Expert',
                        code == WAITING and rep['stages']['expert_checked']['status'] == 'not done'
-                       and steps.exists() and 'In Datei' in steps.read_text('utf-8')
-                       and 'Über Netzwerk' in steps.read_text('utf-8')))
+                       and steps.exists() and all(label in steps.read_text('utf-8') for label in
+                                                   ('Save in file', 'In Datei speichern', 'Via network', 'Über Netzwerk'))))
         saved = tmp / 'saved.hst'
         Env().export_hst(None, 'x', str(saved))
 

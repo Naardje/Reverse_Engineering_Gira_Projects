@@ -151,7 +151,7 @@ Plug-ins also refer to archives by source ID (`archid`, `archiv_*@id`), and func
 
 ## Expert check of semantic names
 
-The generator was run on the program download of the private reference installation under each policy. Each project was then checked and compiled offline by Expert 4.4 ("In Datei"), and the resulting HST was audited against the original program (step 04). Only counts and lengths are given here.
+The generator was run on the program download of the private reference installation under each policy. Each project was then checked and compiled offline by Expert 4.4 ("Save in file" / "In Datei speichern"), and the resulting HST was audited against the original program (step 04). Only counts and lengths are given here.
 
 | Policy | Names written | Longest name | Expert check | Export | Audit against the original |
 | --- | --- | --- | --- | --- | --- |
