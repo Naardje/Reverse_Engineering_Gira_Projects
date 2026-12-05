@@ -1,0 +1,36 @@
+{
+ "experiment": "alias",
+ "description": "two external objects; the variant adds an alias of the first to the second",
+ "expert_version": "4.4",
+ "rules": [
+  "aliases"
+ ],
+ "records": [
+  "11002|20001|Experiment\\Object 20001|0|0|0|1|0||X20001|X20001|||1|1/2/3|0|0|0|1|0|0|0|0",
+  "11002|20002|Experiment\\Object 20002|0|0|0|1|0||X20002|X20002|||1|1/2/4|0|0|0|1|0|0|0|0"
+ ],
+ "base_ok": true,
+ "variants": {
+  "add_alias": {
+   "ops": [
+    [
+     "add",
+     "11004|0|20001|20002"
+    ]
+   ],
+   "verdict": "confirmed",
+   "changes": [
+    {
+     "code": "4002",
+     "rows_base": 0,
+     "rows_variant": 1,
+     "only_base": [],
+     "only_variant": [
+      "4002|47|\"1/2/4\""
+     ]
+    }
+   ]
+  }
+ },
+ "seconds": 57
+}
