@@ -323,6 +323,43 @@ def check_tool(home):
     return exe
 
 
+def transfer_tabs(home):
+    """Tabs of the open "Projekt übertragen" dialog: [{'index', 'selected', 'text', 'x', 'y', 'w', 'h'}]."""
+    r = subprocess.run(['wine', str(check_tool(home)), 'tabs'], env=wine_env(home), capture_output=True)
+    tabs = []
+    for line in r.stdout.decode('utf-8', 'replace').splitlines():
+        part = line.rstrip('\r').split('\t')
+        if part[0] == 'TAB' and len(part) == 8:
+            tabs.append({'index': int(part[1]), 'selected': part[2] == '1', 'text': part[3],
+                         'x': int(part[4]), 'y': int(part[5]), 'w': int(part[6]), 'h': int(part[7])})
+    return tabs
+
+
+def select_file_tab(home, dialog):
+    """Select the "In Datei speichern" (save to file) tab and confirm it is selected.
+
+    The dialog's tabs depend on the project (a project with users also offers "Über Netzwerk", which would
+    address a real HomeServer), so the tab is found by its text, and nothing is started unless the file tab
+    is confirmed selected."""
+    right = dialog['x'] + dialog['w']
+    for _ in range(4):
+        tabs = transfer_tabs(home)
+        target = [t for t in tabs if t['text'].replace('&', '').startswith('In Datei')]
+        if not target:
+            raise EnvError('transfer dialog has no "In Datei speichern" tab (tabs: %r)' % [t['text'] for t in tabs])
+        t = target[0]
+        if t['selected']:
+            return
+        x = min(t['x'] + 12, right - 60)                # the tab strip may be scrolled: click its visible part
+        if t['x'] + 4 >= right - 50:
+            click(dialog['x'] + 292, dialog['y'] + 16)    # strip arrow ">" scrolls the tabs into view
+            time.sleep(1)
+            continue
+        click(x, t['y'] + t['h'] // 2)
+        time.sleep(1.5)
+    raise EnvError('could not select the "In Datei speichern" tab; nothing was started')
+
+
 def check_errors(home):
     """(error count or None, [(message, detail), ...]) from the open Expert window ("Meldungen" tab, status bar)."""
     r = subprocess.run(['wine', str(check_tool(home))], env=wine_env(home), capture_output=True)
@@ -418,8 +455,10 @@ def export_hst(home, hs3, hst):
         stop_expert(home)
         raise EnvError('transfer dialog did not open; messages: %r%s' % (messages, detail))
     x, y = w['x'], w['y']
-    click(x + 252, y + 16); time.sleep(1.5)            # tab "In Datei speichern"
+    select_file_tab(home, w)
     click(x + 187, y + 46, 3); type_text(hst_win); time.sleep(0.5)
+    if not [t for t in transfer_tabs(home) if t['selected'] and t['text'].replace('&', '').startswith('In Datei')]:
+        raise EnvError('the "In Datei speichern" tab is no longer selected; nothing was started')
     click(x + 523, y + 365)                            # "Starten"
     end = time.time() + 900
     while time.time() < end and not out.exists():

@@ -1,4 +1,6 @@
-// Reads HS Experte's check result: status bar ("Gefundene Fehler: n") and the "Meldungen" list view rows.
+// Reads HS Experte's window state for expert_env.py (wine-mono's C# compiler builds it):
+//   expert_check.exe        check result: status bar ("Gefundene Fehler: n") and the "Meldungen" list view rows
+//   expert_check.exe tabs   tabs of the "Projekt übertragen" dialog: index, selected, text, screen rectangle
 using System; using System.Text; using System.Runtime.InteropServices; using System.Collections.Generic;
 class C {
   delegate bool EP(IntPtr h, IntPtr l);
@@ -8,6 +10,8 @@ class C {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr h);
+  [StructLayout(LayoutKind.Sequential)] struct PT { public int x, y; }
+  [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref PT p);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
   [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint a, bool i, uint p);
   [DllImport("kernel32.dll")] static extern IntPtr VirtualAllocEx(IntPtr p, IntPtr a, uint s, uint t, uint pr);
@@ -22,8 +26,33 @@ class C {
     string s = ansi ? Encoding.GetEncoding(1252).GetString(t) : Encoding.Unicode.GetString(t);
     int z=s.IndexOf('\0'); return z>=0?s.Substring(0,z):s;
   }
-  static void Main(){
+  static void Tabs(){
+    IntPtr dlg=IntPtr.Zero;
+    EnumWindows((h,l)=>{ var t=new StringBuilder(256); GetWindowText(h,t,256); if(t.ToString().StartsWith("Projekt ")&&t.ToString().Contains("bertragen")){dlg=h;return false;} return true; },IntPtr.Zero);
+    if(dlg==IntPtr.Zero){Console.WriteLine("NO_DIALOG");return;}
+    IntPtr tc=IntPtr.Zero;
+    EnumChildWindows(dlg,(h,l)=>{ if(Cls(h)=="TPageControl"&&tc==IntPtr.Zero)tc=h; return true; },IntPtr.Zero);
+    if(tc==IntPtr.Zero){Console.WriteLine("NO_TABS");return;}
+    uint pid; GetWindowThreadProcessId(dlg,out pid);
+    proc=OpenProcess(0x1F0FFF,false,pid);
+    buf=VirtualAllocEx(proc,IntPtr.Zero,16384,0x3000,0x04);
+    int n=(int)SendMessage(tc,0x1304/*TCM_GETITEMCOUNT*/,IntPtr.Zero,IntPtr.Zero);
+    int sel=(int)SendMessage(tc,0x130B/*TCM_GETCURSEL*/,IntPtr.Zero,IntPtr.Zero);
+    for(int i=0;i<n;i++){
+      var hdr=new byte[64]; // TCITEMA: mask,dwState,dwStateMask,pszText,cchTextMax,iImage,lParam
+      BitConverter.GetBytes(1).CopyTo(hdr,0); BitConverter.GetBytes(buf.ToInt32()+64).CopyTo(hdr,12); BitConverter.GetBytes(256).CopyTo(hdr,16);
+      string text=Remote(tc,0x1305/*TCM_GETITEMA*/,(IntPtr)i,hdr,64,true);
+      IntPtr nb; var rect=new byte[16]; WriteProcessMemory(proc,buf,rect,16,out nb);
+      SendMessage(tc,0x130A/*TCM_GETITEMRECT*/,(IntPtr)i,buf);
+      ReadProcessMemory(proc,buf,rect,16,out nb);
+      var p=new PT{x=BitConverter.ToInt32(rect,0),y=BitConverter.ToInt32(rect,4)}; ClientToScreen(tc,ref p);
+      int w=BitConverter.ToInt32(rect,8)-BitConverter.ToInt32(rect,0), hgt=BitConverter.ToInt32(rect,12)-BitConverter.ToInt32(rect,4);
+      Console.WriteLine("TAB\t"+i+"\t"+(i==sel?1:0)+"\t"+text+"\t"+p.x+"\t"+p.y+"\t"+w+"\t"+hgt);
+    }
+  }
+  static void Main(string[] args){
     Console.OutputEncoding = new UTF8Encoding(false);
+    if(args.Length>0 && args[0]=="tabs"){ Tabs(); return; }
     IntPtr main=IntPtr.Zero;
     EnumWindows((h,l)=>{ if(Cls(h)=="TFMain"){main=h;return false;} return true; },IntPtr.Zero);
     if(main==IntPtr.Zero){Console.WriteLine("NO_MAIN");return;}

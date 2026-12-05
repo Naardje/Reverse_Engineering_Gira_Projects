@@ -88,7 +88,7 @@ def unq(value):
 # --------------------------------------------------------------------------- objects
 
 class Objects:
-    def __init__(self, base_body, records, quad_names, report):
+    def __init__(self, base_body, records, quad_names, report, system_body=None):
         self.report = report
         rt = [fields(l) for l in records if l.startswith('4000|')]
         rt = [f for f in rt if int(f[1]) < GENERATED_MIN]
@@ -97,7 +97,7 @@ class Objects:
         if ids != list(range(1, len(ids) + 1)):
             raise GenerateError('runtime object IDs are not 1..N; this layout is not supported yet')
         self.runtime = rt
-        self.system = [f for f in hs3_source.records(base_body, '11001')
+        self.system = [f for f in hs3_source.records(system_body or base_body, '11001')
                        if f[1].isdigit() and int(f[1]) < 1000 and f[2].startswith('System\\')]
         self.quad_names = quad_names
         self.src_of_rt = {}
@@ -168,6 +168,56 @@ class Objects:
             self.report['problems'].append('runtime datatype %d has no known source code; %d object(s) left out: %s'
                                            % (t, len(rids), rids[:10]))
         return self.lines
+
+
+# Runtime 8005 field -> source 13001 field, from controlled compiles (one source field changed at a time).
+USER_FIELDS = {5: 6, 6: 7, 7: 8, 8: 9, 9: 10, 10: 11, 11: 12, 12: 13, 13: 14, 14: 15, 15: 16,
+               16: 23, 17: 24, 19: 26, 20: 27, 21: 28, 22: 29, 23: 22}
+
+
+def start_page(base_body):
+    """(page line, background line) of the template's user start page (18001 and its 18101 background)."""
+    users = hs3_source.records(base_body, '13001')
+    pages = {f[1]: f for f in hs3_source.records(base_body, '18001')}
+    backgrounds = {f[1]: f for f in hs3_source.records(base_body, '18101')}
+    wanted = [u[31] for u in users if len(u) > 31] + sorted(pages)
+    for pid in wanted:
+        page = pages.get(pid)
+        if page and len(page) > 4 and page[4] in backgrounds:
+            return '|'.join(page), '|'.join(backgrounds[page[4]])
+    return None, None
+
+
+def user_lines(records, page_id, first_id, report):
+    """HomeServer users (runtime 8005) -> source 13001, with the template's start page.
+
+    Names, password, PIN and the permission flags are restored. Two runtime flags (8005 last field and 8013
+    field 7) follow from no user field and come out as Expert sets them."""
+    rows = [fields(l) for l in records if l.startswith('8005|')]
+    if not rows:
+        return []
+    if page_id is None:
+        report['problems'].append('%d HomeServer user(s) left out: the template has no start page' % len(rows))
+        return []
+    out = []
+    for n, r in enumerate(rows):
+        if len(r) < 25:
+            report['problems'].append('HomeServer user %s: unexpected record length, left out' % r[1])
+            continue
+        login, name, password, pin = unq(r[2]), unq(r[3]), unq(r[4]), unq(r[18])
+        if any('|' in v for v in (login, name, password, pin)):
+            report['problems'].append('HomeServer user %s: "|" in a text field, left out' % r[1])
+            continue
+        f = ['13001', str(first_id + n), login, login, name, password] + ['0'] * 31
+        f[17] = f[18] = '.'
+        for rt, src in USER_FIELDS.items():
+            f[src] = r[rt]
+        f[25] = pin
+        f[30] = '2'                                       # start point: visu page
+        f[31] = page_id
+        out.append('|'.join(f))
+    report['reconstructed']['hs_users'] = len(out)
+    return out
 
 
 def alias_lines(records, objects, report):
@@ -533,6 +583,11 @@ def placeholder_lines(missing, client_xml, object_lines, objects):
 
 # --------------------------------------------------------------------------- project
 
+def net_next_id(net, logic):
+    used = [int(l.split('|')[1]) for l in net if l.split('|')[1].isdigit()]
+    return max(used + [logic.next_id + 10000]) + 1000
+
+
 def find_templates(expert_root):
     """QuadConfig device templates of an Expert installation: <drive>/users/<Public|user>/Documents/Gira/
     HS+FS Experte 4.4/quad/templates/data (the installer puts them in the shared documents folder)."""
@@ -551,7 +606,7 @@ def find_templates(expert_root):
     return None
 
 
-def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=None):
+def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=None, blank_hs3=None):
     report = {'tool': TOOL, 'tool_version': TOOL_VERSION, 'problems': [], 'left_out_record_types': {},
               'reconstructed': {}, 'quadclient': None}
     if not re.match(r'^[A-Za-z0-9_-]{1,40}$', name):
@@ -579,7 +634,13 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
         if int(rid) < GENERATED_MIN and int(tag) < GENERATED_MIN:
             preferred.setdefault(rid, tag)
 
-    objects = Objects(base_body, records, labels, report)
+    system_body = None
+    if blank_hs3:
+        system_body = hs3_source.read(pathlib.Path(blank_hs3).read_bytes())[1]
+    else:
+        report['problems'].append('no blank Expert 4.4 project given (--blank): the system objects come from the '
+                                  'sample template, which lacks those added in later Expert versions')
+    objects = Objects(base_body, records, labels, report, system_body)
     object_lines = objects.build(preferred)
     aliases = alias_lines(records, objects, report)
     if qin:
@@ -606,14 +667,23 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
     report['reconstructed']['ip_requests'] = sum(1 for l in net if l.startswith('22700|'))
 
     kept = [l for l in base_body if l.split('|', 1)[0] not in SAMPLE_CONTENT]
+    page, background = start_page(base_body)
+    users = user_lines(records, page.split('|')[1] if page else None, net_next_id(net, logic), report)
+    if users:
+        kept += [page, background] + users
     # Object records go where the template had its first object record, so runtime numbering is by file order.
     first = next((i for i, l in enumerate(kept) if l.split('|', 1)[0] > '11000'), len(kept))
     body = kept[:first] + object_lines + aliases + logic_lines + net + kept[first:]
+    # 10002 assigns system objects to the status slots of "Status/Steuerung" (runtime 4005, in another slot
+    # order); a blank 4.4 project has the standard assignment, the sample template an older one.
+    order = next((l for l in (system_body or []) if l.startswith('10002|')), None)
+    if order:
+        body = [order if l.startswith('10002|') else l for l in body]
     handled_settings = apply_settings(body, records, objects, report, expert_root)
     body = hs3_source.rename_body(body, name + '.hs3')
     report['reconstructed'].update({'objects': len(object_lines), 'aliases': len(aliases)})
 
-    handled = {'4000', '4002', '6001', '6003', '6004', '6005', '8130', '8131', '8132'} | handled_settings
+    handled = {'4000', '4002', '4005', '8005', '8006', '8013', '6001', '6003', '6004', '6005', '8130', '8131', '8132'} | handled_settings
     if qin:
         handled |= set()
     counts = {}
@@ -657,9 +727,10 @@ def main(argv=None):
     ap.add_argument('--report', help='write the JSON report to this new file')
     ap.add_argument('--expert', help='Expert program folder (for tz.dat, the logic library and QuadConfig templates)')
     ap.add_argument('--templates', help='QuadConfig template folder (quad/templates/data), if not found via --expert')
+    ap.add_argument('--blank', help='HS3 of an empty project created by Expert 4.4 (source of the system objects)')
     args = ap.parse_args(argv)
     try:
-        report = generate(args.source, args.base, args.out, args.name, args.expert, args.templates)
+        report = generate(args.source, args.base, args.out, args.name, args.expert, args.templates, args.blank)
     except (GenerateError, prg_decode.DecodeError, hs3_source.SourceError, quad_project.QuadError, OSError) as exc:
         print('ERROR:', exc, file=sys.stderr)
         return 1
