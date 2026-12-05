@@ -24,6 +24,7 @@ SUITES = [
     ('03 reconstruction (workflow, offline)', os.path.join(ROOT, '03-reconstruction', 'reconstruct.py')),
     ('03 reconstruction (experiments, offline)', os.path.join(ROOT, '03-reconstruction', 'experiments.py')),
     ('03 reconstruction (benchmark harness, offline)', os.path.join(ROOT, '03-reconstruction', 'benchmark.py')),
+    ('03 reconstruction (QuadClient semantics)', os.path.join(ROOT, '03-reconstruction', 'quad_semantics.py')),
     ('03 reconstruction (checks and stages)', os.path.join(ROOT, '03-reconstruction', 'recon_checks.py')),
     ('03 reconstruction (compile environment, offline)', os.path.join(ROOT, '03-reconstruction', 'expert_env.py')),
     ('04 validation', os.path.join(ROOT, '04-validation', 'hst_audit.py')),
