@@ -51,6 +51,28 @@ Validation:
 - On a real PRG.DAT, Expert's check reports no errors and the export is logic-isomorphic to the original.
 - The vendor sample project, converted from its HST and exported again, matches its original in objects, lists, logic, archives and settings.
 
+### What the tools automate from a manual reconstruction
+
+The first reconstruction was done by hand, version by version. Each step of that work maps to a part of the tools:
+
+| Manual step | Automated by |
+| --- | --- |
+| Read the compiled program from the HomeServer, read-only | [01-extraction](../01-extraction) |
+| Decode PRG.DAT into records and a JSON projection | [02-decoding](../02-decoding) |
+| Write HS3 files that Expert accepts (CRLF, body checksum) | `hs3_source.py` |
+| Object fields, flags, remanent keys, gateway use | generator, audited field by field |
+| Aliases (runtime 4002 ← source 11004) | generator |
+| Map system objects to the template's native ones instead of duplicating them | generator, using a blank Expert project |
+| Logic on generated worksheets, constants and commands | generator |
+| Gateway (8180 ← 10044), network requests, settings, users | generator |
+| Objects and logic that QuadConfig generates itself, such as RGBW modules | not written as logic; QuadConfig regenerates them from the rebuilt QuadClient project |
+| QuadClient template parameters (`par_*`) | `quad_project.py` |
+| Required template slots whose object is not compiled | neutral placeholder objects, listed in the report |
+| Symbol package 0-0.hsm with an unescaped `&` (Addon Import dialog) | repaired in each generated project's copy (`quad_project.repair_packages`); `expert_env.py` stops with an explanation if the dialog still appears |
+| Missing .NET 3.5 for QuadConfig | wine-mono on Linux ([expert_env.py](expert_env.py)); Windows: [WINDOWS-COMPILER.md](../04-validation/WINDOWS-COMPILER.md) |
+| Compile with the real Expert and compare with PRG.DAT | `expert_env.py check/export` and [hst_audit.py](../04-validation/hst_audit.py) |
+| Compare with an independent runtime reference (debug list) | not automated yet: compare the debug list's Stammdaten counts by hand |
+
 ### Second route: PRG.DAT → HST → HS3: [prg_to_hst.py](prg_to_hst.py)
 
 `prg_to_hst.py` packs the runtime records and files in the HST container that Expert writes on export. The HST can be audited like an Expert export and passed to `prg_to_hs3.py` as input. It is a cross-check that the steps work in every direction:

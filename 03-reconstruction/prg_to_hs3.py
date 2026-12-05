@@ -985,6 +985,10 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
             if f.name.split('_', 1)[0] not in modules:
                 f.unlink()
                 report['problems'].append('template logic module %s left out (not used)' % f.name)
+    for pkg in quad_project.repair_packages(target_dir):
+        report['problems'].append('QuadConfig package %s: unescaped "&" in its XML escaped (Expert 4.4 ships it '
+                                  'so; QuadConfig on Windows would otherwise ask to import it on every transfer)'
+                                  % pkg)
     target_hs3.write_bytes(hs3_source.write(header, body, name + '.hs3'))
     return report
 

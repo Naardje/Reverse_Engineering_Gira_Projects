@@ -281,8 +281,19 @@ def message_boxes():
             and not w['title'].startswith('Projekt übertragen')]
 
 
+ADDON_HELP = ('QuadConfig shows its "Addon Import" dialog: an add-on package of the project (qc_hsm, qc_hst, qc_hsp) '
+              'was not accepted. Expert 4.4 ships 0-0.hsm with an unescaped "&" in its version.xml; prg_to_hs3.py '
+              'repairs the copies in projects it generates (quad_project.repair_packages). Nothing was transferred.')
+
+
+def addon_dialog():
+    return [w for w in windows() if re.search(r'(?i)addon', w['title'])]
+
+
 def dismiss(messages, limit=1):
     """Press the default (bottom centre) button of message boxes, recording their titles."""
+    if addon_dialog():
+        raise EnvError(ADDON_HELP)
     for w in message_boxes()[:limit]:
         messages.append(w['title'])
         if w['title'] == 'Achtung':

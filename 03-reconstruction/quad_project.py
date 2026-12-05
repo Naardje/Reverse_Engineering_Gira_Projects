@@ -11,6 +11,8 @@ compile cannot be recovered and is filled with neutral values: user-group captio
 room "function texts" for rooms that never appear in a function list, and editor-only attributes.
 Every such case is listed in the returned report. Experimental (QuadConfig of Expert 4.4).
 """
+import pathlib
+import zipfile
 import re
 import xml.etree.ElementTree as ET
 from xml.sax.saxutils import quoteattr
@@ -409,3 +411,52 @@ def build(client_project, quad_plugin=None, plugin_files=None, users_text=None, 
     files.update(out_plugins)
     return files, report, links
 
+
+BARE_AMP = re.compile(rb'&(?!(?:amp|lt|gt|quot|apos|#[0-9]+|#x[0-9a-fA-F]+);)')
+
+
+def repair_packages(project_dir):
+    """Escape bare '&' in the XML members of the QuadConfig add-on packages of a project (qc_hsm, qc_hst, qc_hsp).
+
+    Expert 4.4 ships a symbol package (0-0.hsm) whose version.xml holds an unescaped ampersand. QuadConfig on
+    Windows (.NET) rejects it and shows its "Addon Import" dialog on every transfer, which blocks the export; with
+    only that character escaped the import is kept (see 04-validation/ADDON-DIAGNOSTICS.md). Only the copies in the
+    generated project are changed, never the Expert installation; members that parse are left byte-identical.
+    Returns the repaired package names.
+    """
+    import xml.dom.minidom
+    repaired = []
+    for sub in ('qc_hsm', 'qc_hst', 'qc_hsp'):
+        folder = pathlib.Path(project_dir) / sub
+        if not folder.is_dir():
+            continue
+        for pkg in sorted(folder.iterdir()):
+            if not pkg.is_file() or not zipfile.is_zipfile(pkg):
+                continue
+            with zipfile.ZipFile(pkg) as z:
+                infos = z.infolist()
+                data = {i.filename: z.read(i) for i in infos}
+            changed = False
+            for i in infos:
+                if not i.filename.lower().endswith('.xml'):
+                    continue
+                try:
+                    xml.dom.minidom.parseString(data[i.filename])
+                    continue
+                except Exception:
+                    pass
+                fixed = BARE_AMP.sub(b'&amp;', data[i.filename])
+                try:
+                    xml.dom.minidom.parseString(fixed)
+                except Exception:
+                    continue                    # another fault: leave the package as it is
+                data[i.filename] = fixed
+                changed = True
+            if changed:
+                tmp = pkg.with_name(pkg.name + '.tmp')
+                with zipfile.ZipFile(tmp, 'w') as z:
+                    for i in infos:
+                        z.writestr(i, data[i.filename], compress_type=i.compress_type)
+                tmp.replace(pkg)
+                repaired.append('%s/%s' % (sub, pkg.name))
+    return repaired
