@@ -184,3 +184,25 @@ re-exported and compared with `hst_audit.py`. Field numbers are zero-based and i
 ### Version fingerprint
 
 `versions.py` compares the field count of every record type with the Expert 4.4 layout (identical in both 4.4 compilations). It also uses the firmware build of an HST (`VERSION.DAT`, 145 for 4.4) and the compile date (1005). A different layout, or a record type 4.4 does not compile, means another Expert version.
+
+### HST container (Expert 4.4 export, written back by `prg_to_hst.py`)
+
+- HST = ZIP of `info.dat` and `hs.dat`, both deflated. `hs.dat` is itself a ZIP.
+- Members of `hs.dat`, sorted by name:
+  - `dat/bg/<D…V>/<file>` holds the QuadClient page backgrounds (images named in 8035 field 3); `dat/ico/<D…V>/<file>` holds all other images;
+  - `dat/cl/<path>` holds the PRG `OPT/…` files and other client files;
+  - `dat/isdn/<v0…v9, vpin>.isdn`;
+  - `data.bef` (`\r\n` in all samples);
+  - `putemerg.dat`: every record of a fixed set of types (1005 8301 4000 4005 8043 8005 8006 4048 8054 4120 8055 8061 8068 8081 8080 8122 8053 4044 8023 8007 4047 4110 4111 4070 8059 8062 4049 8120 8160 8180), in stamm order;
+  - `stamm.dat`: all runtime records, CRLF, Latin-1, with Expert comments;
+  - `version.dat`: the firmware build.
+- The PRG files are byte-identical to the HST members. GIF, PNG and ZIP members are stored; the rest are deflated.
+- `info.dat`: `KEY=value` lines with CRLF, in the order FW DEV ID VERID CREATED SAVED VER1 VER2 IP PORT TT FM HS1 HS2 CODE.
+  - FW: the firmware build. DEV: `HS`.
+  - ID and VERID come from the HS3 project (lines 99006 and 99999). VERID has the form `DDMMYYYYHHMMSSmmm`.
+  - CREATED: `dd.mm.yy`. SAVED: `dd.mm.yy HH:MM`.
+  - VER1/VER2: the Expert version and build.
+  - IP and PORT: record 8007, fields 2 and 7.
+  - TT: `ALL`. FM: `0`.
+  - HS1 = HS2 = lower-case md5 of the `hs.dat` bytes.
+  - CODE = upper-case md5 of (a salt string compiled into experte.exe, followed by the `info.dat` text before `CODE=`). Verified on three exports. The salt is read from the local experte.exe at run time and is not stored in this repository.

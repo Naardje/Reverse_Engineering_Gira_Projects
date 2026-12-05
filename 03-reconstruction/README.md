@@ -51,6 +51,28 @@ Validation:
 - On a real PRG.DAT, Expert's check reports no errors and the export is logic-isomorphic to the original.
 - The vendor sample project, converted from its HST and exported again, matches its original in objects, lists, logic, archives and settings.
 
+### Second route: PRG.DAT → HST → HS3: [prg_to_hst.py](prg_to_hst.py)
+
+`prg_to_hst.py` packs the runtime records and files in the HST container that Expert writes on export. The HST can be audited like an Expert export and passed to `prg_to_hs3.py` as input. It is a cross-check that the steps work in every direction:
+
+```
+python3 prg_to_hst.py DECODED/ -o NAME.hst --expert "<experte.exe or Expert home>"
+python3 ../04-validation/hst_audit.py NAME.hst PRG.DAT     # 0 differences expected
+python3 prg_to_hs3.py NAME.hst ...                         # as above
+python3 prg_to_hst.py --self-test
+```
+
+- The HST signature (`CODE` in info.dat) needs the local experte.exe. Without it, use `--unsigned`: our tools read the file, but Expert or HS transfer may refuse it.
+- A PRG.DAT keeps file names in upper case only. Member names are written in lower case.
+- Nothing is uploaded; the file is written locally only.
+
+Measured on a real PRG.DAT:
+- PRG.DAT → HST: no differences in the audit;
+- 791 of 794 members are identical to Expert's own export of the generated project;
+- the HS3 generated from that HST is identical to the one generated from the PRG.DAT, apart from project name and ID;
+- Expert's check of that HS3 reports 0 errors;
+- its export shows the same four known differences from the PRG.DAT as the direct route.
+
 Only Expert 4.4 is verified. `versions.py` names the version a project needs. `expert_env.py setup --installer` installs another version from an installer you download from Gira yourself. Checks and record mappings for that version are unverified.
 
 Research: [editable format notes](FORMAT-NOTES.md) and [QuadConfig template metadata](QUADCONFIG-TEMPLATES.md).
