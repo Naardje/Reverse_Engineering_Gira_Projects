@@ -284,3 +284,18 @@ Observations made on the way:
 - IP request segments (22701) refer to their request in field 2; field 1 is the direction (1 send, 2 receive).
 - Every input file that the generated project lacks is one Expert writes again on export: the QuadClient runtime, the runtime visualisations `OPT/HS?V-*` and the compiled files at the root. On the four reference inputs no original asset is missing.
 - The generated projects of the four reference inputs are byte-identical before and after the pass; only the reports changed.
+
+## Generic reconstruction: profiles, model, workflow and native experiments — 2026-12-05 (continued)
+
+Tool 03 is being turned from the automation of one recovery into an evidence-driven engine for unknown projects ([03-reconstruction README](../03-reconstruction/README.md#generic-reconstruction-profiles-model-workflow-experiments)): version rules with evidence in `mapping_profiles.py`, a version-independent model in `project_model.py`, one workflow in `reconstruct.py`, and controlled experiments in `experiments.py`.
+
+Experiments: a blank project made by the local Expert 4.4, small synthetic records, one source property changed per variant, compiled offline, runtime compared. Only the synthetic records and the runtime differences are stored (`03-reconstruction/experiments/results/`).
+
+Findings:
+- A blank project cannot be exported without a HomeServer IP address ("Ungültige IP-Adresse"); experiment bases use a documentation address (RFC 5737).
+- Source datatype codes 0–10 and 13–15 each compile to one runtime code. Seven of them (2, 5, 6, 7, 9, 14, 15 → runtime 3, 11, 12, 13, 15, 9, 5) had not been seen in a real project; their meaning is not known. Code 10 (text) compiles only with the value fields of a text object (maximum 0). Codes 11 and 12 are refused with every value range tried.
+- Renaming a system object changes nothing in the runtime; swapping two positions in source 10002 swaps them in runtime 4005. A system role is a position, not a name.
+- Logic command kinds (6005 field 4: 1, 2, 4, 5) follow the 20200 operation and entry type as the profile states; a copy command's value is the runtime number of the source object.
+- IP receive segments: source type 2 → runtime kind 1, type 0 → kind 2; the port goes to 8130 field 3.
+- External object: minimum and maximum of a bit object are not compiled; the remanent flag or key alone changes nothing.
+- GUI automation: screen clicks failed intermittently (the file name did not reach the transfer dialog). Export and project check now use window messages (`expert_check.cs`): controls found by class and caption, the result read from the dialog's message list.
