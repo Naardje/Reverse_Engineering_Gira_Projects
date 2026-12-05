@@ -482,6 +482,14 @@ def open_project(home, hs3):
         if main and main[0]['x'] <= 0 and not message_boxes():
             time.sleep(2)
             return hs3_win, messages
+        if any(w['title'] == 'Warnung' for w in message_boxes()):
+            # e.g. "design definition not found, remove the design from the project?": answering would change
+            # the project, so stop and leave the decision to the user.
+            shot_path = pathlib.Path(home) / 'load-warning.png'
+            shot(shot_path)
+            stop_expert(home)
+            raise EnvError('Expert shows a warning while loading the project (screenshot: %s); nothing was '
+                           'changed' % shot_path)
         dismiss(messages)
         time.sleep(1)
     raise EnvError('Expert did not finish loading the project')
@@ -494,6 +502,29 @@ def check_project(home, hs3):
     stop_expert(home)
     print(format_check(count, rows, limit=10000))
     return count, rows
+
+
+def transfer_started(x, y, messages, out, timeout=30):
+    """True once the transfer dialog's message list shows text (or the file exists). An empty file name makes
+    "Starten" do nothing, which is otherwise only noticed when the export times out."""
+    end = time.time() + timeout
+    while time.time() < end:
+        dismiss(messages)
+        if out.exists():
+            return True
+        png = pathlib.Path('/tmp') / ('expert-msg-%d.png' % os.getpid())
+        try:
+            _x('import', '-window', 'root', '-crop', '240x175+%d+%d' % (x + 315, y + 158), str(png))
+            from PIL import Image
+            px = Image.open(png).convert('L').getdata()
+            if sum(1 for v in px if v < 128) > 20:     # dark pixels: text in the white message list
+                return True
+        except Exception:
+            return True                                # cannot tell: assume started, the 900 s wait still applies
+        finally:
+            png.unlink(missing_ok=True)
+        time.sleep(2)
+    return False
 
 
 def export_hst(home, hs3, hst):
@@ -523,12 +554,18 @@ def export_hst(home, hs3, hst):
         raise EnvError('transfer dialog did not open; messages: %r%s' % (messages, detail))
     x, y = w['x'], w['y']
     select_file_tab(home, w)
-    click(x + 187, y + 46)
-    _x('xdotool', 'key', 'ctrl+a', 'BackSpace')        # a triple click does not select the whole path
-    type_text(hst_win); time.sleep(0.5)
-    if not [t for t in transfer_tabs(home) if t['selected'] and t['text'].replace('&', '').startswith('In Datei')]:
-        raise EnvError('the "In Datei speichern" tab is no longer selected; nothing was started')
-    click(x + 523, y + 365)                            # "Starten"
+    for attempt in range(3):
+        time.sleep(2)                                  # the dialog ignores input right after it opens
+        click(x + 187, y + 46)
+        _x('xdotool', 'key', 'ctrl+a', 'BackSpace')    # a triple click does not select the whole path
+        type_text(hst_win); time.sleep(0.5)
+        if not [t for t in transfer_tabs(home) if t['selected'] and t['text'].replace('&', '').startswith('In Datei')]:
+            raise EnvError('the "In Datei speichern" tab is no longer selected; nothing was started')
+        click(x + 523, y + 365)                        # "Starten"
+        if transfer_started(x, y, messages, out):
+            break
+    else:
+        raise EnvError('the transfer did not start (file name not accepted); messages: %r' % messages)
     end = time.time() + 900
     while time.time() < end and not out.exists():
         dismiss(messages)
