@@ -43,7 +43,7 @@ ARCHIVE_COMMANDS_44 = {'1': 'data_archive', '2': 'message_archive', '3': 'camera
 
 MODELLED_44 = ('4000', '4002', '4005', '4010', '4011', '4100', '4101', '4110', '4111', '4121', '4122',
                '6001', '6003', '6004', '6005', '8005', '8115', '8116', '8117', '8130', '8131', '8132',
-               '1040', '8024')
+               '1040', '8024', '8090', '8091', '8092', '8093', '8094')
 
 
 def fields(line):
@@ -91,7 +91,7 @@ def read_44(records):
          'objects': [], 'generated_objects': 0, 'status_slots': [], 'aliases': [], 'lists': [],
          'logic': {'instances': [], 'generated_instances': 0}, 'archives': [], 'message_archives': [],
          'status_lists': [], 'ip_requests': [], 'hs_users': [], 'command_lists': [], 'cameras': [], 'camera_archives': [],
-         'diagnostics': diag}
+         'diagrams': [], 'diagnostics': diag}
 
     # --- communication objects
     rows = [fields(l) for l in rec.get('4000', [])]
@@ -205,6 +205,20 @@ def read_44(records):
             continue
         m['camera_archives'].append({'id': f[1], 'keys': [unq(f[2]), unq(f[3]), unq(f[4])], 'camera': f[5],
                                      'number': f[6], 'parameters': [f[7], f[8]], 'size': f[9]})
+
+    # --- diagrams: one diagram is five runtime records 8090-8094 with the same number (raw fields; the source
+    # mapping is in prg_to_hs3.DIAGRAM_FIELDS)
+    diagrams = {}
+    for code in ('8090', '8091', '8092', '8093', '8094'):
+        for l in rec.get(code, []):
+            f = fields(l)
+            d = diagrams.setdefault(f[1], {'id': f[1]})
+            d[code] = f
+    for k in sorted(diagrams, key=lambda k: int(k) if k.isdigit() else 0):
+        if len(diagrams[k]) != 6:
+            diag.append('diagram %s: not all of 8090-8094 present' % k)
+            continue
+        m['diagrams'].append(diagrams[k])
 
     # --- archives
     rows = {c: [fields(l) for l in rec.get(c, [])] for c in ('4100', '4101', '4110', '4111', '4121', '4122')}

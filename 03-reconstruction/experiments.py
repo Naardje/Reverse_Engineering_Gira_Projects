@@ -41,6 +41,21 @@ def obj(sid, kind='11001', typ='0', init='0', lo='0', hi='1', step='0', ga='', e
     return '|'.join(f)
 
 
+# Diagram (25201) in the layout of the vendor sample project, synthetic texts: archive 20400, line 1 shows member 2.
+DIAGRAM = '|'.join(['25201', '20500', '0', '0', 'Diagram', '20400', '0', '60', '1', '%H:%M', '0', '0', '0', '0', '0',
+                    '0', 'L1', '2', '0', '8421631', 'Line one', '0', '0', 'L2', '0', '0', '16744448', '', '0', '0',
+                    'L3', '0', '0', '50176', '', '0', '0', 'L4', '0', '0', '12583104', '', '0', '0', 'L5', '0', '0',
+                    '4227264', '', '0', '0', 'L6', '0', '0', '8454143', '', '0', '0', '', '', '', '640', '480', '6',
+                    '1', '2', '2'] + ['0'] * 16 + ['16777215', '0', '0', '0', '0', '0', ''] + ['0'] * 9)
+# one field per variant: (field, new value)
+DIAGRAM_VARIANTS = ([(2, '1'), (3, '1'), (6, '1'), (7, '30'), (8, '2'), (9, '%H')] + [(k, '1') for k in range(10, 16)] +
+                    [(16, 'LX'), (17, '1'), (18, '1'), (19, '255'), (20, 'Changed'), (21, '1'), (22, '1'),
+                     (23, 'LY'), (24, '1'), (25, '1'), (27, 'Two'), (28, '1'), (29, '1'), (52, '1'), (55, 'Six'),
+                     (58, 'x'), (59, 'y'), (60, 'z'), (61, '800'), (62, '600'), (63, '7'), (64, '2'), (65, '3'),
+                     (66, '3')] + [(k, '1') for k in range(67, 83)] + [(83, '0')] + [(k, '1') for k in range(84, 89)] +
+                    [(89, 'w')] + [(k, '1') for k in range(90, 99)])
+
+
 # Each library entry: records added to the blank project, variants (operations on the body), the rules they test
 # and, per variant, the expected runtime change: [(runtime code, row of that code (0-based), field, value)].
 # Operations: ('set', code, nth, field, value) changes field of the nth line of that code;
@@ -179,6 +194,17 @@ LIBRARY = {
             # vendor sample: '20200|e|0|2|<16100>' -> 6005 class 5 kind 3, the camera archive's runtime number
             'camera_command': {'ops': [('remove', '20200', -1), ('add', '20200|20304|0|2|20200')],
                                'expect': [('6005', -1, 3, '5'), ('6005', -1, 4, '3'), ('6005', -1, 5, '1')]}},
+    },
+    'diagram': {
+        'description': 'a data archive with two members and a diagram (25201, layout of the vendor sample with '
+                       'synthetic texts) whose first line shows member 2; each variant changes one diagram field; '
+                       'runtime 8090-8094',
+        'rules': ['diagrams'],
+        'records': [obj(20005, typ='8', hi='2147483647'), obj(20006, typ='8', hi='2147483647'),
+                    '16200|20400|Experiment data archive|100|0|1|0|0',
+                    '16201|0|20400|Member A|20005|1|A|0', '16201|0|20400|Member B|20006|1|B|0', DIAGRAM],
+        'variants': dict([('name', {'ops': [('set', '25201', 0, 4, 'Other')], 'expect': []})] +
+                         [('f%d' % k, {'ops': [('set', '25201', 0, k, v)]}) for k, v in DIAGRAM_VARIANTS]),
     },
     'calendar_14020': {
         'description': 'a source 14020 record (name and one number, e.g. a holiday period); runtime 1072',
