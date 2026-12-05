@@ -13,7 +13,30 @@ The method and every confirmed format fact are documented here. The experimental
 
 Goal: a public tool that reconstructs decoded project data as an editable HS3/HS4 engineering project. It must report missing information rather than invent it. No claim of complete or compatible reconstruction is made for other installations or firmware versions.
 
-## Compile environment (experimental): [expert_env.py](expert_env.py)
+## How to use step 03
+
+You need the decoded program download from [step 02](../02-decoding/) and a Windows PC with the Gira HS/FS Expert installed (the version that [versions.py](versions.py) names). The Expert check and the export are done by you, in your own Expert; the tools write the project before and audit the result after.
+
+```
+python3 reconstruct.py DECODED/ --reference PRG.DAT --base TEMPLATE.hs3 --blank BLANK.hs3 \
+        --expert "<Expert program folder>" --out "<Expert project folder>" --name NAME --work WORK
+```
+
+1. **Generate.** The project `NAME.hs3` and its folder are written to `--out`, and the workflow stops (exit status 4). `WORK/NEXT-STEPS.txt` says what to do next.
+2. **Check in Expert.** Open `NAME.hs3` and run "Projekt prüfen". It must report no errors. If it reports errors, keep the list and report it rather than changing the project by hand.
+3. **Export in Expert.** "Übertragen" → tab "In Datei" → choose a file name → "Starten". Never use "Über Netzwerk": nothing is sent to a HomeServer here.
+4. **Audit.** Give the saved file back to the workflow:
+   ```
+   python3 reconstruct.py --resume --work WORK --hst SAVED.hst --checked
+   ```
+   `--checked` confirms that the check in step 2 reported no errors. The workflow checks the structure of the HST and audits it against the original program download ([step 04](../04-validation/)). Every difference is listed in `WORK/report.json` and `WORK/audit.json`.
+5. **Test on the installation.** Only you can do this; no tool claims that the functions work.
+
+`TEMPLATE.hs3` is a project made from the vendor sample of your Expert installation, `BLANK.hs3` a new empty project made by the same Expert. Both stay on your machine.
+
+## Optional: Expert under Wine, automated (development and tests): [expert_env.py](expert_env.py)
+
+Not needed for the steps above. This is how the project's own tests, the [experiments](#generic-reconstruction-profiles-model-workflow-experiments) and the [benchmark](BENCHMARK.md) compile many projects without anybody clicking. `reconstruct.py --mode wine` uses it for steps 2 and 3.
 
 Runs the official Gira HS/FS Expert 4.4 with QuadConfig under Wine on Linux, without a Windows machine, so an HS3 project can be compiled to an HST file automatically.
 
@@ -40,8 +63,8 @@ python3 versions.py DECODED/                      # which Expert version compile
 python3 prg_to_hs3.py DECODED/ --base TEMPLATE.hs3 --blank BLANK.hs3 --expert "<Expert program folder>" \
         --out PROJECTS/ --name NAME --report report.json [--names observed|inferred|legacy] [--semantics semantics.json]
 python3 quad_semantics.py DECODED/ --expert "<Expert program folder>" --investigate   # names, findings, unresolved references
-python3 expert_env.py check PROJECTS/NAME.hs3       # Expert's own project check (0 errors expected)
-python3 expert_env.py export PROJECTS/NAME.hs3 NAME.hst
+python3 expert_env.py check PROJECTS/NAME.hs3       # optional, Wine: Expert's own project check (or "Projekt prüfen" in Expert)
+python3 expert_env.py export PROJECTS/NAME.hs3 NAME.hst   # optional, Wine (or "Übertragen" -> "In Datei" in Expert)
 python3 ../04-validation/hst_audit.py NAME.hst PRG.DAT
 python3 prg_to_hs3.py --self-test                  # synthetic regression tests (also recon_checks.py, expert_env.py)
 ```
@@ -110,7 +133,7 @@ The generator is being turned from the automation of one recovery into a reconst
 | --- | --- |
 | [mapping_profiles.py](mapping_profiles.py) | Version-specific rules, kept out of the generator. Each rule has an id, the runtime and source record families it covers, an evidence status, the Expert versions it holds for and the tests that cover it. `python3 mapping_profiles.py --markdown` lists them, with the stored experiment verdicts |
 | [project_model.py](project_model.py) | Version-independent intermediate model (`gira-project-model` v1): objects by datatype name, aliases, lists, logic instances and commands, archives, IP requests, HomeServer users. Runtime families it does not model are kept as raw records |
-| [reconstruct.py](reconstruct.py) | One workflow: generate → Expert project check → offline compilation → structural audit (step 04). Stage results in `report.json`; exit 0 passed, 2 needs review, 1 failed, 3 research case |
+| [reconstruct.py](reconstruct.py) | One workflow: generate → Expert project check → offline compilation → structural audit (step 04). The check and the export are done by you in Expert (default, `--resume` continues) or by `expert_env.py` (`--mode wine`). Stage results in `report.json`; exit 0 passed, 2 needs review, 1 failed, 3 research case, 4 the Expert steps are next |
 | [experiments.py](experiments.py) | Controlled native experiments: a blank project made by the local Expert, small synthetic records, one source property changed per variant, compiled offline, runtime compared |
 | [benchmark.py](benchmark.py) | Blind offline round trip on real third-party projects: the original HS3 is kept as an independent reference that the generator never sees; sanitized results only. See [BENCHMARK.md](BENCHMARK.md) |
 
@@ -123,7 +146,9 @@ Evidence levels, from strong to weak: `compiler_confirmed` (a controlled compila
 **Stages.** `generated`, `expert_checked`, `compiled`, `structurally_audited`, `functionally_verified`. A successful compilation says nothing about functional equivalence; `functionally_verified` needs evidence from the owner's own test of the installation.
 
 ```
-python3 reconstruct.py INPUT --reference ORIGINAL --base BASE.hs3 --home ENV --work WORK [--accept accepted.json]
+python3 reconstruct.py INPUT --reference ORIGINAL --base BASE.hs3 --out PROJECTS/ --work WORK [--accept accepted.txt]
+python3 reconstruct.py --resume --work WORK --hst SAVED.hst --checked              # after the steps in Expert
+python3 reconstruct.py INPUT ... --mode wine --home ENV                           # Expert under Wine does them
 python3 experiments.py list
 python3 experiments.py run datatypes --blank BLANK.hs3 --home ENV      # offline, local Expert
 python3 experiments.py evidence

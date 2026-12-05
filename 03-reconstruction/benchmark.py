@@ -251,7 +251,8 @@ def run_project(bench, pid, entry, a, env=None, workflow=None):
         wargs = argparse.Namespace(
             input=str(ref), reference=str(ref), base=a.base, blank=a.blank, expert=a.expert, templates=a.templates,
             out=str(projects), name=recname, work=str(work / 'workflow'), home=a.home, stop_after=None,
-            accept=a.accept, placeholders='create', allow_damaged_input=False, allow_unverified_version=False)
+            accept=a.accept, placeholders='create', allow_damaged_input=False, allow_unverified_version=False,
+            mode='wine', names='observed', lang='en')
         code = workflow(wargs)
         rep_path = work / 'workflow' / 'report.json'
         report = json.loads(rep_path.read_text('utf-8')) if rep_path.exists() else {}

@@ -2,28 +2,37 @@
 """The complete offline reconstruction workflow, one stage after another, each recorded with its evidence.
 
   1 generated             prg_to_hs3.py writes the HS3 project and its report
-  2 expert_checked        Expert's own project check (expert_env.py check) reports no errors
-  3 compiled              Expert exports an HST that passes the structural check (expert_env.py export)
+  2 expert_checked        Expert's own project check ("Projekt prüfen") reports no errors
+  3 compiled              Expert exports an HST ("Übertragen" -> "In Datei") that passes the structural check
   4 structurally_audited  hst_audit.py compares the HST with the original program download, QuadClient object
                           rights are compared; without differences the stage passes, otherwise it needs review
   5 functionally_verified never set here: only the owner's test on the installation can show it
 
 A successful compilation is not functional equivalence, and a clean audit is not either: the audit compares
-what Expert compiled, not how the installation behaves. Nothing is sent to a HomeServer; Expert runs under
-Wine with "In Datei speichern" only.
+what Expert compiled, not how the installation behaves. Nothing is sent to a HomeServer.
+
+Two modes for stages 2 and 3:
+  manual (default)  you run them in your own Expert. The workflow stops after stage 1 (exit status 4) and writes
+                    NEXT-STEPS.txt in WORKDIR; then give it the HST you saved:
+                    python3 reconstruct.py --resume --work WORKDIR --hst SAVED.hst --checked [--accept FILE]
+                    --checked confirms that "Projekt prüfen" reported no errors.
+  wine              expert_env.py runs Expert under Wine and drives it (Linux; for tests and many projects).
 
   python3 reconstruct.py INPUT --reference PRG.DAT --base TEMPLATE.hs3 --blank BLANK.hs3 --expert "<program>" \\
-          --out PROJECTS/ --name NAME --work WORKDIR [--home ENV] [--stop-after STAGE] [--accept FILE]
+          --out PROJECTS/ --name NAME --work WORKDIR [--mode manual|wine] [--home ENV] [--stop-after STAGE]
+          [--accept FILE] [--names observed|inferred|legacy] [--lang en]
 
 INPUT is a decoded folder, a PRG.DAT or an HST; --reference is the original program download the export is
 audited against (INPUT itself when it is a PRG.DAT or HST). --accept names a file of audit findings already
 reviewed and accepted (one per line, exactly as hst_audit prints them); only then can stage 4 pass with them.
-Exit status: 0 when every stage run passed, 2 when one needs review, 1 when one failed, 3 for a research case.
+Exit status: 0 when every stage run passed, 2 when one needs review, 1 when one failed, 3 for a research case,
+4 when the manual Expert steps are next.
 """
 import argparse
 import importlib.util
 import json
 import pathlib
+import shutil
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -32,6 +41,27 @@ import prg_to_hs3  # noqa: E402
 import recon_checks  # noqa: E402
 
 RUN_STAGES = recon_checks.STAGES[:4]
+MODES = ('manual', 'wine')
+WAITING = 4                                     # exit status: the manual Expert steps are next
+
+NEXT_STEPS = """Next steps in your own Gira HS/FS Expert ({version})
+
+The project was written to:
+  {hs3}
+  {folder}   (its folder; keep it next to the .hs3)
+
+1. Copy both into Expert's project folder if they are not there yet
+   (usually Documents\\Gira\\HS+FS Experte {version}\\Projekte).
+2. Open {name}.hs3 in Expert and run "Projekt prüfen". It must report no errors.
+   If it reports errors, do not change the project by hand: keep the list and report it.
+3. "Übertragen" -> tab "In Datei" -> choose a file name -> "Starten".
+   Never use "Über Netzwerk": nothing is sent to a HomeServer in this workflow.
+4. Give the saved HST back to the workflow; it checks the file and audits it against the original:
+
+   python3 reconstruct.py --resume --work "{work}" --hst "<saved file>.hst" --checked
+
+   --checked confirms that "Projekt prüfen" reported no errors in step 2.
+"""
 
 
 def hst_audit():
@@ -74,8 +104,12 @@ class Workflow:
     def generated(self):
         a = self.a
         self.report = prg_to_hs3.generate(a.input, a.base, a.out, a.name, a.expert, a.templates, a.blank,
-                                          a.allow_damaged_input, a.allow_unverified_version, a.placeholders)
-        self.report['workflow'] = {'input': str(a.input), 'reference': str(self.reference())}
+                                          a.allow_damaged_input, a.allow_unverified_version, a.placeholders,
+                                          getattr(a, 'names', 'observed'), getattr(a, 'lang', 'en'))
+        self.report.pop('semantics_model', None)
+        self.report['workflow'] = {'input': str(a.input), 'reference': str(self.reference().resolve()),
+                                   'mode': getattr(a, 'mode', 'wine'), 'name': a.name,
+                                   'out': str(pathlib.Path(a.out).resolve())}
         self.save()
         print('%-22s %-12s %s' % ('generated', 'passed', self.report['stages']['generated']['evidence']))
         return 'passed'
@@ -100,11 +134,14 @@ class Workflow:
             env.export_hst(getattr(self, 'home', None), str(hs3), str(hst))
         except Exception as exc:
             return self.stage('compiled', 'failed', 'export failed: %s' % exc)
+        return self.verify_compiled(hst, '%s written' % hst.name)
+
+    def verify_compiled(self, hst, what):
         problems = recon_checks.verify_hst(hst.read_bytes())
         if problems:
             return self.stage('compiled', 'failed', 'HST structure: %s' % '; '.join(problems))
         self.report['workflow']['hst'] = hst.name
-        return self.stage('compiled', 'passed', '%s written; structure verified' % hst.name)
+        return self.stage('compiled', 'passed', '%s; structure verified' % what)
 
     def structurally_audited(self):
         hst = self.work / (self.a.name + '.hst')
@@ -136,6 +173,8 @@ class Workflow:
     def reference(self):
         if self.a.reference:
             return pathlib.Path(self.a.reference)
+        if self.report and self.report.get('workflow', {}).get('reference'):
+            return pathlib.Path(self.report['workflow']['reference'])
         p = pathlib.Path(self.a.input)
         if p.is_file() and not p.name.lower().endswith('.json'):
             return p
@@ -143,14 +182,57 @@ class Workflow:
 
     def run(self):
         self.reference()                        # fail early, before anything is written
+        manual = getattr(self.a, 'mode', 'wine') == 'manual'
         for name in RUN_STAGES:
             status = getattr(self, name)()
             if status != 'passed' or name == self.a.stop_after:
                 break
+            if manual and name == 'generated':
+                return self.wait_for_expert()
+        return self.finish(status)
+
+    def finish(self, status):
         best = recon_checks.highest_stage(self.report)
         print('highest stage passed: %s; functional verification is up to the owner '
               '(recon_checks.py stage %s functionally_verified passed --evidence "...")' % (best, self.report_path))
         return {'passed': 0, 'needs_review': 2, 'failed': 1}[status]
+
+    def wait_for_expert(self):
+        """Manual mode: the project check and the export are done by the user in their own Expert."""
+        wf = self.report['workflow']
+        out = pathlib.Path(wf['out'])
+        text = NEXT_STEPS.format(version=(self.report.get('profile') or {}).get('version', ''), name=wf['name'],
+                                 hs3=out / (wf['name'] + '.hs3'), folder=out / wf['name'],
+                                 work=self.work.resolve())
+        (self.work / 'NEXT-STEPS.txt').write_text(text, 'utf-8')
+        print()
+        print(text)
+        print('(also written to %s)' % (self.work / 'NEXT-STEPS.txt'))
+        return WAITING
+
+    def resume(self, hst, checked):
+        """Manual mode, second half: the user's Expert check and saved HST -> stages 2, 3 and 4."""
+        if not self.report_path.exists():
+            raise prg_to_hs3.GenerateError('no report.json in %s: run the workflow first' % self.work)
+        self.report = json.loads(self.report_path.read_text('utf-8'))
+        if self.report.get('stages', {}).get('generated', {}).get('status') != 'passed':
+            raise prg_to_hs3.GenerateError('the project was not generated in %s' % self.work)
+        if not checked:
+            raise prg_to_hs3.GenerateError('confirm with --checked that "Projekt prüfen" in Expert reported no '
+                                           'errors; if it reported errors, the project is not ready')
+        hst = pathlib.Path(hst)
+        if not hst.is_file():
+            raise prg_to_hs3.GenerateError('HST not found: %s' % hst)
+        self.a.name = self.report['workflow']['name']
+        self.reference()
+        self.stage('expert_checked', 'passed', 'Expert project check: no errors, confirmed by the user (manual mode)')
+        target = self.work / (self.a.name + '.hst')
+        if hst.resolve() != target.resolve():
+            shutil.copyfile(hst, target)
+        status = self.verify_compiled(target, 'HST saved by the user in Expert (%s)' % hst.name)
+        if status == 'passed' and self.a.stop_after != 'compiled':
+            status = self.structurally_audited()
+        return self.finish(status)
 
 
 def parser():
@@ -159,7 +241,15 @@ def parser():
     ap.add_argument('--reference', help='original program download (PRG.DAT or HST) to audit against')
     ap.add_argument('--base'); ap.add_argument('--blank'); ap.add_argument('--expert'); ap.add_argument('--templates')
     ap.add_argument('--out'); ap.add_argument('--name', default='Recovered'); ap.add_argument('--work')
-    ap.add_argument('--home', help='expert_env.py environment folder')
+    ap.add_argument('--mode', choices=MODES, default='manual',
+                    help='manual: you run the Expert check and export yourself (default); wine: expert_env.py does')
+    ap.add_argument('--home', help='expert_env.py environment folder (--mode wine)')
+    ap.add_argument('--resume', action='store_true', help='manual mode: continue with the HST saved in Expert')
+    ap.add_argument('--hst', help='with --resume: the HST you saved with "Übertragen" -> "In Datei"')
+    ap.add_argument('--checked', action='store_true',
+                    help='with --resume: "Projekt prüfen" in Expert reported no errors')
+    ap.add_argument('--names', choices=prg_to_hs3.NAME_POLICIES, default='observed')
+    ap.add_argument('--lang', default='en')
     ap.add_argument('--stop-after', choices=RUN_STAGES)
     ap.add_argument('--accept', help='file of reviewed and accepted audit findings')
     ap.add_argument('--placeholders', choices=prg_to_hs3.PLACEHOLDER_POLICIES, default='create')
@@ -210,7 +300,7 @@ def run_self_test():
 
         def run(name, env, extra=()):
             a = parser().parse_args([str(tmp / 'in.dat'), '--base', str(base), '--out', str(tmp / 'out'), '--name',
-                                     name, '--work', str(tmp / ('w_' + name))] + list(extra))
+                                     name, '--work', str(tmp / ('w_' + name)), '--mode', 'wine'] + list(extra))
             wf = Workflow(a, env)
             return wf.run(), wf.report
 
@@ -237,6 +327,39 @@ def run_self_test():
                     and rep['stages']['structurally_audited']['status'] == 'passed')]
         code, rep = run('stop', Env(), ['--stop-after', 'expert_checked'])
         checks += [('stop after a stage', code == 0 and rep['stages']['compiled']['status'] == 'not done')]
+        # manual mode: stop after generating with instructions; resume with the user's HST
+        code, rep = run('man', None, ['--mode', 'manual'])
+        steps = (tmp / 'w_man' / 'NEXT-STEPS.txt')
+        checks.append(('manual mode stops after generating and says what to do in Expert',
+                       code == WAITING and rep['stages']['expert_checked']['status'] == 'not done'
+                       and steps.exists() and 'In Datei' in steps.read_text('utf-8')
+                       and 'Über Netzwerk' in steps.read_text('utf-8')))
+        saved = tmp / 'saved.hst'
+        Env().export_hst(None, 'x', str(saved))
+
+        def resume(work, hst, checked, extra=()):
+            a = parser().parse_args(['--resume', '--work', str(work), '--hst', str(hst)]
+                                    + (['--checked'] if checked else []) + list(extra))
+            wf = Workflow(a)
+            try:
+                return wf.resume(a.hst, a.checked), wf.report
+            except prg_to_hs3.GenerateError:
+                return 'refused', None
+        code, _ = resume(tmp / 'w_man', saved, False)
+        checks.append(('resume without --checked is refused', code == 'refused'))
+        bad = tmp / 'bad.hst'
+        bad.write_bytes(saved.read_bytes()[:100])
+        code, rep = resume(tmp / 'w_man', bad, True)
+        checks.append(('resume with an incomplete HST: compilation failed, no audit',
+                       code == 1 and rep['stages']['compiled']['status'] == 'failed'
+                       and rep['stages']['structurally_audited']['status'] == 'not done'))
+        code, rep = resume(tmp / 'w_man', saved, True)
+        st = {k: v['status'] for k, v in rep['stages'].items()}
+        checks.append(('resume with the saved HST: checked, compiled and audited against the original',
+                       code == 0 and st['expert_checked'] == st['compiled'] == st['structurally_audited'] == 'passed'
+                       and 'confirmed by the user' in rep['stages']['expert_checked']['evidence']))
+        code, _ = resume(tmp / 'w_none', saved, True)
+        checks.append(('resume without an earlier run is refused', code == 'refused'))
         try:
             a = parser().parse_args([str(tmp / 'dec'), '--base', str(base), '--out', str(tmp / 'out'), '--work',
                                      str(tmp / 'w_ref')])
@@ -257,6 +380,15 @@ def main(argv=None):
     a = parser().parse_args(argv)
     if a.self_test:
         return run_self_test()
+    if a.resume:
+        missing = [k for k in ('work', 'hst') if not getattr(a, k)]
+        if missing:
+            parser().error('--resume requires: %s' % ', '.join('--' + k for k in missing))
+        try:
+            return Workflow(a).resume(a.hst, a.checked)
+        except prg_to_hs3.GenerateError as exc:
+            print('ERROR:', exc, file=sys.stderr)
+            return 1
     missing = [k for k in ('input', 'base', 'out', 'work') if not getattr(a, k)]
     if missing:
         parser().error('required: %s' % ', '.join(missing))
