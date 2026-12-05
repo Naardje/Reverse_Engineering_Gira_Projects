@@ -48,7 +48,7 @@ class GenerateError(RuntimeError):
 # --------------------------------------------------------------------------- input
 
 def load_input(path):
-    """Return (records, files) from a prg_decode output folder or a PRG.DAT."""
+    """Return (records, files) from a prg_decode output folder (its projection.json), a PRG.DAT or an HST."""
     path = pathlib.Path(path)
     if path.is_file() and path.name.lower().endswith('.json'):
         path = path.parent
@@ -70,8 +70,20 @@ def load_input(path):
                 raise GenerateError('this projection was written with --redact; users and passwords are missing')
         return records, files
     raw = path.read_bytes()
+    if raw[:4] == b'PK\x03\x04':                     # an HST exported by Expert: the same runtime records
+        src = hst_audit().load_source(raw)
+        return src['records'], dict(src['files'])
     _, records, files = prg_decode.decode(raw)
     return records, {k.upper(): v for k, v in files.items()}
+
+
+def hst_audit():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        'hst_audit', pathlib.Path(__file__).resolve().parent.parent / '04-validation' / 'hst_audit.py')
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def fields(line):
@@ -153,7 +165,7 @@ class Objects:
             name = name.replace('|', '/').replace('\r', ' ').replace('\n', ' ')
             key = rt[19]
             src = ['11002' if external else '11001', sid, name, str(stype),
-                   unq(rt[5]), unq(rt[6]), unq(rt[7]), unq(rt[8]), unq(rt[9]), 'COBJ' + sid, 'COBJ' + sid, '', '', '1',
+                   unq(rt[5]), unq(rt[6]), unq(rt[7]), unq(rt[8]), unq(rt[9]).replace('_', ','), 'COBJ' + sid, 'COBJ' + sid, '', '', '1',
                    ga if external else '', rt[10], rt[11], rt[12], rt[13],
                    '1' if key not in ('0', '') else '0', key if key not in ('', '0') else '0', rt[20], rt[21]]
             for i in (14, 15, 16, 17):
@@ -296,6 +308,34 @@ class Logic:
             self.report['problems'].append('logic: %s refers to object %s, which is not reconstructed' % (what, rid))
         return sid
 
+    # Runtime 6005 command kind (field 4) -> source 20200 (operation, entry type). Pairs taken from
+    # the vendor sample project: 1 = set a fixed value, 2 = copy the value of another object,
+    # 4/5 = value-less operations (entry type 4).
+    COMMANDS = {'1': ('0', '2'), '2': ('1', '2'), '4': ('3', '4'), '5': ('4', '4')}
+
+    def command_line(self, entry, c, block):
+        """One runtime command record -> a 20200 line, or None (reported)."""
+        text = '|'.join(c)
+        if len(c) < 6 or c[3] != '1' or c[4] not in self.COMMANDS:
+            self.report['problems'].append('logic: command %s has an unknown form' % text)
+            return None
+        sid = self.obj(c[5], 'command of block %s' % block)
+        if sid is None:
+            return None
+        op, kind = self.COMMANDS[c[4]]
+        if kind == '4':
+            value = ''
+        elif len(c) < 7:
+            self.report['problems'].append('logic: command %s has no value' % text)
+            return None
+        elif c[4] == '2':
+            value = self.obj(c[6], 'value source of a command of block %s' % block)
+            if value is None:
+                return None
+        else:
+            value = unq(c[6])
+        return '20200|%s|0|0|%s|%s|%s|%s' % (entry, sid, op, value, kind)
+
     def build(self):
         lines = []
         for n, group in enumerate(self.groups(), 1):
@@ -316,9 +356,10 @@ class Logic:
                         if sid is None:
                             continue
                         lines.append('20108|0|%s|%s||%d|2|%s' % (ws, box, pos, sid))
-                        lines.append('20105|0|%s|0|%s|%d|%s|%d|0' % (ws, ids[i], int(b[2]) - 1, box, pos - 1))
+                        lines.append('20105|0|%s|0|%s|%d|%s|%d|%s' % (ws, ids[i], int(b[2]) - 1, box, pos - 1, b[3]))
                 for b in self.inputs.get(i, []):
-                    if b[3] != '0':
+                    # field 3 is the connection flag that the source keeps in the last 20105 field
+                    if b[3] not in ('0', '1') or (b[3] == '1' and b[4] == '1'):
                         self.report['problems'].append('logic: block %s input %s has field 3 = %s (unknown meaning)' % (i, b[2], b[3]))
                     if b[4] == '1':
                         value = unq(b[5])
@@ -331,7 +372,7 @@ class Logic:
                         if src is None or len(b) < 7:
                             self.report['problems'].append('logic: block %s input %s from unknown block %s' % (i, b[2], b[5]))
                             continue
-                        lines.append('20105|0|%s|0|%s|%d|%s|%d|0' % (ws, ids[i], int(b[2]) - 1, src, int(b[6]) - 1))
+                        lines.append('20105|0|%s|0|%s|%d|%s|%d|%s' % (ws, ids[i], int(b[2]) - 1, src, int(b[6]) - 1, b[3]))
                     elif b[4] != '2':
                         self.report['problems'].append('logic: block %s input %s has unknown kind %s' % (i, b[2], b[4]))
                 outs = self.outputs.get(i, [])
@@ -353,12 +394,9 @@ class Logic:
                         lines.append('20110|%s|%s|%s|Commands %s:%s|%d|1|0|1' % (entry, ws, box, i, out, pos))
                         lines.append('20105|0|%s|0|%s|%d|%s|%d|0' % (ws, box, pos - 1, ids[i], int(out) - 1))
                         for c in self.commands[(i, out)]:
-                            if (c[3], c[4]) != ('1', '1'):
-                                self.report['problems'].append('logic: command %s has fields 3/4 = %s/%s (only 1/1 is known)'
-                                                               % ('|'.join(c), c[3], c[4]))
-                            sid = self.obj(c[5], 'command of block %s' % i)
-                            if sid is not None:
-                                lines.append('20200|%s|0|0|%s|0|%s|2' % (entry, sid, unq(c[6])))
+                            line = self.command_line(entry, c, i)
+                            if line:
+                                lines.append(line)
         return lines
 
 
@@ -583,6 +621,31 @@ def placeholder_lines(missing, client_xml, object_lines, objects):
 
 # --------------------------------------------------------------------------- project
 
+def list_lines(records, objects, report, first_id):
+    """Runtime lists 4010 (header) / 4011 (entry: object + value) -> source 19001 / 19002. The pairing is one
+    to one in the vendor sample project; the list names are not compiled, so neutral names are written."""
+    heads = [l.split('|') for l in records if l.startswith('4010|')]
+    entries = [l.split('|') for l in records if l.startswith('4011|')]
+    ids, lines, next_id = {}, [], first_id
+    for h in heads:
+        if len(h) != 3 or h[2] != '0':
+            report['problems'].append('list %s: header %s has an unknown form' % (h[1], '|'.join(h)))
+        ids[h[1]] = str(next_id)
+        lines.append('19001|%d|Recovered lists\\List %s|0' % (next_id, h[1]))
+        next_id += 1
+    for e in entries:
+        lid = ids.get(e[1])
+        if lid is None or len(e) != 8 or e[3:6] != ['0', '1', '1']:
+            report['problems'].append('list entry %s has an unknown form' % '|'.join(e))
+            continue
+        sid = objects.src_of_rt.get(e[6])
+        if sid is None:
+            report['problems'].append('list %s refers to object %s, which is not reconstructed' % (e[1], e[6]))
+            continue
+        lines.append('19002|%s|0|0|%s|0|0|%s|0|%s|1' % (lid, e[2], sid, unq(e[7])))
+    return lines
+
+
 def net_next_id(net, logic):
     used = [int(l.split('|')[1]) for l in net if l.split('|')[1].isdigit()]
     return max(used + [logic.next_id + 10000]) + 1000
@@ -671,9 +734,12 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
     users = user_lines(records, page.split('|')[1] if page else None, net_next_id(net, logic), report)
     if users:
         kept += [page, background] + users
+    used = [int(l.split('|')[1]) for l in object_lines + logic_lines + net + users if l.split('|')[1].isdigit()]
+    lists = list_lines(records, objects, report, (max(used) // 10000 + 2) * 10000)
+    report['reconstructed']['lists'] = sum(1 for l in lists if l.startswith('19001|'))
     # Object records go where the template had its first object record, so runtime numbering is by file order.
     first = next((i for i, l in enumerate(kept) if l.split('|', 1)[0] > '11000'), len(kept))
-    body = kept[:first] + object_lines + aliases + logic_lines + net + kept[first:]
+    body = kept[:first] + object_lines + aliases + lists + logic_lines + net + kept[first:]
     # 10002 assigns system objects to the status slots of "Status/Steuerung" (runtime 4005, in another slot
     # order); a blank 4.4 project has the standard assignment, the sample template an older one.
     order = next((l for l in (system_body or []) if l.startswith('10002|')), None)
@@ -683,7 +749,7 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
     body = hs3_source.rename_body(body, name + '.hs3')
     report['reconstructed'].update({'objects': len(object_lines), 'aliases': len(aliases)})
 
-    handled = {'4000', '4002', '4005', '8005', '8006', '8013', '6001', '6003', '6004', '6005', '8130', '8131', '8132'} | handled_settings
+    handled = {'4000', '4002', '4005', '4010', '4011', '8005', '8006', '8013', '6001', '6003', '6004', '6005', '8130', '8131', '8132'} | handled_settings
     if qin:
         handled |= set()
     counts = {}
@@ -713,7 +779,22 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
             p.write_bytes(data)
         report['quadclient'] = qreport
     else:
-        report['problems'].append('no QuadClient project in the input; the template QuadConfig project was kept')
+        # No QuadClient in the input: drop the template's sample QuadClient project (it would refer to objects
+        # that do not exist) and use the blank project's empty one.
+        for sub in ('quadconfig', 'qc_hst', 'qc_hsm'):
+            if (target_dir / sub).exists():
+                shutil.rmtree(target_dir / sub)
+        blank_qc = pathlib.Path(blank_hs3).with_suffix('') / 'quadconfig' if blank_hs3 else None
+        if blank_qc and blank_qc.is_dir():
+            shutil.copytree(blank_qc, target_dir / 'quadconfig')
+        report['problems'].append('no QuadClient project in the input; the template QuadClient project was left out')
+    # Custom logic modules (hs_logic/<id>_<name>.hsl) of the template: keep only those the logic uses.
+    hsl = target_dir / 'hs_logic'
+    if hsl.is_dir():
+        for f in sorted(hsl.iterdir()):
+            if f.name.split('_', 1)[0] not in modules:
+                f.unlink()
+                report['problems'].append('template logic module %s left out (not used)' % f.name)
     target_hs3.write_bytes(hs3_source.write(header, body, name + '.hs3'))
     return report
 
