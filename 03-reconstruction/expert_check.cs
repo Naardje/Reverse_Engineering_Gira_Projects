@@ -98,7 +98,7 @@ class C {
   }
   static int Press(IntPtr top, string caption){
     foreach(var h in Children(top)){
-      string c=Cls(h); if((c=="TButton"||c=="Button") && Text(h).Replace("&","")==caption && Shown(h,top) && IsWindowEnabled(h)){
+      string c=Cls(h); if((c=="TButton"||c=="Button"||c=="TBitBtn") && Text(h).Replace("&","")==caption && Shown(h,top) && IsWindowEnabled(h)){
         // posted, not sent: Expert runs a whole transfer inside the button's handler, and a sent message would
         // wait for it to finish
         PostMessage(h,0x00F5/*BM_CLICK*/,IntPtr.Zero,IntPtr.Zero); Console.WriteLine("PRESSED\t"+caption); return 0; }
@@ -172,16 +172,21 @@ class C {
   static List<IntPtr> Boxes(){
     var o=new List<IntPtr>();
     // message boxes only: a file dialog (#32770 with an edit or combo box) is not one
-    EnumWindows((h,l)=>{ string c=Cls(h); if((c=="#32770"||c=="TMessageForm")&&IsWindowVisible(h)){
+    // Expert's own boxes are Delphi forms (TMessageForm, TFWarnung "Achtung", ...): every visible top-level form
+    // except the main window, the transfer dialog and the application window counts
+    var skip=new HashSet<string>{"TFMain","TFTransfer","TApplication"};
+    EnumWindows((h,l)=>{ string c=Cls(h); if((c=="#32770"||(c.StartsWith("T")&&!skip.Contains(c)))&&IsWindowVisible(h)){
       bool file=false; foreach(var k in Children(h)){ string kc=Cls(k); if(kc=="Edit"||kc=="ComboBox"||kc=="ComboBoxEx32") file=true; }
-      if(!file) o.Add(h); } return true; },IntPtr.Zero);
+      // a box has at least one button; a form without one (splash, progress window) is not a box
+      bool button=false; foreach(var k in Children(h)){ string kc=Cls(k); if(kc=="TButton"||kc=="Button"||kc=="TBitBtn") button=true; }
+      if(!file && button) o.Add(h); } return true; },IntPtr.Zero);
     return o;
   }
   static void ListBoxes(){
     foreach(var b in Boxes()){
       var t=new StringBuilder(256); GetWindowText(b,t,256); var texts=new List<string>(); var buttons=new List<string>();
       foreach(var h in Children(b)){ string c=Cls(h); string x=Text(h).Replace("\t"," ").Replace("\r"," ").Replace("\n"," ");
-        if(c=="TButton"||c=="Button") buttons.Add(x.Replace("&","")); else if(x.Length>0) texts.Add(x); }
+        if(c=="TButton"||c=="Button"||c=="TBitBtn") buttons.Add(x.Replace("&","")); else if(x.Length>0 && c!="TCheckBox") texts.Add(x.Length>160?x.Substring(0,160):x); }
       Console.WriteLine("BOX\t"+Cls(b)+"\t"+t+"\t"+string.Join(" | ",texts.ToArray())+"\t"+string.Join(",",buttons.ToArray()));
     }
   }
@@ -224,6 +229,8 @@ class C {
     if(args.Length>0 && args[0]=="maincontrols"){ IntPtr mm=Main(); foreach(var h in Children(mm)){ RC r; GetWindowRect(h,out r); if(r.t<120) Console.WriteLine("CTL\t"+Cls(h)+"\t"+Text(h)+"\t"+r.l+"\t"+r.t+"\t"+(r.r-r.l)+"\t"+(r.b-r.t)); } return; }
     if(args.Length>0 && args[0]=="toolbar"){ Environment.Exit(Toolbar(args.Length>1?args[1]:null)); }
     if(args.Length>0 && args[0]=="messages"){ Environment.Exit(Messages()); }
+    if(args.Length>0 && args[0]=="windows"){ EnumWindows((h,l)=>{ if(IsWindowVisible(h)){ var t=new StringBuilder(256); GetWindowText(h,t,256);
+        Console.WriteLine("WIN\t"+Cls(h)+"\t"+t); foreach(var k in Children(h)) if(t.ToString()=="Achtung") Console.WriteLine("  CHILD\t"+Cls(k)+"\t"+Text(k)); } return true; },IntPtr.Zero); return; }
     if(args.Length>0 && args[0]=="boxes"){ ListBoxes(); return; }
     if(args.Length>2 && args[0]=="boxpress"){ Environment.Exit(BoxPress(args[1],args[2])); }
     if(args.Length>1 && args[0]=="savedialog"){ Environment.Exit(SaveDialog(args[1])); }

@@ -308,6 +308,8 @@ BOX_BUTTONS = {
     'Achtung': ('Übertragen',),
     # "Save the project before transferring?"
     'Bestätigung': ('Ja',),
+    # first start of this environment's Expert: accept the default folders (as first_run_dialog does)
+    'HS/FS Experte einrichten': ('Ok',),
 }
 
 
