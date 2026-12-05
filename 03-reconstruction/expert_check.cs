@@ -99,7 +99,9 @@ class C {
   static int Press(IntPtr top, string caption){
     foreach(var h in Children(top)){
       string c=Cls(h); if((c=="TButton"||c=="Button") && Text(h).Replace("&","")==caption && Shown(h,top) && IsWindowEnabled(h)){
-        SendMessage(h,0x00F5/*BM_CLICK*/,IntPtr.Zero,IntPtr.Zero); Console.WriteLine("PRESSED\t"+caption); return 0; }
+        // posted, not sent: Expert runs a whole transfer inside the button's handler, and a sent message would
+        // wait for it to finish
+        PostMessage(h,0x00F5/*BM_CLICK*/,IntPtr.Zero,IntPtr.Zero); Console.WriteLine("PRESSED\t"+caption); return 0; }
     }
     Console.WriteLine("NO_BUTTON\t"+caption); return 1;
   }
