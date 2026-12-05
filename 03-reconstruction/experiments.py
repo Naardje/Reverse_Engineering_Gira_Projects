@@ -15,6 +15,7 @@ runtime fields they became. learn_mapping.py proposes candidates; this tool deci
   python3 experiments.py list
   python3 experiments.py run NAME --blank BLANK.hs3 --home ENV [--version 4.4] [--only VARIANT]
   python3 experiments.py evidence                      which rules the stored results confirm or contradict
+  python3 experiments.py plan PROFILE.json             which learn_mapping.py candidates an experiment tests
   python3 experiments.py --self-test                   offline, with a stand-in compiler
 """
 import argparse
@@ -81,6 +82,47 @@ LIBRARY = {
         'variants': {'size': {'ops': [('set', '16200', -1, 3, '200')], 'expect': [('4100', -1, 2, '200')]},
                      'decimals': {'ops': [('set', '16201', -1, 5, '2')], 'expect': [('4101', -1, 5, '"%0.2f"')]}},
     },
+    'system_roles': {
+        'description': 'the blank project\'s own system objects; a role is a position in 10002, not a name',
+        'rules': ['objects.system_roles'],
+        'records': [],
+        'variants': {'rename': {'ops': [('set', '11001', 1, 2, 'System\\Renamed')], 'expect': None},
+                     'swap_order': {'ops': [('set', '10002', 0, 3, '7'), ('set', '10002', 0, 4, '6')],
+                                    'expect': None}},
+    },
+    'logic_commands': {
+        'description': 'one built-in block (module 9001: 1 input, 2 outputs) fed by an object; output 1 drives a '
+                       'command; each variant gives the command another operation',
+        'rules': ['logic.commands', 'logic.graph'],
+        'records': [obj(20001), obj(20002, typ='4', hi='255'), obj(20003, typ='4', hi='255'),
+                    '20100|20300|0|0|Experiment\\Sheet|1600|1131',
+                    '20101|20301|20300|0|Block|500|100|9001|0|0|0|0',
+                    '20107|20302|20300|0|KO inputs|30|100|1|0',
+                    '20108|0|20300|20302||1|2|20001',
+                    '20105|0|20300|0|20301|0|20302|0|0',
+                    '20109|20303|20300|0|KO outputs|1050|100|1|0',
+                    '20110|20304|20300|20303|Commands|1|1|0|1',
+                    '20105|0|20300|0|20303|0|20301|0|0',
+                    '20200|20304|0|0|20002|0|5|2'],
+        'variants': {'set_value_7': {'ops': [('set', '20200', -1, 6, '7')], 'expect': [('6005', -1, 4, '1'),
+                                                                                      ('6005', -1, 6, '7')]},
+                     'copy_object': {'ops': [('set', '20200', -1, 5, '1'), ('set', '20200', -1, 6, '20003')],
+                                     'expect': [('6005', -1, 4, '2')]},
+                     'operation_3': {'ops': [('set', '20200', -1, 5, '3'), ('set', '20200', -1, 6, ''),
+                                             ('set', '20200', -1, 7, '4')], 'expect': [('6005', -1, 4, '4')]},
+                     'operation_4': {'ops': [('set', '20200', -1, 5, '4'), ('set', '20200', -1, 6, ''),
+                                             ('set', '20200', -1, 7, '4')], 'expect': [('6005', -1, 4, '5')]}},
+    },
+    'ip_request': {
+        'description': 'an IP request (documentation address) with one send segment; variants add receive segments',
+        'rules': ['ip_requests'],
+        'records': [obj(20001, typ='4', hi='255'),
+                    '22700|20200|0|0|Experiment request|192.0.2.20|80|0||http://192.0.2.20:80/||0|||0|0||0|0',
+                    '22701|1|20200|0||2|20001|0|0'],
+        'variants': {'receive_object': {'ops': [('add', '22701|2|20200|0||2|20001|0|0|0|0|0')], 'expect': None},
+                     'receive_text': {'ops': [('add', '22701|2|20200|0||0|OK|0|0|0|0|0')], 'expect': None},
+                     'port': {'ops': [('set', '22700', -1, 6, '8080')], 'expect': None}},
+    },
 }
 
 
@@ -119,8 +161,20 @@ def insert_at(body, code):
     return at
 
 
+# A blank project has no HomeServer IP address ("<IP hier eingeben>"), and Expert refuses to export it. Every
+# experiment base gets a documentation address (RFC 5737), which is not a real installation's.
+SETUP = {'10006': {2: '192.0.2.10'}}
+
+
 def base_body(blank_body, records):
-    body = list(blank_body)
+    body = []
+    for line in blank_body:
+        f = line.split('|')
+        for k, v in SETUP.get(f[0], {}).items():
+            while len(f) <= k:
+                f.append('')
+            f[k] = v
+        body.append('|'.join(f))
     for line in records:
         body.insert(insert_at(body, line.split('|', 1)[0]), line)
     return body
@@ -135,10 +189,17 @@ def by_code(rows):
     return out
 
 
+# Runtime records that differ on every export whatever the source (the compile time stamp).
+NOISE = ('1005',)
+
+
 def diff(base_rows, var_rows):
     """Runtime differences: per record code, changed fields of rows at the same position (same row count), or
-    rows only in one of the two."""
+    rows only in one of the two. NOISE records are left out."""
     a, b = by_code(base_rows), by_code(var_rows)
+    for code in NOISE:
+        a.pop(code, None)
+        b.pop(code, None)
     out = []
     for code in sorted(set(a) | set(b), key=lambda c: int(c) if c.isdigit() else 0):
         ra, rb = a.get(code, []), b.get(code, [])
@@ -274,6 +335,33 @@ def evidence():
     return out
 
 
+def plan(profile):
+    """learn_mapping.py candidates -> the experiments that test them. A candidate (runtime code and field explained
+    by a source code and field) is covered when a library experiment varies that source field; the others need a new
+    experiment before any rule may rely on them. Constant fields prove nothing and are skipped."""
+    varied = {}
+    for name, e in LIBRARY.items():
+        for vname, v in e['variants'].items():
+            for op in v['ops']:
+                if op[0] == 'set':
+                    varied.setdefault((op[1], op[3]), []).append('%s/%s' % (name, vname))
+                elif op[0] == 'add':
+                    varied.setdefault((op[1].split('|', 1)[0], None), []).append('%s/%s' % (name, vname))
+    covered, uncovered = [], []
+    for code, p in sorted(profile.items(), key=lambda kv: int(kv[0]) if kv[0].isdigit() else 0):
+        scode = p.get('source')
+        for field, r in sorted((p.get('fields') or {}).items(), key=lambda kv: int(kv[0])):
+            if not r or r.get('rule') == 'const':
+                continue
+            c = {'runtime': code, 'field': int(field), 'source': scode, 'source_field': r.get('source_field'),
+                 'rule': r.get('rule'), 'share': r.get('share')}
+            sf = r.get('source_field')
+            sf = int(sf) if isinstance(sf, (int, str)) and str(sf).isdigit() else None
+            exps = varied.get((scode, sf), [])
+            (covered if exps else uncovered).append(dict(c, experiments=exps))
+    return {'covered': covered, 'needs_experiment': uncovered}
+
+
 # --------------------------------------------------------------------------- self-test
 
 class FakeCompiler:
@@ -331,9 +419,18 @@ def run_self_test():
     ch = r['variants']['field_14']['changes']
     checks.append(('no expectation: the difference is observed', r['variants']['field_14']['verdict'] == 'observed'
                    and ch == [{'code': '4000', 'row': 1, 'rows': 2, 'field': 4, 'base': '"1/2/3"', 'variant': '"1/2/4"'}]))
-    body = base_body(blank, ['11001|20001|a', '16200|1|x'])
+    body = base_body(blank[:2] + ['10006|0|<IP hier eingeben>|255.255.255.0'] + blank[2:],
+                     ['11001|20001|a', '16200|1|x'])
     checks.append(('records added in code order', [l.split('|')[0] for l in body]
-                   == ['1001', '10002', '11001', '11001', '16200', '99999']))
+                   == ['1001', '10002', '10006', '11001', '11001', '16200', '99999']))
+    checks.append(('the base gets a documentation IP address',
+                   any(l.split('|')[:3] == ['10006', '0', '192.0.2.10'] for l in body)))
+    pl = plan({'4000': {'source': '11001', 'fields': {'3': {'rule': 'same', 'source_field': 3},
+                                                     '20': {'rule': 'same', 'source_field': 40},
+                                                     '2': {'rule': 'const', 'value': '0'}}}})
+    checks.append(('a learned candidate is matched to the experiment that varies its source field',
+                   'datatypes/type_8' in pl['covered'][0]['experiments'] and len(pl['covered']) == 1
+                   and pl['needs_experiment'][0]['source_field'] == 40))
     for name, ok in checks:
         print('%s %s' % ('ok  ' if ok else 'FAIL', name))
     return 0 if all(ok for _, ok in checks) else 1
@@ -351,6 +448,8 @@ def main(argv=None):
     r.add_argument('--version', default='4.4')
     r.add_argument('--only', help='run one variant')
     sub.add_parser('evidence')
+    pp = sub.add_parser('plan', help='which learn_mapping.py candidates the library tests')
+    pp.add_argument('profile', help='learn_mapping.py output (JSON)')
     a = ap.parse_args(argv)
     if a.self_test:
         return run_self_test()
@@ -369,6 +468,16 @@ def main(argv=None):
         for rule, c in sorted(evidence().items()):
             print('%-28s confirmed %d, contradicted %d, observed %d, not compiled %d  (%s)'
                   % (rule, c['confirmed'], c['contradicted'], c['observed'], c['not compiled'], ', '.join(c['results'])))
+        return 0
+    if a.cmd == 'plan':
+        data = json.loads(pathlib.Path(a.profile).read_text('utf-8'))
+        res = plan(data.get('records', data))
+        for c in res['covered']:
+            print('covered    %s.%d <- %s.%s (%s)  %s' % (c['runtime'], c['field'], c['source'], c['source_field'],
+                                                     c['rule'], ', '.join(c['experiments'][:4])))
+        for c in res['needs_experiment']:
+            print('no test    %s.%d <- %s.%s (%s)' % (c['runtime'], c['field'], c['source'], c['source_field'], c['rule']))
+        print('%d candidate(s) covered by an experiment, %d need one' % (len(res['covered']), len(res['needs_experiment'])))
         return 0
     ap.print_help()
     return 1
