@@ -25,7 +25,7 @@ HomeServer
 | --- | --- | --- |
 | 01 | [PRG.DAT extraction](01-extraction/) | Available — experimental v0.1.0 (with the v0.3.0 maintenance fixes); LAN hardware test pending |
 | 02 | [Project data decoding](02-decoding/) | Available — experimental v0.3.0 decoder (PRG.DAT → JSON); v0.1.0 verified on one 4.4 installation, later versions on synthetic fixtures |
-| 03 | [Editable project reconstruction](03-reconstruction/) | Done privately for one installation and confirmed on its device; **no public implementation yet** |
+| 03 | [Editable project reconstruction](03-reconstruction/) | Available — experimental v0.1.0 generator (decoded PRG.DAT or HST → Expert 4.4 project with QuadConfig); verified on one 4.4 installation and the vendor sample project |
 | 04 | [Offline Expert validation](04-validation/) | Available — experimental v0.3.0 HST audit (HST vs PRG.DAT or HST); v0.1.0 verified on one 4.4 installation, later versions on synthetic fixtures |
 
 ### Result so far
@@ -38,7 +38,7 @@ One Gira HomeServer 4.4 installation without its original project was recovered 
 
 The device's debug page showed identical record counts (except deliberately omitted types), identical logic-module checksums and no errors, and the first functional tests passed ([details](04-validation/AUDIT.md#confirmation-on-the-device)).
 
-This shows that the method works for that installation. It is not a public reconstruction tool: step 03 is documentation only, and the private generator still contains installation-specific steps.
+This shows that the method works for that installation. That private result has since been turned into the public, experimental step 03 generator. It has been verified on that installation and on the vendor sample project, but not yet on other installations; always audit its output with step 04.
 
 ## Research notebook
 
@@ -64,9 +64,9 @@ The first tool is available in [01-extraction](01-extraction/).
 3. Read the [extractor instructions](01-extraction/README.md).
 4. On Windows, run `HS-Transfer-ReadOnly.bat`. Python 3.8+ is required; no third-party packages are needed.
 
-After extraction, decode the PRG.DAT with [02-decoding](02-decoding/) (`PRG-Decode.bat` on Windows). Before transferring a reconstructed project, audit its HST export with [04-validation](04-validation/).
+After extraction, decode the PRG.DAT with [02-decoding](02-decoding/) (`PRG-Decode.bat` on Windows). Rebuild an editable Expert project with [03-reconstruction](03-reconstruction/), let Expert check and export it, then audit the HST export against the PRG.DAT with [04-validation](04-validation/) before any transfer.
 
-Each step has its own README, implementation and tests when available. Step 03 currently contains documentation and research only. `python tests/run_all.py` runs every offline test. GitHub Actions runs it on Linux and Windows for Python 3.8 to 3.14, with synthetic fixtures only and no device access (see [compatibility](docs/reference.md#compatibility)).
+Each step has its own README, implementation and tests when available. Step 03 needs a licensed Gira Expert 4.4 installation (it runs under Wine on Linux; see its README) and is experimental: always validate the result with step 04. `python tests/run_all.py` runs every offline test. GitHub Actions runs it on Linux and Windows for Python 3.8 to 3.14, with synthetic fixtures only and no device access (see [compatibility](docs/reference.md#compatibility)).
 
 ## Safety and privacy
 

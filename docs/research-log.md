@@ -210,6 +210,19 @@ The owner's first functional tests passed. Details are in [audit notes](../04-va
 
 No installation-specific data is published.
 
+## Expert compile environment under Wine — 2026-12-04
+
+- Expert 4.4 and QuadConfig run under Wine on Linux. An HST export from a project created with Gira's sample template contains the QuadClient files. This was never achieved in the earlier hosted Windows runs, where an add-on import dialog blocked QuadConfig.
+- Requirements found:
+  - a minimal process environment for Wine;
+  - manual placement of the unpacked installer folders (program, shared documents, roaming application data);
+  - UTF-8 file names;
+  - wine-mono for the .NET parts.
+- Decompiling QuadConfig shows how Expert calls it. `transfer.exe` runs `config.exe` with a negative version argument, which loads and saves the QuadConfig project without UI. Only a project state above 2 shows the add-on dialog. It then converts `project.xml` into the `hsupload/quad` files.
+- [expert_env.py](../03-reconstruction/expert_env.py) automates setup, project creation and export to file.
+
+No installation-specific data is published.
+
 ## Corrective maintenance of the tools — 2026-12-05
 
 An independent static code audit of tools 01, 02 and 04 was reviewed finding by finding. Each confirmed finding was reproduced on synthetic data, fixed and covered by a regression test. Details: [maintenance record](maintenance-v0.2.0.md).
@@ -244,3 +257,13 @@ An independent re-audit of the v0.2.0 tools was reviewed finding by finding. Eve
 - **Documentation.** Superseded research statements are now labelled where they appear. A [tool reference](reference.md) adds exit codes, output files, backup types, compatibility and troubleshooting.
 
 The new checks have not yet been run against the real installation. No installation-specific data is published.
+
+## Second route, container signature and generic translation — 2026-12-05
+
+1. **PRG.DAT → HST → HS3.** The decoded runtime records can be packaged directly as an HST (Expert's transfer-to-file container) and Expert's own HST import then produces an editable project. On the research fixture the rebuilt HST passes the step-04 audit with 0 differences against the PRG.DAT, 791 of 794 container members are byte-identical to Expert's own export of the same project, and the HS3 that Expert imports from it matches the directly generated project except for its name and ID. The vendor sample project and a third test project round-trip with 0 audit differences.
+2. **Container layout and signature.** The container layout (member order, stored vs. deflated members, the `info.dat` keys and how IP, port, IDs and the hashes relate to the records) is documented in [FORMAT-NOTES](../03-reconstruction/FORMAT-NOTES.md#hst-container-expert-44-export-written-back-by-prg_to_hstpy). The `CODE` key is an MD5 over a salt followed by the preceding `info.dat` text; the salt is read at run time from the user's own Expert installation and is not published.
+3. **QuadConfig symbol package.** The `0-0.hsm` package shipped with Expert 4.4 contains an unescaped `&` in its `version.xml`, which makes the QuadConfig Addon Import dialog appear on Windows. The generator now repairs the copy inside the generated project (XML members only, idempotent, other members byte-identical). The installation itself is not changed.
+4. **Expert as an oracle.** Expert compiles deterministically under Wine (an unchanged recompile differs only in the save timestamp), so source → runtime mappings can be measured: duplicate a source record with one field changed, compile, and diff the runtime records per type. Expert's check refuses some combinations (refresh time vs. timeout, gateway flags that need the gateway active, push settings), so failing batches are bisected. A design reference must point to an existing design folder, otherwise loading stops on a warning; the automation now stops with a screenshot instead of hanging.
+5. **Single-pair learning is not enough.** Mappings learned statistically from one source/runtime pair contradicted each other between projects on 42 fields of 26 types (for example, one runtime type is fed by two source types together). The per-type mappings in the generator are therefore hand-checked, and a generic, rule-driven translator is being derived instead.
+6. **Compiler structure.** Static analysis of the locally installed Expert binary (inspection only; no code is copied into this repository) shows a compile routine that runs roughly 75 section writers in sequence (system variables, scenes, users, archives, visualization pages, logic, network/communication objects, SNMP, …). Each writer constructs a runtime record and appends fields that are read from source records, constants or derived values. Field layouts recovered this way were accepted only when they agreed with the data of the test projects, for example the instance, timer and network record families (hundreds of rows, 0 disagreements). Presence rules (a runtime record that is only written when a source flag is set) were found the same way. Applying the derived field and presence rules to the research fixture reproduced the hand-checked values with only the four known differences plus the voice files, which depend on the selected language.
+7. **Still open.** Design, logic and a number of network/settings record families use a second writer mechanism that is not mapped yet. Integer-comparison conditions, the voice-file language rule and a comparison with Expert's debug list are pending.

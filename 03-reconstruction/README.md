@@ -2,15 +2,106 @@
 
 [Back to project overview](../README.md)
 
-**Status: no public implementation yet.**
+**Status: v0.1.0, experimental. A compile environment, a generator from decoded runtime records to an Expert project and a PRG.DAT → HST packager are available. The per-type mappings are hand-checked on one Expert 4.4 installation and three test projects; a generic, rule-driven translator (rules derived with Expert as an oracle) is in progress. See the limits below.**
 
 **Private result.** One HomeServer 4.4 installation was reconstructed with private, installation-specific tooling:
 - Expert compiled the editable project;
 - it was [audited](../04-validation/AUDIT.md) against the original program download;
 - its owner transferred it to the original device, where it was confirmed ([audit notes](../04-validation/AUDIT.md#confirmation-on-the-device)).
 
-The method and every confirmed format fact are documented here. The generator itself is not published: it still contains installation-specific steps, and a generic, tested version does not exist yet.
+The method and every confirmed format fact are documented here. The experimental public generator below rebuilds that installation and the vendor sample project; it is not yet proven on other installations, and the generic rule-driven translator is still in progress.
 
 Goal: a public tool that reconstructs decoded project data as an editable HS3/HS4 engineering project. It must report missing information rather than invent it. No claim of complete or compatible reconstruction is made for other installations or firmware versions.
+
+## Compile environment (experimental): [expert_env.py](expert_env.py)
+
+Runs the official Gira HS/FS Expert 4.4 with QuadConfig under Wine on Linux, without a Windows machine, so an HS3 project can be compiled to an HST file automatically.
+
+```
+python3 expert_env.py setup                        # asks for confirmation, downloads ~250 MB from Gira + wine-mono, verifies SHA-256
+python3 expert_env.py new NAME --template muster   # new project from Gira's sample template (designs, QuadClient templates)
+python3 expert_env.py export PROJECT.hs3 OUT.hst   # "Übertragen" → "In Datei speichern"; nothing is sent to a HomeServer
+```
+
+- Vendor files are downloaded from the vendors' sites at setup time and checked against fixed SHA-256 values; they are never stored in this repository.
+- Wine must run with a minimal environment (large environment variables crash the 32-bit loader); the installer is unpacked with 7z and its Latin-1 file names converted to UTF-8, because the NSIS installer does not run silently under Wine.
+- wine-mono provides the .NET runtime for QuadConfig. Without it Expert silently exports an HST without QuadClient files; with it the export contains them.
+- The UI is driven with xdotool on a virtual display at fixed positions. It is tested only with the German Expert 4.4.0 and a 1280×1024 display.
+- Verified: two independently set-up environments exported the same sample project; [hst_audit.py](../04-validation/hst_audit.py) found the logic isomorphic and only one archive member different.
+
+## Generator (experimental): [prg_to_hs3.py](prg_to_hs3.py)
+
+The basis is the output of step 02 (the `prg_decode.py --auto` folder with `records.txt` and `files/`). A PRG.DAT or an HST is also accepted as input. The original PRG.DAT is used only to validate the result (step 04).
+
+```
+python3 versions.py DECODED/                      # which Expert version compiled it, which one to use
+python3 prg_to_hs3.py DECODED/ --base TEMPLATE.hs3 --blank BLANK.hs3 --expert "<Expert program folder>" \
+        --out PROJECTS/ --name NAME --report report.json
+python3 expert_env.py check PROJECTS/NAME.hs3       # Expert's own project check (0 errors expected)
+python3 expert_env.py export PROJECTS/NAME.hs3 NAME.hst
+python3 ../04-validation/hst_audit.py NAME.hst PRG.DAT
+```
+
+What is rebuilt from the runtime:
+- objects (with value lists), lists, logic (blocks, connections, constants, commands);
+- archives, message archives, the status list, network and settings records, IP requests and HomeServer users;
+- the visualisation design (language detected from the design texts) and the QuadClient visualisation pages;
+- the QuadConfig project, including users and templates.
+
+Not yet rebuilt:
+- HomeServer menu visualisation (8014/8017/8020), image elements on visu pages (8037) and element actions other than "go to page";
+- cameras (1040), diagrams (8090–8094) and a few single settings records.
+
+Everything left out, and every assumption made, is listed in the JSON report. Names that are not compiled (object, page and archive names) are replaced by neutral names.
+
+Validation:
+- On a real PRG.DAT, Expert's check reports no errors and the export is logic-isomorphic to the original.
+- The vendor sample project, converted from its HST and exported again, matches its original in objects, lists, logic, archives and settings.
+
+### What the tools automate from a manual reconstruction
+
+The first reconstruction was done by hand, version by version. Each step of that work maps to a part of the tools:
+
+| Manual step | Automated by |
+| --- | --- |
+| Read the compiled program from the HomeServer, read-only | [01-extraction](../01-extraction) |
+| Decode PRG.DAT into records and a JSON projection | [02-decoding](../02-decoding) |
+| Write HS3 files that Expert accepts (CRLF, body checksum) | `hs3_source.py` |
+| Object fields, flags, remanent keys, gateway use | generator, audited field by field |
+| Aliases (runtime 4002 ← source 11004) | generator |
+| Map system objects to the template's native ones instead of duplicating them | generator, using a blank Expert project |
+| Logic on generated worksheets, constants and commands | generator |
+| Gateway (8180 ← 10044), network requests, settings, users | generator |
+| Objects and logic that QuadConfig generates itself, such as RGBW modules | not written as logic; QuadConfig regenerates them from the rebuilt QuadClient project |
+| QuadClient template parameters (`par_*`) | `quad_project.py` |
+| Required template slots whose object is not compiled | neutral placeholder objects, listed in the report |
+| Symbol package 0-0.hsm with an unescaped `&` (Addon Import dialog) | repaired in each generated project's copy (`quad_project.repair_packages`); `expert_env.py` stops with an explanation if the dialog still appears |
+| Missing .NET 3.5 for QuadConfig | wine-mono on Linux ([expert_env.py](expert_env.py)); Windows: [WINDOWS-COMPILER.md](../04-validation/WINDOWS-COMPILER.md) |
+| Compile with the real Expert and compare with PRG.DAT | `expert_env.py check/export` and [hst_audit.py](../04-validation/hst_audit.py) |
+| Compare with an independent runtime reference (debug list) | not automated yet: compare the debug list's Stammdaten counts by hand |
+
+### Second route: PRG.DAT → HST → HS3: [prg_to_hst.py](prg_to_hst.py)
+
+`prg_to_hst.py` packs the runtime records and files in the HST container that Expert writes on export. The HST can be audited like an Expert export and passed to `prg_to_hs3.py` as input. It is a cross-check that the steps work in every direction:
+
+```
+python3 prg_to_hst.py DECODED/ -o NAME.hst --expert "<experte.exe or Expert home>"
+python3 ../04-validation/hst_audit.py NAME.hst PRG.DAT     # 0 differences expected
+python3 prg_to_hs3.py NAME.hst ...                         # as above
+python3 prg_to_hst.py --self-test
+```
+
+- The HST signature (`CODE` in info.dat) needs the local experte.exe. Without it, use `--unsigned`: our tools read the file, but Expert or HS transfer may refuse it.
+- A PRG.DAT keeps file names in upper case only. Member names are written in lower case.
+- Nothing is uploaded; the file is written locally only.
+
+Measured on a real PRG.DAT:
+- PRG.DAT → HST: no differences in the audit;
+- 791 of 794 members are identical to Expert's own export of the generated project;
+- the HS3 generated from that HST is identical to the one generated from the PRG.DAT, apart from project name and ID;
+- Expert's check of that HS3 reports 0 errors;
+- its export shows the same four known differences from the PRG.DAT as the direct route.
+
+Only Expert 4.4 is verified. `versions.py` names the version a project needs. `expert_env.py setup --installer` installs another version from an installer you download from Gira yourself. Checks and record mappings for that version are unverified.
 
 Research: [editable format notes](FORMAT-NOTES.md) and [QuadConfig template metadata](QUADCONFIG-TEMPLATES.md).

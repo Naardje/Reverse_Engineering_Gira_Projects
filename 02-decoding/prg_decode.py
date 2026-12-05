@@ -539,8 +539,9 @@ def usergroup_bits(mask):
 def parse_quad_users(data, problems):
     """user_stamm.txt -> list of QuadClient login users.
 
-    Observed layout per line: "name"|"password"|usergroups|su|rsy|rsu|rno (see the reconstruction format
-    notes). su is the superuser flag; rsy, rsu and rno are kept as numbers without interpretation.
+    Layout per line: "name"|"password"|usergroups|su|rsu|rsy|rno, the order in which QuadConfig's converter
+    writes it (see the reconstruction format notes). su is the superuser flag; rsu, rsy and rno are kept as
+    numbers without interpretation.
     """
     users = []
     for n, line in enumerate(data.decode('latin1').splitlines(), 1):
@@ -553,7 +554,7 @@ def parse_quad_users(data, problems):
             continue
         users.append({'name': unquote(f[0]), 'password': unquote(f[1]), 'usergroups': nums[0],
                       'usergroup_bits': usergroup_bits(nums[0]), 'superuser': nums[1] == 1,
-                      'rsy': nums[2], 'rsu': nums[3], 'rno': nums[4]})
+                      'rsu': nums[2], 'rsy': nums[3], 'rno': nums[4]})
     names = collections.Counter(u['name'] for u in users)
     for name, count in names.items():
         if count > 1:
