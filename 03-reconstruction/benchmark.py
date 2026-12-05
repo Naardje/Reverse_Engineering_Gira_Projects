@@ -197,6 +197,17 @@ def level(stages, accepted_ok):
 
 # --------------------------------------------------------------------------- run
 
+def clear_project(projects, name):
+    """Remove a benchmark project (name.hs3 and its folder) that an earlier run left in Projekte."""
+    if not name.startswith('bench_'):
+        raise ValueError('refusing to remove a project not made by the benchmark: %s' % name)
+    for p in (projects / (name + '.hs3'), projects / name):
+        if p.is_dir():
+            shutil.rmtree(p)
+        elif p.exists():
+            p.unlink()
+
+
 def run_project(bench, pid, entry, a, env=None, workflow=None):
     """One project: reference compile, blind workflow, independent comparison, inventory -> result dict."""
     bench = pathlib.Path(bench)
@@ -215,11 +226,9 @@ def run_project(bench, pid, entry, a, env=None, workflow=None):
         projects = pathlib.Path(a.base).resolve().parent.parent
         refname = 'bench_%s_ref' % tag
         hdr, body = hs3_source.read(orig.read_bytes())[:2]
-        for p in (projects / (refname + '.hs3'), projects / refname):
-            if p.is_dir():
-                shutil.rmtree(p)
-            elif p.exists():
-                p.unlink()
+        recname = 'bench_%s_rec' % tag
+        for name in (refname, recname):        # a run replaces its own earlier output, nothing else
+            clear_project(projects, name)
         if orig.with_suffix('').is_dir():
             shutil.copytree(orig.with_suffix(''), projects / refname)
         (projects / (refname + '.hs3')).write_bytes(
@@ -234,7 +243,6 @@ def run_project(bench, pid, entry, a, env=None, workflow=None):
             r['level'] = 'reference not compiled (research case: the original does not compile here)'
             continue
         # 2 blind workflow: the generator sees reference.hst only
-        recname = 'bench_%s_rec' % tag
         wargs = argparse.Namespace(
             input=str(ref), reference=str(ref), base=a.base, blank=a.blank, expert=a.expert, templates=a.templates,
             out=str(projects), name=recname, work=str(work / 'workflow'), home=a.home, stop_after=None,
@@ -386,6 +394,19 @@ def run_self_test():
         checks.append(('independent comparison against the retained original',
                        bool(res['independent']['record_count_differences'])))
         checks.append(('publish writes a table', 'demo-1' in publish(bench)))
+        pr = tmp / 'Projekte'
+        (pr / 'bench_x_rec').mkdir(parents=True)
+        (pr / 'bench_x_rec.hs3').write_text('old')
+        (pr / 'mine.hs3').write_text('user')
+        clear_project(pr, 'bench_x_rec')
+        try:
+            clear_project(pr, 'mine')
+            guarded = False
+        except ValueError:
+            guarded = True
+        checks.append(('a rerun clears its own earlier output, never another project',
+                       not (pr / 'bench_x_rec').exists() and not (pr / 'bench_x_rec.hs3').exists()
+                       and (pr / 'mine.hs3').exists() and guarded))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for name, ok in checks:
