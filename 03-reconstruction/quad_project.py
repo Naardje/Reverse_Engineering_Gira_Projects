@@ -135,7 +135,7 @@ class _Ids:
 
 
 def build(client_project, quad_plugin=None, plugin_files=None, users_text=None, object_kind=None, designs=(0,),
-          templates=None):
+          templates=None, source_family=None):
     """Return (files, report, links). files maps quadconfig-relative paths to bytes; links lists the
     object tags the QuadClient uses (in first-use order).
 
@@ -282,32 +282,11 @@ def build(client_project, quad_plugin=None, plugin_files=None, users_text=None, 
                              [('ftext', ftext.get(rid, el.get('txt'))), ('bg', g.get('bg_img', '') if g is not None else '')],
                              rdevs))
 
-    # ---- menu
-    menus = []
-    menu_el = root.find('menu')
-    for item in (menu_el.findall('mnu_item') if menu_el is not None else []):
-        a = {'line1': item.get('txt1'), 'line2': item.get('txt2', ''), 'usergrps': grp(item),
-             'img': item.get('ico', '')}
-        a.update(dict(vis(item)))
-        a.update({'list': '0', 'room': '0', 'function': '0', 'floor': '0', 'hierarchic': 'True',
-                  'plugin1': '0', 'pos1': '0', 'plugin2': '0', 'pos2': '0', 'op': '0', 'co': '0', 'val': '0',
-                  'urlmode': '0', 'url0': '', 'url1': '', 'url2': '', 'url3': '', 'url4': '', 'url5': '', 'sb': 'False'})
-        menu_id = None
+    def commands(item, a, label):
+        """Compiled <cmd> children of a menu item or MyTouch button -> QuadConfig action attributes in a.
+        Returns the key a URL command carries (the QuadConfig ID of the item), or None."""
+        key = None
         plugin_slot = 1
-        st = item.find('state')
-        if st is not None:
-            a['state'] = st.get('type')
-            a['co_state'] = st.get('tag', '0')
-            link(st.get('tag'))
-            for k in ('color_on', 'color_off', 'counter_type'):
-                if st.get(k) is not None:
-                    a[k] = st.get(k)
-            for c in ('red', 'green', 'blue', 'yellow', 'white', 'orange'):
-                if st.get('value_' + c) is not None:
-                    a['value_led_' + c] = st.get('value_' + c)
-            if st.get('color_tag'):
-                a['co_state_color'] = st.get('color_tag')
-                link(st.get('color_tag'))
         for cmd in item.findall('cmd'):
             t = cmd.get('type')
             if t == '1':
@@ -325,7 +304,7 @@ def build(client_project, quad_plugin=None, plugin_files=None, users_text=None, 
                     a[k] = cmd.get(k, '')
             elif t == '2':
                 if plugin_slot > 3:
-                    report['warnings'].append('menu %r: more than three plug-in commands' % item.get('txt1'))
+                    report['warnings'].append('%s: more than three plug-in commands' % label)
                     continue
                 a['plugin%d' % plugin_slot] = cmd.get('plugin_id', '0')
                 a['pos%d' % plugin_slot] = cmd.get('pos', '0')
@@ -338,10 +317,74 @@ def build(client_project, quad_plugin=None, plugin_files=None, users_text=None, 
                 for k in ('url0', 'url1', 'url2', 'url3', 'url4', 'url5'):
                     if cmd.get(k) is not None:
                         a[k] = cmd.get(k)
-                menu_id = cmd.get('key')
+                key = cmd.get('key')
             else:
-                report['warnings'].append('menu %r: unknown command type %r kept out' % (item.get('txt1'), t))
+                report['warnings'].append('%s: unknown command type %r kept out' % (label, t))
+        return key
+
+    # ---- menu
+    menus = []
+    menu_el = root.find('menu')
+    for item in (menu_el.findall('mnu_item') if menu_el is not None else []):
+        a = {'line1': item.get('txt1'), 'line2': item.get('txt2', ''), 'usergrps': grp(item),
+             'img': item.get('ico', '')}
+        a.update(dict(vis(item)))
+        a.update({'list': '0', 'room': '0', 'function': '0', 'floor': '0', 'hierarchic': 'True',
+                  'plugin1': '0', 'pos1': '0', 'plugin2': '0', 'pos2': '0', 'op': '0', 'co': '0', 'val': '0',
+                  'urlmode': '0', 'url0': '', 'url1': '', 'url2': '', 'url3': '', 'url4': '', 'url5': '', 'sb': 'False'})
+        st = item.find('state')
+        if st is not None:
+            a['state'] = st.get('type')
+            a['co_state'] = st.get('tag', '0')
+            link(st.get('tag'))
+            for k in ('color_on', 'color_off', 'counter_type'):
+                if st.get(k) is not None:
+                    a[k] = st.get(k)
+            for c in ('red', 'green', 'blue', 'yellow', 'white', 'orange'):
+                if st.get('value_' + c) is not None:
+                    a['value_led_' + c] = st.get('value_' + c)
+            if st.get('color_tag'):
+                a['co_state_color'] = st.get('color_tag')
+                link(st.get('color_tag'))
+        menu_id = commands(item, a, 'menu %r' % item.get('txt1'))
         menus.append(_el('menu', [('id', menu_id or alloc())] + list(a.items())))
+
+    # ---- MyTouch button groups (confirmed by a controlled QuadConfig experiment, Expert 4.4):
+    # multi = mode, close 1/0, ico_up = img, <cmd> as in the menu. Expert compiles pos 0 when mode is 0, so the
+    # button order is used there. The group caption and the image category (imgc) are not compiled.
+    mytouches = []
+    mt_root = root.find('mytouches')
+    for n, g in enumerate(mt_root.findall('mytouch') if mt_root is not None else [], 1):
+        btns = []
+        for k, b in enumerate(g.findall('btn'), 1):
+            a = {'caption': b.get('text', ''), 'img': b.get('ico_up', ''), 'imgc': 'mytouch4',
+                 'pos': b.get('pos') if b.get('pos', '0') != '0' else str(k),
+                 'close': 'False' if b.get('close') == '0' else 'True',
+                 'list': '0', 'room': '0', 'function': '0', 'plugin1': '0', 'pos1': '0', 'plugin2': '0', 'pos2': '0',
+                 'op': '0', 'co': '0', 'val': '0', 'urlmode': '0', 'url0': '', 'url1': '', 'url2': '', 'url3': '',
+                 'url4': '', 'url5': '', 'sb': 'False'}
+            key = commands(b, a, 'MyTouch button %r' % b.get('text'))
+            btns.append(_el('mytouchbtn', [('id', key or alloc())] + list(a.items())))
+        mytouches.append(_el('mytouchbtns', [('id', alloc()), ('caption', 'MyTouch %d' % n), ('path', ''),
+                                             ('mode', g.get('multi', '1')), ('usergrps', grp(g)),
+                                             ('bg', g.get('bg_img', ''))], btns))
+    if mytouches:
+        report['neutral_values'].append('MyTouch group captions and image categories not compiled; neutral values used')
+
+    # ---- browsers: QuadConfig's time-out is in minutes, the client file holds seconds; a URL that its mode does
+    # not use is not compiled
+    browsers = []
+    br_root = root.find('browsers')
+    timeout = '30'
+    if br_root is not None and (br_root.get('timeout') or '').isdigit() and int(br_root.get('timeout')) % 60 == 0:
+        timeout = str(int(br_root.get('timeout')) // 60)
+    else:
+        report['neutral_values'].append('browser time-out not compiled; default 30 min used')
+    for b in (br_root.findall('browser') if br_root is not None else []):
+        browsers.append(_el('browser', [('id', b.get('key') or alloc()), ('path', ''), ('caption', b.get('text', '')),
+                                        ('usergrps', grp(b)), ('urlmode', b.get('urlmode', '0'))] +
+                            [('url%d' % i, b.get('url%d' % i, '')) for i in range(6)] +
+                            [('sb', 'True' if b.get('sb') == '1' else 'False')]))
 
     # ---- header, backgrounds, designs
     header = root.find('header')
@@ -374,15 +417,30 @@ def build(client_project, quad_plugin=None, plugin_files=None, users_text=None, 
         if m.group(1) in PLUGIN_TAG_ELEMENTS:
             # object links in a 'tag' attribute (diagram lines), as QuadConfig lists them in links.xml
             tags += [el.get('tag') for el in proot.iter() if el.tag in PLUGIN_TAG_ELEMENTS[m.group(1)] and el.get('tag')]
-        refs = [el for el in proot.iter() if el.get('archid') not in (None, '0')
-                or (el.tag.startswith('archiv_') and el.get('id') not in (None, '0'))]
-        if refs:
-            report['warnings'].append('plug-in %s refers to archives by source ID (%d reference(s)); they hold only '
-                                      'where the reconstruction keeps the original archive ID (TRANS_ARCH, TRANS_MSG; '
-                                      'see reconstructed.source_ids_kept)' % (name, len(refs)))
         for tag in tags:
-            if tag != '0' and (m.group(2), tag) not in plugin_links:
-                plugin_links.append((m.group(2), tag))
+            if tag != '0' and (m.group(2), tag, '911001') not in plugin_links:
+                plugin_links.append((m.group(2), tag, '911001'))
+        # Archive references, as QuadConfig lists them in links.xml (vendor sample project), one per reference:
+        # 'archid' -> the source family of that ID (16300 message archive, 16100 camera, 16200 data archive);
+        # 'archiv_*' ids (archive source ID * 100 + member) -> 16201. QuadConfig fills TRANS_ARCH, TRANS_MSG and
+        # TRANS_CAMARCH from them, so they hold only where the archive keeps its original source ID.
+        missing = []
+        for el in proot.iter():
+            if el.get('archid') not in (None, '0'):
+                ref, fam = el.get('archid'), (source_family or {}).get(el.get('archid'))
+            elif el.tag.startswith('archiv_') and el.get('id') not in (None, '0'):
+                ref = el.get('id')
+                fam = '16201' if (source_family or {}).get(ref[:-2]) == '16200' else None
+            else:
+                continue
+            if fam:
+                plugin_links.append((m.group(2), ref, fam))
+            else:
+                missing.append(ref)
+        if missing:
+            report['warnings'].append('plug-in %s refers to %d archive or camera ID(s) that the project does not hold '
+                                      '(%s); these references are not restored' % (name, len(missing),
+                                                                                  ', '.join(sorted(set(missing)))))
 
     # ---- users
     users = []
@@ -402,14 +460,13 @@ def build(client_project, quad_plugin=None, plugin_files=None, users_text=None, 
     system = [_el('qcheader', [('id', sys_ids[0]), ('co1', co1), ('co2', co2)]),
               _el('bgimages', [('id', sys_ids[1]), ('menu', menu_el.get('bg_img', '') if menu_el is not None else ''),
                                ('roomlist', rooms_el.get('bg_img', '') if rooms_el is not None else '')]),
-              _el('qcbrowser', [('id', sys_ids[2]), ('timeout', '30')]),
+              _el('qcbrowser', [('id', sys_ids[2]), ('timeout', timeout)]),
               _el('qcdesigns', [('id', sys_ids[3])] + [('design_%d' % i, 'True' if i in present else 'False')
                                                        for i in range(7)])]
-    report['neutral_values'].append('browser time-out not compiled; default 30 s used')
     body = (_el('info', [('mid', alloc.next), ('mtid', '84')]) + _el('usergrps', [], usergrps) +
             _el('users', [], users) + _el('devices', [], devices) + _el('rooms', [], rooms) +
             _el('menues', [], menus) + _el('functions', [], functions) + _el('plugins', [], plugins) +
-            _el('mytouch', []) + _el('system', [], system) + _el('browsers', []))
+            _el('mytouch', [], mytouches) + _el('system', [], system) + _el('browsers', [], browsers))
     project_xml = ('\ufeff<?xml version="1.0" encoding="utf-8"?><project>%s</project>' % body).encode('utf-8')
 
     def kind(tag):
@@ -422,7 +479,7 @@ def build(client_project, quad_plugin=None, plugin_files=None, users_text=None, 
     links_lst = ''.join('%s|%s\r\n' % (kind(t), t) for t in links).encode('ascii')
     # QuadConfig writes every object link of a plug-in as item type 911001, internal or external object alike
     # (its converter accepts "911001", "11001" or "11002" and drops anything else).
-    plinks = ''.join('<link plugin_id="%s" id="%s" type="911001" />' % (p, t) for p, t in plugin_links)
+    plinks = ''.join('<link plugin_id="%s" id="%s" type="%s" />' % (p, t, ty) for p, t, ty in plugin_links)
     files = {
         'project.xml': project_xml,
         'experte/links.lst': links_lst,

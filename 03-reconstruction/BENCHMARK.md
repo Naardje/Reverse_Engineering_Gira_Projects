@@ -56,7 +56,7 @@ See [benchmark results](#measured) below. Results that come from the vendor samp
 
 | Corpus | Reference | Level | Generated | Expert check | Compiled | Audit (step 04) |
 | --- | --- | --- | --- | --- | --- | --- |
-| Vendor sample project (German, Expert 4.4) | compiled | **L1 reconstructed** | passed | 0 errors | passed, structure verified | 42 open findings |
+| Vendor sample project (German, Expert 4.4) | compiled | **L1 reconstructed** | passed | 0 errors | passed, structure verified | 27 open findings |
 
 Third-party demonstration projects: none in the corpus yet. The Gira partner downloads need a Mein Gira login, and the forum download host is not reachable from the test environment. Each user can add them locally with `benchmark.py add`.
 
@@ -64,6 +64,8 @@ Third-party demonstration projects: none in the corpus yet. The Gira partner dow
 
 1. **Text commands.** A logic command that sends text was written with source entry type 2. The Expert check refused it ("Invalid value used in command." / "Ungültiger Wert in Befehl verwendet.", 4 times). The model now names such a command `set_text`, and the generator writes entry type 11. A controlled experiment (`experiments.py logic_commands`) confirms entry type 11 and shows entry type 2 refused.
 2. **Sequence and archive IDs.** QuadConfig refused the conversion (`kfseqnf`): a QuadClient function named a sequence by its original source ID, which the generator had renumbered. Sequences and archives now keep the source ID that the QuadClient registers name.
+3. **Logic commands on archives.** Logic commands that target a data archive or a message archive are rebuilt (source 20200 target class 3; confirmed by `experiments.py logic_archive_commands`).
+4. **QuadClient files in the HST.** The archive and message registers, the MyTouch buttons, the browser entries and four design images now match the reference. Plug-in archive links are written to `plugins/links.xml`. The audit compares QuadClient registers as sets of lines and ignores the compile time stamp in `PUTEMERG.DAT`.
 
 **Open for L2** (step 04 against `reference.hst`):
 
@@ -72,10 +74,11 @@ Third-party demonstration projects: none in the corpus yet. The Gira partner dow
 | HomeServer menu visualisation | 8014, 8017, 8020, 8021, 8022 | Menu pages, elements and element commands are not rebuilt |
 | Visualisation images | 8037, 8038 | Image elements on visualisation pages |
 | Command lists (source 14030) | 8115, 8116, 8117 | A few entries per list differ |
-| Cameras and camera archives | 1040, 8024 | Not rebuilt; 7 logic commands that target a camera or archive are reported, not rebuilt (6005: 107 in the reference, 100 in the export) |
+| Cameras and camera archives | 1040, 8024, `TRANS_CAMARCH` | Not rebuilt; 2 logic commands that target a camera are reported, not rebuilt (6005: 107 in the reference, 105 in the export) |
 | Diagrams | 8090–8094 | Not rebuilt |
-| Logic | 6003, 6004, 6005 | Instances of two modules (9018, 9019) are wired differently; 8 instances without an equivalent |
-| Archive members | 4101 | Some members differ |
-| Settings | 1072, 4049, 4070, 8059, 8062 | Single records not rebuilt |
+| Logic | 6005 | 1 instance without an equivalent (its camera commands) |
+| Archive members | — | 42 visualisation images only in the reference (see visualisation); the camera registers and `PUTEMERG.DAT` (settings) differ |
+| Settings | 1072, 4005, 8012 | Single records not rebuilt or with a different order |
+| Source problems | — | `malformed_binding` read in both files (25 in the reference, 23 in the export); probably an audit artefact, still to be checked |
 
 The independent comparison with the original HS3 shows the same picture: objects, datatypes, logic modules, lists, archives and settings are rebuilt, while the source families of the HomeServer menu visualisation (12001, 12101), cameras (16100), diagrams and image elements (18002, 18004) are not.

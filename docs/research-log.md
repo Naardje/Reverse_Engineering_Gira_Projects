@@ -319,3 +319,14 @@ The result is one relationship graph in which every relationship is `observed`, 
 4. **Generator v0.3.0.** Object, worksheet and block names come from the model under an explicit policy (`--names observed|inferred|legacy`). The policy changes names only: the self-test generates one input under all three policies and requires identical bindings and a byte-identical QuadConfig project.
 
 Since then: on the private reference installation, Expert checked and compiled projects with observed names (up to 119 characters) and inferred names (up to 167 characters, some non-ASCII) with 0 errors, and the audit against the original was identical to the v0.2.0 names ([SEMANTICS.md](../03-reconstruction/SEMANTICS.md#expert-check-of-semantic-names)).
+
+## L2: QuadClient files in the HST — 2026-12-05
+
+The blind benchmark on the vendor sample project went from 42 to 27 open audit findings (Expert check, export and audit together took about 80 s per run; each Expert step stayed far below the 2-minute limit).
+
+- **Logic commands on archives.** Source 20200 target class 3 names a data archive (`<16200>|0|0`) or a message archive and message (`<16300>|1|<16301>`). Confirmed by the controlled experiment `logic_archive_commands`. Camera commands (class 2) are still reported.
+- **Plug-in archive links.** `plugins/links.xml` now lists archive references with the type of the family they name (16201, 16300, 16100). QuadConfig fills the QuadClient archive and message registers from these links; both registers now match the reference.
+- **MyTouch and browsers.** A controlled QuadConfig experiment (two variants of the vendor sample, compiled offline) showed the encoding of MyTouch buttons: `multi` = mode, `close` 1/0, `ico_up` = image, commands as in the menu, position 0 when the mode is 0. The browser time-out is in minutes in QuadConfig and in seconds in the client file.
+- **Design selection.** A design counts as selected only when its `CLIENT_DESIGN.XML` is present; design 0 always holds the shared XAML files.
+- **Design images.** Expert copies design images byte for byte. When the installed version differs from the version in the input, the input's version is used.
+- **Audit.** QuadClient registers are compared as sets of lines (QuadConfig writes them in its own order). The compile time stamp in `PUTEMERG.DAT` is ignored.

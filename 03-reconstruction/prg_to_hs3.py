@@ -641,7 +641,10 @@ def quad_inputs(files):
     if client is None:
         return None
     plugins = {k.rsplit('/', 1)[1]: v for k, v in files.items() if k.startswith(QC + 'PLUGINS/PROJECT/')}
-    designs = sorted(int(m.group(1)) for k in files for m in [re.match(QC + r'CLIENT/DESIGN_(\d)/', k)] if m)
+    # A design is selected when its folder holds CLIENT_DESIGN.XML; DESIGN_0 always holds the XAML icons and
+    # components, also when design 0 is not selected (vendor sample project: designs 1 and 4).
+    designs = sorted(int(m.group(1)) for k in files
+                     for m in [re.match(QC + r'CLIENT/DESIGN_(\d+)/CLIENT_DESIGN\.XML$', k)] if m)
     users = get('SYSTEM/USER_STAMM.TXT')
     return {'client': client, 'plugin_xml': get('CLIENT/QUAD_PLUGIN.XML'), 'plugins': plugins,
             'designs': sorted(set(designs)) or [0], 'users': users.decode('latin-1') if users else ''}
@@ -884,6 +887,30 @@ def text_settings(body, records, report):
     return done
 
 
+def design_images(used, files, ico, report):
+    """Images of the design that the generated project folder needs: {file name: bytes}."""
+    # images come from the input when the installed design lacks them or holds another version: Expert copies a
+    # design image byte for byte into the HST (the design folder is in the files)
+    have = {f.name.upper(): f for f in ico.iterdir()} if ico.is_dir() else {}
+    extra = {}
+    replaced = 0
+    for code, path in used.items():
+        name = path.rsplit('/', 1)[-1]
+        data = next((v for k, v in files.items() if k.upper() == path.upper()), None)
+        installed = have.get(name.upper())
+        if installed is None:
+            if data is None:
+                report['problems'].append('design: image %s is neither installed nor in the input' % path)
+            else:
+                extra[name] = data
+        elif data is not None and installed.read_bytes() != data:
+            extra[installed.name] = data      # the installed file's own spelling, so no second copy appears
+            replaced += 1
+    if replaced:
+        report['reconstructed']['design_images_from_input'] = replaced
+    return extra
+
+
 def apply_design(body, records, files, report, expert_root, first_id, objects):
     """Rebuild the visualisation design from the runtime (see visu_design.py). Returns (body, handled codes,
     (installed design folder, design name, extra image files) or None)."""
@@ -909,17 +936,7 @@ def apply_design(body, records, files, report, expert_root, first_id, objects):
     insert_by_code(body, lines + pages)
     _set(body, '10009', {6: lang_name}, report, 'project language')
     report['reconstructed']['design'] = {'name': design, 'language': lang}
-    # images the installed design does not have come from the input (the design folder is in the files)
-    have = {f.name.upper() for f in (pathlib.Path(hsc).parent / 'ico').iterdir()} if (pathlib.Path(hsc).parent / 'ico').is_dir() else set()
-    extra = {}
-    for code, path in used.items():
-        name = path.rsplit('/', 1)[-1]
-        if name.upper() not in have:
-            data = next((v for k, v in files.items() if k.upper() == path.upper()), None)
-            if data is None:
-                report['problems'].append('design: image %s is neither installed nor in the input' % path)
-            else:
-                extra[name] = data
+    extra = design_images(used, files, pathlib.Path(hsc).parent / 'ico', report)
     for code, path in backgrounds.items():
         data = next((v for k, v in files.items() if k.upper() == path.upper()), None)
         if data is None:
@@ -1219,8 +1236,9 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_bytes(data)
     if qin:
+        families = {l.split('|')[1]: l.split('|', 1)[0] for l in body if l.startswith(('16100|', '16200|', '16300|'))}
         qfiles, qreport, links = quad_project.build(qin['client'], qin['plugin_xml'], qin['plugins'], qin['users'],
-                                                    objects.kind_of_src, qin['designs'], templates)
+                                                    objects.kind_of_src, qin['designs'], templates, families)
         qdir = target_dir / 'quadconfig'
         if qdir.exists():
             shutil.rmtree(qdir)
@@ -1574,15 +1592,47 @@ def run_self_test():
              any('Gate AND, 2 Inpt (module 9002)' in l for l in bodies['observed'] if l.startswith('20101|'))),
             ('semantic summary in the report', reps['observed']['semantics']['objects_named_observed'] == 1
              and reps['legacy']['semantics']['names_written'] == 0)]
-        # diagram plug-in lines link objects by 'tag' (as QuadConfig's links.xml lists them); archive references
-        # cannot be restored (archives are renumbered) and are reported
-        _, qrep, _ = quad_project.build(b'<project/>', None, {'0-3_248.xml': b'<project><line tag="14668">'
-                                        b'<archiv_hour id="1467603"/></line></project>'}, '"a"|"b"|1|1|0|0|0')
-        qf = quad_project.build(b'<project/>', None, {'0-3_248.xml': b'<project><line tag="14668"/></project>'},
-                                '"a"|"b"|1|1|0|0|0')[0]
-        checks.append(('diagram plug-in object link kept; archive reference reported',
-                       b'<link plugin_id="248" id="14668" type="911001" />' in qf['plugins/links.xml']
-                       and any('archives by source ID' in w for w in qrep['warnings'])))
+        # diagram plug-in lines link objects by 'tag'; archive references are linked by the family of the ID
+        # they name (as QuadConfig's links.xml lists them), or reported when the project does not hold it
+        plug = {'0-3_248.xml': b'<project><line tag="14668"><archiv_hour id="1467603"/></line></project>',
+                '0-4_247.xml': b'<project><x archid="14677"/><x archid="999"/></project>'}
+        qf, qrep, _ = quad_project.build(b'<project/>', None, plug, '"a"|"b"|1|1|0|0|0', None, (0,), None,
+                                         {'14676': '16200', '14677': '16300'})
+        lx = qf['plugins/links.xml']
+        checks.append(('plug-in links: diagram object, archive series 16201, message archive 16300; unknown reported',
+                       b'<link plugin_id="248" id="14668" type="911001" />' in lx
+                       and b'<link plugin_id="248" id="1467603" type="16201" />' in lx
+                       and b'<link plugin_id="247" id="14677" type="16300" />' in lx and b'"999"' not in lx
+                       and any('999' in w for w in qrep['warnings'])))
+        # MyTouch buttons as a controlled QuadConfig experiment showed them compiled (synthetic values)
+        mt = (b'<project><mytouches><mytouch multi="0" bg_img="b.jpg" group="3">'
+              b'<btn pos="0" ico_up="i.xaml" ico_down="i_down.xaml" text="One" close="0"><cmd type="3" room="5" /></btn>'
+              b'<btn pos="0" ico_up="j.xaml" text="Two" close="1">'
+              b'<cmd type="6" urlmode="1" key="77" sb="1" url0="http://a.invalid/" /></btn>'
+              b'</mytouch></mytouches><browsers timeout="3600"><browser text="V" key="88" urlmode="1" group="3" '
+              b'sb="0" url0="http://b.invalid/" /></browsers></project>')
+        qf, qrep, _ = quad_project.build(mt, None, {}, '"a"|"b"|1|1|0|0|0', None, (0,))
+        px = qf['project.xml'].decode('utf-8')
+        checks.append(('MyTouch group and buttons rebuilt: mode, order as position, close, room, URL key',
+                       'mode="0"' in px and 'bg="b.jpg"' in px and 'usergrps="3"' in px
+                       and re.search(r'<mytouchbtn id="\d+" caption="One" img="i.xaml" imgc="mytouch4" pos="1" '
+                                     r'close="False" list="2" room="5"', px) is not None
+                       and '<mytouchbtn id="77" caption="Two" img="j.xaml" imgc="mytouch4" pos="2" close="True"' in px
+                       and 'urlmode="1"' in px and 'sb="True"' in px))
+        checks.append(('browser and time-out (seconds in the client file, minutes in QuadConfig) rebuilt',
+                       '<qcbrowser id="' in px and re.search(r'<qcbrowser id="\d+" timeout="60"', px) is not None
+                       and '<browser id="88" path="" caption="V" usergrps="3" urlmode="1" url0="http://b.invalid/" '
+                           'url1="" url2="" url3="" url4="" url5="" sb="False" />' in px))
+        # design images: from the input when missing or another version, under the installed file's spelling
+        (tmp / 'ico').mkdir()
+        (tmp / 'ico' / 'XA.gif').write_bytes(b'old')
+        (tmp / 'ico' / 'XB.gif').write_bytes(b'same')
+        drep = {'problems': [], 'reconstructed': {}}
+        got = design_images({'1': 'D/XA.GIF', '2': 'D/XB.GIF', '3': 'D/XC.GIF', '4': 'D/XD.GIF'},
+                            {'D/XA.GIF': b'new', 'D/XB.GIF': b'same', 'D/XC.GIF': b'c'}, tmp / 'ico', drep)
+        checks.append(('design images: another version and missing ones from the input, absent ones reported',
+                       got == {'XA.gif': b'new', 'XC.GIF': b'c'} and drep['reconstructed']['design_images_from_input'] == 1
+                       and len(drep['problems']) == 1 and 'XD.GIF' in drep['problems'][0]))
         # sequences and archives keep the source ID their QuadClient register names, unless it is taken
         reg = quad_source_ids({QC + 'SYSTEM/TRANS_SEQUENZ.TXT': b'1280|7\r\n900|8\r\n'}, 'TRANS_SEQUENZ')
         ids = SourceIds(60000, {900}, reg)

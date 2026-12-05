@@ -725,6 +725,24 @@ def compare_users(ua, ub):
 
 # --------------------------------------------------------------------------- archive
 
+QUAD_REGISTER = re.compile(r'^OPT/QUAD/SYSTEM/(TRANS|USER)_[A-Z]+\.TXT$')
+
+
+def member_equal(name, a, b):
+    """Byte equality, except where the order or a compile time stamp carries no meaning: QuadClient registers
+    (TRANS_*, USER_*: one 'ID|...' line per item) are compared as sets of lines; in PUTEMERG.DAT the compile time
+    stamp (record 1005) is left out, its other records are compared line by line."""
+    if a == b:
+        return True
+    if QUAD_REGISTER.match(name):
+        return sorted(l.strip() for l in a.splitlines() if l.strip()) == sorted(l.strip() for l in b.splitlines()
+                                                                                  if l.strip())
+    if name == 'PUTEMERG.DAT':
+        return ([l for l in a.splitlines() if not l.startswith(b'1005|')]
+                == [l for l in b.splitlines() if not l.startswith(b'1005|')])
+    return False
+
+
 def compare_members(ref, exp):
     fa, fb = ref['files'], exp['files']
     # stamm.dat is compared record by record above; Expert rewrites its comments and numbering.
@@ -736,7 +754,7 @@ def compare_members(ref, exp):
         # Byte comparison of the whole file; per-user differences are under quadclient.users.
         users = {'reference_present': QUAD_USERS in fa, 'export_present': QUAD_USERS in fb,
                  'equal': fa.get(QUAD_USERS) == fb.get(QUAD_USERS)}
-    different = [k for k in shared if fa[k] != fb[k]]
+    different = [k for k in shared if not member_equal(k, fa[k], fb[k])]
     only_ref = sorted(set(fa) - set(fb))
     unexpected = [k for k in only_exp if k not in expected]
     return {
@@ -1005,6 +1023,14 @@ def run_self_test():
             self.assertEqual((m['only_reference'], m['only_export'], m['shared_different']), ([], [], []))
             self.assertEqual(m['only_export_expected'], ['STAMM.DAT', 'VERSION.DAT'])
             self.assertTrue(m['quadclient_users_file']['equal'])
+
+        def test_register_order_and_time_stamp_not_differences(self):
+            reg = 'OPT/QUAD/SYSTEM/TRANS_KO.TXT'
+            self.assertTrue(member_equal(reg, b'1|2\r\n3|4\r\n', b'3|4\r\n1|2\r\n'))
+            self.assertFalse(member_equal(reg, b'1|2\r\n3|4\r\n', b'3|4\r\n1|5\r\n'))
+            self.assertTrue(member_equal('PUTEMERG.DAT', b'1005|"1"\r\n4070|1\r\n', b'1005|"2"\r\n4070|1\r\n'))
+            self.assertFalse(member_equal('PUTEMERG.DAT', b'1005|"1"\r\n4070|1\r\n', b'1005|"1"\r\n4070|2\r\n'))
+            self.assertFalse(member_equal('OPT/QUAD/CLIENT/CLIENT_PROJECT.XML', b'ab', b'ba'))
 
         def test_member_normalisation(self):
             self.assertEqual(normalise_member('dat/ico/D1024V/a.gif'), 'D1024V/A.GIF')
