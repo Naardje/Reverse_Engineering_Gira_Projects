@@ -450,6 +450,24 @@ def tz_key(posix, expert_root):
     return None
 
 
+# Settings that compile to a copy of fields of one source record: runtime code -> [(source code, first source
+# field, first runtime field, number of fields)]. Offsets measured on the vendor sample project.
+SETTING_COPIES = {
+    '4044': [('10009', 2, 1, 4)],                   # language / display settings
+    '4120': [('10016', 2, 1, 10)],                  # message archive column titles
+    '8023': [('10020', 2, 1, 2)],
+    '8053': [('10014', 2, 1, 1), ('10019', 2, 2, 18)],  # login list: length, column titles
+    '8054': [('10015', 2, 1, 4)],
+    '8055': [('10017', 2, 1, 3)],
+    '8061': [('10018', 2, 1, 23)],                  # bus monitor titles, part 1
+    '8068': [('10018', 25, 1, 11)],                 # bus monitor titles, part 2
+    '8080': [('10027', 2, 1, 6)],                   # list retrieval page texts
+    '8081': [('10026', 2, 1, 7)],                   # login page texts
+    '8118': [('10037', 5, 1, 2)],                   # geographic coordinates
+    '8121': [('10035', 5, 1, 3)],
+}
+
+
 def apply_settings(body, records, objects, report, expert_root):
     """Confirmed runtime -> source settings (see FORMAT-NOTES.md). Returns the set of runtime codes handled."""
     rec = {}
@@ -457,6 +475,16 @@ def apply_settings(body, records, objects, report, expert_root):
         rec.setdefault(l.split('|', 1)[0], []).append(fields(l))
     done = set()
     one = lambda c: rec[c][0] if len(rec.get(c, [])) == 1 else None
+    for code, copies in SETTING_COPIES.items():
+        r = one(code)
+        if r is None:
+            continue
+        if any(len(r) < rt_at + n for _, _, rt_at, n in copies):
+            report['problems'].append('settings %s: runtime record has %d fields; not applied' % (code, len(r)))
+            continue
+        if all(_set(body, src, {src_at + k: unq(r[rt_at + k]) for k in range(n)}, report, 'settings %s' % code)
+               for src, src_at, rt_at, n in copies):
+            done.add(code)
     r = one('8007')
     if r:
         inet = INTERNET_RUNTIME_TO_SOURCE.get(int(r[1]))
@@ -646,6 +674,75 @@ def list_lines(records, objects, report, first_id):
     return lines
 
 
+def decimals(fmt, report, what):
+    """Runtime number format ("%.0f", "%0.1f") -> source number of decimals."""
+    m = re.match(r'^%0?\.(\d+)f$', fmt)
+    if not m:
+        report['problems'].append('%s: number format %r unknown; 0 decimals written' % (what, fmt))
+        return '0'
+    return m.group(1)
+
+
+def archive_lines(records, objects, report, first_id, base_body):
+    """Runtime archives and lists -> source records (pairs from the vendor sample project):
+    4100/4101 data archives -> 16200/16201, 4121/4122 message archives -> 16300/16301,
+    4111 entries of the status list -> 16401 (in the template's status list 16400).
+    Archive names are not compiled; neutral names are written. Returns (lines, handled codes)."""
+    rec = {}
+    for l in records:
+        rec.setdefault(l.split('|', 1)[0], []).append(fields(l))
+    lines, done, next_id = [], set(), first_id
+    obj = objects.src_of_rt
+
+    def src_obj(rid, what):
+        sid = obj.get(rid)
+        if sid is None:
+            report['problems'].append('%s refers to object %s, which is not reconstructed' % (what, rid))
+        return sid
+
+    ids = {}
+    for r in rec.get('4100', []):
+        ids[r[1]] = str(next_id)
+        lines.append('16200|%d|Recovered archive %s|%s|%s|1|%s|%s' % (next_id, r[1], r[2], r[3], r[4], r[5]))
+        next_id += 1
+    for r in rec.get('4101', []):
+        sid = src_obj(r[4], 'archive %s' % r[1])
+        if r[1] in ids and sid:
+            lines.append('16201|0|%s|%s|%s|%s|%s|%s' % (ids[r[1]], unq(r[2]), sid,
+                                                       decimals(unq(r[5]), report, 'archive %s' % r[1]), unq(r[3]), r[6]))
+    ids = {}
+    for r in rec.get('4121', []):
+        ids[r[1]] = str(next_id)
+        lines.append('16300|%d|Recovered message archive %s|%s|%s' % (next_id, r[1], r[2], r[3]))
+        next_id += 1
+    for r in rec.get('4122', []):
+        if r[1] in ids:
+            lines.append('16301|%d|%s|%s|%s|%s|%s|%s' % (next_id, ids[r[1]], unq(r[3]), unq(r[4]), unq(r[5]), r[6], r[7]))
+            next_id += 1
+    done |= {'4100', '4101', '4121', '4122'}
+    lists = [f for f in hs3_source.records(base_body, '16400')]
+    heads = rec.get('4110', [])
+    if heads and len(lists) == len(heads) == 1:
+        for r in rec.get('4111', []):
+            sid = src_obj(r[3], 'status list entry %s' % unq(r[2]))
+            if sid:
+                lines.append('16401|0|%s|%s|%s|%s|%s' % (lists[0][1], unq(r[2]), sid,
+                                                         decimals(unq(r[4]), report, 'status list'), unq(r[5])))
+        done |= {'4110', '4111'}
+    elif heads:
+        report['problems'].append('%d status lists in the input, %d in the template; status lists kept from the '
+                                  'template' % (len(heads), len(lists)))
+    return lines, done
+
+
+def insert_by_code(body, lines):
+    """Insert source lines before the first body record with a higher record code (the file is ordered by code)."""
+    for line in lines:
+        code = int(line.split('|', 1)[0])
+        at = next((i for i, l in enumerate(body) if hs3_source.is_record(l) and int(l.split('|', 1)[0]) > code), len(body))
+        body.insert(at, line)
+
+
 def net_next_id(net, logic):
     used = [int(l.split('|')[1]) for l in net if l.split('|')[1].isdigit()]
     return max(used + [logic.next_id + 10000]) + 1000
@@ -746,6 +843,11 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
     if order:
         body = [order if l.startswith('10002|') else l for l in body]
     handled_settings = apply_settings(body, records, objects, report, expert_root)
+    arch, handled_arch = archive_lines(records, objects, report, (max(used) // 10000 + 3) * 10000, base_body)
+    if '4111' in handled_arch:
+        body = [l for l in body if not l.startswith('16401|')]
+    insert_by_code(body, arch)
+    handled_settings |= handled_arch
     body = hs3_source.rename_body(body, name + '.hs3')
     report['reconstructed'].update({'objects': len(object_lines), 'aliases': len(aliases)})
 
