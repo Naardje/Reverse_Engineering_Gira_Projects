@@ -191,7 +191,7 @@ Function IDs are not part of the signature because Expert/QuadConfig may renumbe
 
 - **19 new regression tests:** 9 in the decoder (25 in total) and 10 in the audit (24 in total). They run under each tool's `--self-test`, so the Windows launchers also run them before decoding.
 - `tests/run_all.py` runs the suites of tools 01, 02 and 04 in isolated interpreters, plus a smoke test of `logic_isomorphism_check.py` (exit 0 for the same circuit, 2 for a changed flag).
-- `.github/workflows/tests.yml` runs `tests/run_all.py` on `ubuntu-latest` and `windows-latest` for Python 3.9–3.14, and for Python 3.8 (the documented minimum) on `ubuntu-22.04` and `windows-latest`. The workflow has read-only permissions and does not keep checkout credentials. No job reaches a device.
+- `.github/workflows/tests.yml` runs `tests/run_all.py` on `ubuntu-latest` and `windows-latest` for Python 3.10–3.14, and for Python 3.8 (the documented minimum) and 3.9 on `ubuntu-22.04` and `windows-latest`, because the newest Ubuntu image has no builds of them. The workflow has read-only permissions and does not keep checkout credentials. No job reaches a device.
 
 ### Tool 01
 
@@ -217,7 +217,7 @@ PASS logic_isomorphism_check (changed flag) (exit 2, expected 2)
 
 - **Linux:** Python 3.11, 3.12 and 3.13 gave the same result.
 - **Python 3.8:** the sources parse with the 3.8 grammar, but no 3.8 interpreter was available locally.
-- **Windows, and Python 3.8, 3.9, 3.10 and 3.14:** covered only by the GitHub Actions workflow, whose first run is still to be checked.
+- **GitHub Actions, first run:** every test passed on Linux and Windows for Python 3.8–3.14. The only failed job could not install Python 3.9 on `ubuntu-latest` (now Ubuntu 26.04), so 3.9 moved to `ubuntu-22.04`.
 
 The 4.6 seconds of the decoder suite are mostly the default-limit test, which visits 10 million values before refusing.
 

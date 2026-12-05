@@ -18,13 +18,17 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        python: ['3.9', '3.10', '3.11', '3.12', '3.13', '3.14']
+        python: ['3.10', '3.11', '3.12', '3.13', '3.14']
         include:
-          # Python 3.8 (the documented minimum) is not built for every new runner image.
+          # Python 3.8 (the documented minimum) and 3.9 are not built for the newest Ubuntu image.
           - os: ubuntu-22.04
             python: '3.8'
           - os: windows-latest
             python: '3.8'
+          - os: ubuntu-22.04
+            python: '3.9'
+          - os: windows-latest
+            python: '3.9'
     steps:
       - uses: actions/checkout@v4
         with:
