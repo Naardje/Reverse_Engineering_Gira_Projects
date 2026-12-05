@@ -11,6 +11,35 @@
  ],
  "base_ok": true,
  "variants": {
+  "remanent_flag_and_key": {
+   "ops": [
+    [
+     "set",
+     "11002",
+     -1,
+     19,
+     "1"
+    ],
+    [
+     "set",
+     "11002",
+     -1,
+     20,
+     "7"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "4000",
+     "row": 46,
+     "rows": 47,
+     "field": 19,
+     "base": "0",
+     "variant": "7"
+    }
+   ]
+  },
   "field_4": {
    "ops": [
     [
@@ -222,5 +251,5 @@
    "changes": []
   }
  },
- "seconds": 307
+ "seconds": 336
 }
