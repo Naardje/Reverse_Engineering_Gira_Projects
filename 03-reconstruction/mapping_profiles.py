@@ -21,7 +21,10 @@ profile is a research case, not reconstructed with another version's rules. Only
   python3 mapping_profiles.py --self-test
 """
 import argparse
+import pathlib
 import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 STATUS = ('compiler_confirmed', 'round_trip_confirmed', 'observed', 'hypothesis')
 REFERENCE_PROJECTS = ('one real Expert 4.4 installation (private; confirmed on its device)',
@@ -132,6 +135,12 @@ RULES_44 = [
 TABLES_44 = {
     # Source datatype code -> runtime datatype code (controlled compilations).
     'object_datatype': {0: 1, 1: 2, 3: 4, 4: 10, 8: 14, 10: 22, 13: 16},
+    # Model datatype (project_model.py) -> source datatype code; the runtime codes are in object_datatype.
+    'model_datatype_to_source': {'bit': 0, 'percent8': 1, 'float16': 3, 'uint8': 4, 'uint31': 8, 'text14': 10,
+                                 'dim4': 13},
+    # Model command action -> source 20200 (operation, entry type).
+    'model_command': {'set_value': ('0', '2'), 'copy_object': ('1', '2'), 'valueless_4': ('3', '4'),
+                      'valueless_5': ('4', '4')},
     # Runtime 6005 command kind -> source 20200 (operation, entry type).
     'command_kind': {'1': ('0', '2'), '2': ('1', '2'), '4': ('3', '4'), '5': ('4', '4')},
     # Runtime settings record -> [(source record, first source field, first runtime field, number of fields)].
@@ -147,6 +156,8 @@ TABLES_44 = {
     # Runtime 8005 field -> source 13001 field (controlled compiles, one source field changed at a time).
     'user_fields': {5: 6, 6: 7, 7: 8, 8: 9, 9: 10, 10: 11, 11: 12, 12: 13, 13: 14, 14: 15, 15: 16,
                     16: 23, 17: 24, 19: 26, 20: 27, 21: 28, 22: 29, 23: 22},
+    # (model segment direction, runtime kind) -> source 22701 segment type.
+    'model_ip_segment': {('send', '1'): '2', ('receive', '1'): '2', ('receive', '2'): '0'},
     # (runtime segment record, runtime kind) -> source 22701 segment type.
     'ip_segment_type': {('8131', '1'): '2', ('8132', '1'): '2', ('8132', '2'): '0'},
 }
@@ -237,7 +248,13 @@ def markdown(profile):
 
 def run_self_test():
     p = get('4.4')
+    import project_model
+    t = p['tables']
+    composed = {project_model.DATATYPES_44[rt]: src for src, rt in t['object_datatype'].items()}
     checks = [('4.4 profile is consistent', check_profile(p) == []),
+              ('model datatypes agree with the runtime datatype table', composed == t['model_datatype_to_source']),
+              ('model commands agree with the runtime command table', {project_model.COMMANDS_44[k]: v for k, v in
+                                                                        t['command_kind'].items()} == t['model_command']),
               ('every rule names evidence', all(r['evidence'] for r in p['rules'])),
               ('weakest status', weakest(['compiler_confirmed', 'observed', None]) == 'observed')]
     try:

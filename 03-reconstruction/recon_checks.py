@@ -80,23 +80,24 @@ def summarize_source(kind, sha, size, problems):
 
 # --------------------------------------------------------------------------- system objects
 
-def system_object_mismatch(src, rt, src_roles, rt_roles, type_map):
-    """Why a template system object (source 11001 row) is not the runtime object (4000 row) at the same position,
-    or None. Checked: internal object, datatype, the value fields 4..8 (compiled to runtime fields 5..9) and the
-    role: whether the object is assigned to a status slot (source 10002, runtime 4005)."""
-    if rt[2] != '2':
-        return 'runtime object %s is not internal' % rt[1]
-    if type_map.get(int(src[3])) != int(rt[3]):
-        return 'datatype %s does not compile to runtime datatype %s' % (src[3], rt[3])
-    for k in range(4, 9):
+def system_object_mismatch(src, obj, src_roles, rt_roles, datatype_to_source):
+    """Why a template system object (source 11001 row) is not the model object (project_model.py) at the same
+    position, or None. Checked: internal object, datatype, the value fields 4..8 (initial value, minimum, maximum,
+    step, value list) and the role: whether the object is assigned to a status slot (source 10002, runtime
+    status slots). datatype_to_source maps model datatypes to source codes (mapping profile)."""
+    if obj['kind'] != 'internal':
+        return 'runtime object %s is not internal' % obj['id']
+    if datatype_to_source.get(obj['datatype']) != int(src[3]):
+        return 'datatype %s is not the source code of runtime datatype %s' % (src[3], obj['datatype'])
+    values = [obj['initial'], obj['minimum'], obj['maximum'], obj['step'], ','.join(obj['value_list'])]
+    for k, b in zip(range(4, 9), values):
         a = src[k] if len(src) > k else ''
-        b = rt[k + 1].strip('"').replace('_', ',') if len(rt) > k + 1 else ''
         if _num(a) != _num(b):
-            return 'value field %d (%r) differs from runtime field %d (%r)' % (k, a, k + 1, b)
-    # Role: a runtime object in a status slot (4005) must be a template object with a slot (10002). The reverse
-    # is not required: not every source slot is compiled (observed: the ISDN lock slot is absent from 4005).
-    if rt[1] in rt_roles and src[1] not in src_roles:
-        return 'runtime object %s fills a status slot, template object %s has none' % (rt[1], src[1])
+            return 'value field %d (%r) differs from the runtime value (%r)' % (k, a, b)
+    # Role: a runtime object in a status slot must be a template object with a slot (10002). The reverse is not
+    # required: not every source slot is compiled (observed: the ISDN lock slot is absent from runtime 4005).
+    if obj['id'] in rt_roles and src[1] not in src_roles:
+        return 'runtime object %s fills a status slot, template object %s has none' % (obj['id'], src[1])
     return None
 
 
@@ -263,10 +264,11 @@ def run_self_test():
     s = summarize_source('prg', 'ab', 3, [{'kind': 'header_md5_mismatch'}, {'kind': 'duplicate_object_id'}])
     checks += [('integrity separated from diagnostics', not s['integrity_ok'] and len(s['diagnostics']) == 1)]
     # system objects
-    tm = {0: 1, 8: 14}
+    tm = {'bit': 0, 'uint31': 8}
     src = ['11001', '6', 'System\\Size', '8', '0', '0', '2147483647', '0']
-    rt_ok = ['4000', '6', '2', '14', '""', '"0"', '"0"', '"2147483647"', '"0"']
-    rt_bad = ['4000', '6', '2', '14', '""', '"0"', '"5"', '"9"', '"0"']
+    obj = lambda lo, hi: {'id': '6', 'kind': 'internal', 'datatype': 'uint31', 'initial': '0', 'minimum': lo,
+                          'maximum': hi, 'step': '0', 'value_list': []}
+    rt_ok, rt_bad = obj('0', '2147483647'), obj('5', '9')
     checks += [('system object with same limits and role accepted', system_object_mismatch(src, rt_ok, {'6'}, {'6'}, tm) is None),
                ('system object with other limits refused', 'value field 5' in (system_object_mismatch(src, rt_bad, set(), set(), tm) or '')),
                ('runtime status object without a template slot refused', 'status slot' in (system_object_mismatch(src, rt_ok, set(), {'6'}, tm) or '')),

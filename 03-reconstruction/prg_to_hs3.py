@@ -28,6 +28,7 @@ import quad_project  # noqa: E402
 import logic_library  # noqa: E402
 import recon_checks  # noqa: E402
 import mapping_profiles  # noqa: E402
+import project_model  # noqa: E402
 import prg_decode  # noqa: E402
 
 TOOL = 'prg_to_hs3'
@@ -131,23 +132,25 @@ def unq(value):
 # --------------------------------------------------------------------------- objects
 
 class Objects:
-    def __init__(self, base_body, records, quad_names, report, system_body=None, tables=None):
+    """Objects of the project model -> source 11001/11002 (writer for Expert 4.4 sources)."""
+
+    def __init__(self, base_body, model, quad_names, report, system_body=None, tables=None):
         self.report = report
         self.tables = tables or DEFAULT_TABLES
         self.type_to_rt = self.tables['object_datatype']
-        self.type_to_src = {v: k for k, v in self.type_to_rt.items()}
-        rt = [fields(l) for l in records if l.startswith('4000|')]
-        rt = [f for f in rt if int(f[1]) < GENERATED_MIN]
-        rt.sort(key=lambda f: int(f[1]))
-        ids = [int(f[1]) for f in rt]
+        self.model_to_src = self.tables['model_datatype_to_source']
+        if isinstance(model, list):                      # runtime records (older callers)
+            model = project_model.read(model)
+        objs = model['objects']
+        ids = [int(o['id']) for o in objs]
         if ids != list(range(1, len(ids) + 1)):
             raise GenerateError('runtime object IDs are not 1..N; this layout is not supported yet')
-        self.runtime = rt
+        self.runtime = objs
         self.system = [f for f in hs3_source.records(system_body or base_body, '11001')
                        if f[1].isdigit() and int(f[1]) < 1000 and f[2].startswith('System\\')]
         slots = next((l for l in (system_body or base_body) if l.startswith('10002|')), '')
         self.src_roles = set(slots.split('|')[2:]) - {'', '0'}
-        self.rt_roles = set(next((l for l in records if l.startswith('4005|')), '').split('|')[1:]) - {'', '0'}
+        self.rt_roles = set(model['status_slots']) - {'', '0'}
         self.quad_names = quad_names
         self.src_of_rt = {}
         self.kind_of_src = {}
@@ -160,7 +163,7 @@ class Objects:
         # fields and status-slot role agree (recon_checks.system_object_mismatch); the first mismatch ends them.
         n_sys, why = 0, None
         for sysrec, rt in zip(self.system, self.runtime):
-            why = recon_checks.system_object_mismatch(sysrec, rt, self.src_roles, self.rt_roles, self.type_to_rt)
+            why = recon_checks.system_object_mismatch(sysrec, rt, self.src_roles, self.rt_roles, self.model_to_src)
             if why:
                 break
             n_sys += 1
@@ -173,7 +176,7 @@ class Objects:
                                            % (n_sys, len(self.system), self.system[n_sys][1], why or 'no runtime object'))
         taken = set()
         for sysrec, rt in zip(self.system[:n_sys], self.runtime):
-            self.src_of_rt[rt[1]] = sysrec[1]
+            self.src_of_rt[rt['id']] = sysrec[1]
             self.kind_of_src[sysrec[1]] = '11001'
             taken.add(int(sysrec[1]))
             self.lines.append('|'.join(sysrec))
@@ -214,34 +217,30 @@ class Objects:
 
         unknown_types = {}
         for rt in self.runtime[n_sys:]:
-            rid = rt[1]
+            rid = rt['id']
             sid = allocate(rid)
-            external = rt[2] == '1'
-            ga = unq(rt[4])
-            rtype = int(rt[3])
-            stype = self.type_to_src.get(rtype)
+            external = rt['kind'] == 'external'
+            ga = rt['group_address']
+            stype = self.model_to_src.get(rt['datatype'])
             if stype is None:
-                unknown_types.setdefault(rtype, []).append(int(rid))
+                unknown_types.setdefault(rt['datatype'], []).append(int(rid))
                 continue
             label = self.quad_names.get(sid, '')
             folder = ('Recovered KNX\\%s\\' % ga.split('/')[0]) if external else 'Recovered internal\\'
             name = '%s%s KO %s%s' % (folder, ga if external else '', rid, (' ' + label) if label else '')
             name = name.replace('|', '/').replace('\r', ' ').replace('\n', ' ')
-            key = rt[19]
+            key = rt['remanent_key']
             src = ['11002' if external else '11001', sid, name, str(stype),
-                   unq(rt[5]), unq(rt[6]), unq(rt[7]), unq(rt[8]), unq(rt[9]).replace('_', ','), 'COBJ' + sid, 'COBJ' + sid, '', '', '1',
-                   ga if external else '', rt[10], rt[11], rt[12], rt[13],
-                   '1' if key not in ('0', '') else '0', key if key not in ('', '0') else '0', rt[20], rt[21]]
-            for i in (14, 15, 16, 17):
-                if unq(rt[i]) != '':
-                    self.report['problems'].append('object %s: runtime field %d (%r) has no known source field' % (rid, i, rt[i]))
-            if rt[18] != '0':
-                self.report['problems'].append('object %s: runtime field 18 (%r) has no known source field' % (rid, rt[18]))
+                   rt['initial'], rt['minimum'], rt['maximum'], rt['step'], ','.join(rt['value_list']),
+                   'COBJ' + sid, 'COBJ' + sid, '', '', '1', ga if external else ''] + list(rt['flags']) + [
+                   '1' if key not in ('0', '') else '0', key if key not in ('', '0') else '0'] + list(rt['gateway'])
+            for i, v in sorted(rt['unmapped'].items(), key=lambda kv: int(kv[0])):
+                self.report['problems'].append('object %s: runtime field %s (%r) has no known source field' % (rid, i, v))
             self.src_of_rt[rid] = sid
             self.kind_of_src[sid] = src[0]
             self.lines.append('|'.join(src))
         for t, rids in unknown_types.items():
-            self.report['problems'].append('runtime datatype %d has no known source code; %d object(s) left out: %s'
+            self.report['problems'].append('runtime datatype %s has no known source code; %d object(s) left out: %s'
                                            % (t, len(rids), rids[:10]))
         return self.lines
 
@@ -261,30 +260,30 @@ def start_page(base_body):
     return None, None
 
 
-def user_lines(records, page_id, first_id, report, tables=None):
+def user_lines(model, page_id, first_id, report, tables=None):
     """HomeServer users (runtime 8005) -> source 13001, with the template's start page.
 
     Names, password, PIN and the permission flags are restored. Two runtime flags (8005 last field and 8013
     field 7) follow from no user field and come out as Expert sets them."""
-    rows = [fields(l) for l in records if l.startswith('8005|')]
+    rows = model['hs_users']
     if not rows:
         return []
     if page_id is None:
         report['problems'].append('%d HomeServer user(s) left out: the template has no start page' % len(rows))
         return []
     out = []
-    for n, r in enumerate(rows):
-        if len(r) < 25:
-            report['problems'].append('HomeServer user %s: unexpected record length, left out' % r[1])
+    for n, u in enumerate(rows):
+        if 'login' not in u:
+            report['problems'].append('HomeServer user %s: unexpected record length, left out' % u['id'])
             continue
-        login, name, password, pin = unq(r[2]), unq(r[3]), unq(r[4]), unq(r[18])
+        login, name, password, pin = u['login'], u['name'], u['password'], u['pin']
         if any('|' in v for v in (login, name, password, pin)):
-            report['problems'].append('HomeServer user %s: "|" in a text field, left out' % r[1])
+            report['problems'].append('HomeServer user %s: "|" in a text field, left out' % u['id'])
             continue
         f = ['13001', str(first_id + n), login, login, name, password] + ['0'] * 31
         f[17] = f[18] = '.'
         for rt, src in (tables or DEFAULT_TABLES)['user_fields'].items():
-            f[src] = r[rt]
+            f[src] = u['fields_44'][str(rt)]
         f[25] = pin
         f[30] = '2'                                       # start point: visu page
         f[31] = page_id
@@ -293,21 +292,19 @@ def user_lines(records, page_id, first_id, report, tables=None):
     return out
 
 
-def alias_lines(records, objects, report):
+def alias_lines(model, objects, report):
+    """Aliases (an additional group address of an object) -> 11004 owner|target object."""
     by_ga = {}
     for rt in objects.runtime:
-        if rt[2] == '1':
-            by_ga.setdefault(unq(rt[4]), rt[1])
+        if rt['kind'] == 'external':
+            by_ga.setdefault(rt['group_address'], rt['id'])
     out = []
-    for l in records:
-        if not l.startswith('4002|'):
-            continue
-        f = fields(l)
-        owner = objects.src_of_rt.get(f[1])
-        target_rt = by_ga.get(unq(f[2]))
+    for a in model['aliases']:
+        owner = objects.src_of_rt.get(a['owner'])
+        target_rt = by_ga.get(a['group_address'])
         target = objects.src_of_rt.get(target_rt) if target_rt else None
         if not owner or not target:
-            report['problems'].append('alias %s -> %s: owner or target object not found; left out' % (f[1], unq(f[2])))
+            report['problems'].append('alias %s -> %s: owner or target object not found; left out' % (a['owner'], a['group_address']))
             continue
         out.append('11004|0|%s|%s' % (owner, target))
     return out
@@ -316,31 +313,16 @@ def alias_lines(records, objects, report):
 # --------------------------------------------------------------------------- logic
 
 class Logic:
-    """Runtime logic (6001/6003/6004/6005) -> worksheets (20100-20111, 20200), one sheet per connected group."""
+    """Logic of the model -> worksheets (20100-20111, 20200), one sheet per connected group. Logic generated by
+    QuadConfig is not in the model's instances: QuadConfig writes it again on every compile."""
 
-    def __init__(self, records, objects, report, first_id):
+    def __init__(self, model, objects, report, first_id):
         self.report = report
         self.objects = objects
         self.next_id = first_id
-        self.inst = {}
-        self.inputs = {}
-        self.outputs = {}
-        self.commands = {}
-        for l in records:
-            code = l.split('|', 1)[0]
-            if code not in ('6001', '6003', '6004', '6005'):
-                continue
-            f = fields(l)
-            if int(f[1]) >= GENERATED_MIN:
-                continue                                     # QuadConfig template logic, regenerated
-            if code == '6001':
-                self.inst[f[1]] = f
-            elif code == '6003':
-                self.inputs.setdefault(f[1], []).append(f)
-            elif code == '6004':
-                self.outputs.setdefault(f[1], []).append(f)
-            else:
-                self.commands.setdefault((f[1], f[2]), []).append(f)
+        if isinstance(model, list):                      # runtime records (older callers)
+            model = project_model.read(model)
+        self.inst = {i['id']: i for i in model['logic']['instances']}
 
     def new_id(self):
         self.next_id += 1
@@ -354,10 +336,10 @@ class Logic:
                 parent[x] = parent[parent[x]]
                 x = parent[x]
             return x
-        for i, ins in self.inputs.items():
-            for f in ins:
-                if f[4] == '3' and f[5] in parent and i in parent:
-                    parent[find(i)] = find(f[5])
+        for i, ins in self.inst.items():
+            for b in ins['inputs']:
+                if b['kind'] == 'block' and b['block'] in parent:
+                    parent[find(i)] = find(b['block'])
         out = {}
         for i in sorted(self.inst, key=int):
             out.setdefault(find(i), []).append(i)
@@ -371,27 +353,30 @@ class Logic:
 
 
     def command_line(self, entry, c, block):
-        """One runtime command record -> a 20200 line, or None (reported)."""
-        text = '|'.join(c)
-        commands = self.objects.tables['command_kind']    # runtime 6005 kind -> 20200 (operation, entry type)
-        if len(c) < 6 or c[3] != '1' or c[4] not in commands:
+        """One command of the model -> a 20200 line, or None (reported)."""
+        text = '|'.join(c['raw'])
+        commands = self.objects.tables['model_command']    # model action -> 20200 (operation, entry type)
+        if c['action'] not in commands:
             self.report['problems'].append('logic: command %s has an unknown form' % text)
             return None
-        sid = self.obj(c[5], 'command of block %s' % block)
+        sid = self.obj(c['object'], 'command of block %s' % block)
         if sid is None:
             return None
-        op, kind = commands[c[4]]
+        op, kind = commands[c['action']]
         if kind == '4':
             value = ''
-        elif len(c) < 7:
-            self.report['problems'].append('logic: command %s has no value' % text)
-            return None
-        elif c[4] == '2':
-            value = self.obj(c[6], 'value source of a command of block %s' % block)
+        elif c['action'] == 'copy_object':
+            if 'value_object' not in c:
+                self.report['problems'].append('logic: command %s has no value' % text)
+                return None
+            value = self.obj(c['value_object'], 'value source of a command of block %s' % block)
             if value is None:
                 return None
+        elif 'value' not in c:
+            self.report['problems'].append('logic: command %s has no value' % text)
+            return None
         else:
-            value = unq(c[6])
+            value = c['value']
         return '20200|%s|0|0|%s|%s|%s|%s' % (entry, sid, op, value, kind)
 
     def build(self):
@@ -404,54 +389,60 @@ class Logic:
             for k, i in enumerate(group):
                 f = self.inst[i]
                 y = 100 + 350 * k
-                lines.append('20101|%s|%s|0|Runtime %s - module %s|500|%d|%s|0|0|0|0' % (ids[i], ws, i, f[2], y, f[2]))
-                ko_inputs = [b for b in self.inputs.get(i, []) if b[4] == '2']
+                lines.append('20101|%s|%s|0|Runtime %s - module %s|500|%d|%s|0|0|0|0' % (ids[i], ws, i, f['module'], y,
+                                                                                        f['module']))
+                ko_inputs = [b for b in f['inputs'] if b['kind'] == 'object']
                 if ko_inputs:
                     box = self.new_id()
                     lines.append('20107|%s|%s|0|KO inputs %s|30|%d|%d|0' % (box, ws, i, y, len(ko_inputs)))
                     for pos, b in enumerate(ko_inputs, 1):
-                        sid = self.obj(b[5], 'input %s of block %s' % (b[2], i))
+                        sid = self.obj(b['object'], 'input %s of block %s' % (b['index'], i))
                         if sid is None:
                             continue
                         lines.append('20108|0|%s|%s||%d|2|%s' % (ws, box, pos, sid))
-                        lines.append('20105|0|%s|0|%s|%d|%s|%d|%s' % (ws, ids[i], int(b[2]) - 1, box, pos - 1, b[3]))
-                for b in self.inputs.get(i, []):
-                    # field 3 is the connection flag that the source keeps in the last 20105 field
-                    if b[3] not in ('0', '1') or (b[3] == '1' and b[4] == '1'):
-                        self.report['problems'].append('logic: block %s input %s has field 3 = %s (unknown meaning)' % (i, b[2], b[3]))
-                    if b[4] == '1':
-                        value = unq(b[5])
+                        lines.append('20105|0|%s|0|%s|%d|%s|%d|%s' % (ws, ids[i], int(b['index']) - 1, box, pos - 1,
+                                                                     b['flag']))
+                for b in f['inputs']:
+                    # the connection flag, which the source keeps in the last 20105 field
+                    if b['flag'] not in ('0', '1') or (b['flag'] == '1' and b['kind'] == 'constant'):
+                        self.report['problems'].append('logic: block %s input %s has field 3 = %s (unknown meaning)'
+                                                       % (i, b['index'], b['flag']))
+                    if b['kind'] == 'constant':
+                        value = b['value']
                         if '|' in value:
                             self.report['problems'].append('logic: constant with "|" for block %s left out' % i)
                             continue
-                        lines.append('20111|0|%s|%s||%d|%s' % (ws, ids[i], int(b[2]) - 1, value))   # input index from 0
-                    elif b[4] == '3':
-                        src = ids.get(b[5])
-                        if src is None or len(b) < 7:
-                            self.report['problems'].append('logic: block %s input %s from unknown block %s' % (i, b[2], b[5]))
+                        lines.append('20111|0|%s|%s||%d|%s' % (ws, ids[i], int(b['index']) - 1, value))   # input index from 0
+                    elif b['kind'] == 'block':
+                        src = ids.get(b['block'])
+                        if src is None or b['output'] is None:
+                            self.report['problems'].append('logic: block %s input %s from unknown block %s'
+                                                           % (i, b['index'], b['block']))
                             continue
-                        lines.append('20105|0|%s|0|%s|%d|%s|%d|%s' % (ws, ids[i], int(b[2]) - 1, src, int(b[6]) - 1, b[3]))
-                    elif b[4] != '2':
-                        self.report['problems'].append('logic: block %s input %s has unknown kind %s' % (i, b[2], b[4]))
-                outs = self.outputs.get(i, [])
-                cmds = sorted({k[1] for k in self.commands if k[0] == i}, key=int)
+                        lines.append('20105|0|%s|0|%s|%d|%s|%d|%s' % (ws, ids[i], int(b['index']) - 1, src,
+                                                                     int(b['output']) - 1, b['flag']))
+                    elif b['kind'] != 'object':
+                        self.report['problems'].append('logic: block %s input %s has unknown kind %s'
+                                                       % (i, b['index'], b['raw'][4]))
+                outs = f['outputs']
+                cmds = sorted(f['commands'], key=int)
                 if outs or cmds:
                     box = self.new_id()
                     lines.append('20109|%s|%s|0|KO outputs %s|1050|%d|%d|0' % (box, ws, i, y, len(outs) + len(cmds)))
                     pos = 0
                     for o in outs:
-                        sid = self.obj(o[3], 'output %s of block %s' % (o[2], i))
+                        sid = self.obj(o['object'], 'output %s of block %s' % (o['index'], i))
                         if sid is None:
                             continue
                         pos += 1
-                        lines.append('20110|%s|%s|%s|KO %s|%d|1|%s|0' % (self.new_id(), ws, box, o[3], pos, sid))
-                        lines.append('20105|0|%s|0|%s|%d|%s|%d|0' % (ws, box, pos - 1, ids[i], int(o[2]) - 1))
+                        lines.append('20110|%s|%s|%s|KO %s|%d|1|%s|0' % (self.new_id(), ws, box, o['object'], pos, sid))
+                        lines.append('20105|0|%s|0|%s|%d|%s|%d|0' % (ws, box, pos - 1, ids[i], int(o['index']) - 1))
                     for out in cmds:
                         pos += 1
                         entry = self.new_id()
                         lines.append('20110|%s|%s|%s|Commands %s:%s|%d|1|0|1' % (entry, ws, box, i, out, pos))
                         lines.append('20105|0|%s|0|%s|%d|%s|%d|0' % (ws, box, pos - 1, ids[i], int(out) - 1))
-                        for c in self.commands[(i, out)]:
+                        for c in f['commands'][out]:
                             line = self.command_line(entry, c, i)
                             if line:
                                 lines.append(line)
@@ -566,33 +557,25 @@ def apply_settings(body, records, objects, report, expert_root):
 
 # --------------------------------------------------------------------------- network requests
 
-def network_lines(records, report, next_id, tables=None):
-    """IP requests: runtime 8130 (endpoint) with 8131 (send) / 8132 (receive) segments -> 22700 / 22701."""
-    ends, segs = [], {}
-    for l in records:
-        code = l.split('|', 1)[0]
-        if code == '8130':
-            ends.append(fields(l))
-        elif code in ('8131', '8132'):
-            f = fields(l)
-            segs.setdefault(f[1], []).append((code, f))
+def network_lines(model, report, next_id, tables=None):
+    """IP requests of the model (endpoint with send / receive segments) -> 22700 / 22701."""
+    seg_type = (tables or DEFAULT_TABLES)['model_ip_segment']
     out = []
-    for e in ends:
-        if len(e) != 5 or e[4] != '500000':
-            report['problems'].append('IP request %s: layout %r not seen before; left out' % (e[1], '|'.join(e)[:60]))
+    for e in model['ip_requests']:
+        if len(e['raw']) != 5 or e['raw'][4] != '500000':
+            report['problems'].append('IP request %s: layout %r not seen before; left out' % (e['id'], '|'.join(e['raw'])[:60]))
             continue
         rid = str(next_id)
         next_id += 1
-        host, port = unq(e[2]), unq(e[3])
-        out.append('22700|%s|0|0|Recovered request %s|%s|%s|0||http://%s:%s/||0|||0|0||0|0' % (rid, e[1], host, port, host, port))
-        for code, f in segs.get(e[1], []):
-            typ = (tables or DEFAULT_TABLES)['ip_segment_type'].get((code, f[2]))
-            tail = f[4:]
-            if typ is None or any(t != '0' for t in tail):
-                report['problems'].append('IP request %s: segment %r not supported; left out' % (e[1], '|'.join(f)[:60]))
+        host, port = e['host'], e['port']
+        out.append('22700|%s|0|0|Recovered request %s|%s|%s|0||http://%s:%s/||0|||0|0||0|0' % (rid, e['id'], host, port, host, port))
+        for g in e['segments']:
+            typ = seg_type.get((g['direction'], g['kind']))
+            if typ is None or any(t != '0' for t in g['tail']):
+                report['problems'].append('IP request %s: segment %r not supported; left out' % (e['id'], '|'.join(g['raw'])[:60]))
                 continue
-            data = unq(f[3]) or '0'
-            if code == '8131':
+            data = g['data'] or '0'
+            if g['direction'] == 'send':
                 out.append('22701|1|%s|0||%s|%s|0|0' % (rid, typ, data))
             else:
                 out.append('22701|2|%s|0||%s|%s|0|0|0|0|0' % (rid, typ, data))
@@ -678,28 +661,22 @@ def placeholder_lines(missing, client_xml, object_lines, objects):
 
 # --------------------------------------------------------------------------- project
 
-def list_lines(records, objects, report, first_id):
-    """Runtime lists 4010 (header) / 4011 (entry: object + value) -> source 19001 / 19002. The pairing is one
-    to one in the vendor sample project; the list names are not compiled, so neutral names are written."""
-    heads = [l.split('|') for l in records if l.startswith('4010|')]
-    entries = [l.split('|') for l in records if l.startswith('4011|')]
-    ids, lines, next_id = {}, [], first_id
-    for h in heads:
-        if len(h) != 3 or h[2] != '0':
-            report['problems'].append('list %s: header %s has an unknown form' % (h[1], '|'.join(h)))
-        ids[h[1]] = str(next_id)
-        lines.append('19001|%d|Recovered lists\\List %s|0' % (next_id, h[1]))
+def list_lines(model, objects, report, first_id):
+    """Lists of the model -> source 19001 (list) / 19002 (entry: object + value). The pairing is one to one in the
+    vendor sample project; the list names are not compiled, so neutral names are written."""
+    lines, next_id = [], first_id
+    for lst in model['lists']:
+        lid = str(next_id)
+        lines.append('19001|%d|Recovered lists\\List %s|0' % (next_id, lst['id']))
         next_id += 1
-    for e in entries:
-        lid = ids.get(e[1])
-        if lid is None or len(e) != 8 or e[3:6] != ['0', '1', '1']:
-            report['problems'].append('list entry %s has an unknown form' % '|'.join(e))
-            continue
-        sid = objects.src_of_rt.get(e[6])
+        lst['_source_id'] = lid
+    entries = sorted(((lst, e) for lst in model['lists'] for e in lst['entries']), key=lambda le: le[1]['seq'])
+    for lst, e in entries:
+        sid = objects.src_of_rt.get(e['object'])
         if sid is None:
-            report['problems'].append('list %s refers to object %s, which is not reconstructed' % (e[1], e[6]))
+            report['problems'].append('list %s refers to object %s, which is not reconstructed' % (lst['id'], e['object']))
             continue
-        lines.append('19002|%s|0|0|%s|0|0|%s|0|%s|1' % (lid, e[2], sid, unq(e[7])))
+        lines.append('19002|%s|0|0|%s|0|0|%s|0|%s|1' % (lst['_source_id'], e['index'], sid, e['value']))
     return lines
 
 
@@ -712,14 +689,10 @@ def decimals(fmt, report, what):
     return m.group(1)
 
 
-def archive_lines(records, objects, report, first_id, base_body):
-    """Runtime archives and lists -> source records (pairs from the vendor sample project):
-    4100/4101 data archives -> 16200/16201, 4121/4122 message archives -> 16300/16301,
-    4111 entries of the status list -> 16401 (in the template's status list 16400).
-    Archive names are not compiled; neutral names are written. Returns (lines, handled codes)."""
-    rec = {}
-    for l in records:
-        rec.setdefault(l.split('|', 1)[0], []).append(fields(l))
+def archive_lines(model, objects, report, first_id, base_body):
+    """Archives of the model -> source records (pairs from the vendor sample project): data archives -> 16200 /
+    16201, message archives -> 16300 / 16301, status list entries -> 16401 (in the template's status list 16400).
+    Archive names are not compiled; neutral names are written. Returns (lines, handled runtime codes)."""
     lines, done, next_id = [], set(), first_id
     obj = objects.src_of_rt
 
@@ -730,33 +703,36 @@ def archive_lines(records, objects, report, first_id, base_body):
         return sid
 
     ids = {}
-    for r in rec.get('4100', []):
-        ids[r[1]] = str(next_id)
-        lines.append('16200|%d|Recovered archive %s|%s|%s|1|%s|%s' % (next_id, r[1], r[2], r[3], r[4], r[5]))
+    for a in model['archives']:
+        ids[a['id']] = str(next_id)
+        lines.append('16200|%d|Recovered archive %s|%s|%s|1|%s|%s' % ((next_id, a['id']) + tuple(a['parameters'])))
         next_id += 1
-    for r in rec.get('4101', []):
-        sid = src_obj(r[4], 'archive %s' % r[1])
-        if r[1] in ids and sid:
-            lines.append('16201|0|%s|%s|%s|%s|%s|%s' % (ids[r[1]], unq(r[2]), sid,
-                                                       decimals(unq(r[5]), report, 'archive %s' % r[1]), unq(r[3]), r[6]))
+    members = sorted(((a['id'], m) for a in model['archives'] for m in a['members']), key=lambda am: am[1]['seq'])
+    for aid, m in members:
+        sid = src_obj(m['object'], 'archive %s' % aid)
+        if sid:
+            lines.append('16201|0|%s|%s|%s|%s|%s|%s' % (ids[aid], m['name'], sid,
+                                                       decimals(m['format'], report, 'archive %s' % aid),
+                                                       m['parameter'], m['flag']))
     ids = {}
-    for r in rec.get('4121', []):
-        ids[r[1]] = str(next_id)
-        lines.append('16300|%d|Recovered message archive %s|%s|%s' % (next_id, r[1], r[2], r[3]))
+    for a in model['message_archives']:
+        ids[a['id']] = str(next_id)
+        lines.append('16300|%d|Recovered message archive %s|%s|%s' % ((next_id, a['id']) + tuple(a['parameters'])))
         next_id += 1
-    for r in rec.get('4122', []):
-        if r[1] in ids:
-            lines.append('16301|%d|%s|%s|%s|%s|%s|%s' % (next_id, ids[r[1]], unq(r[3]), unq(r[4]), unq(r[5]), r[6], r[7]))
-            next_id += 1
+    messages = sorted(((a['id'], m) for a in model['message_archives'] for m in a['messages']),
+                      key=lambda am: am[1]['seq'])
+    for aid, m in messages:
+        lines.append('16301|%d|%s|%s|%s|%s|%s|%s' % ((next_id, ids[aid]) + tuple(m['texts']) + tuple(m['parameters'])))
+        next_id += 1
     done |= {'4100', '4101', '4121', '4122'}
     lists = [f for f in hs3_source.records(base_body, '16400')]
-    heads = rec.get('4110', [])
+    heads = model['status_lists']
     if heads and len(lists) == len(heads) == 1:
-        for r in rec.get('4111', []):
-            sid = src_obj(r[3], 'status list entry %s' % unq(r[2]))
+        for e in heads[0]['entries']:
+            sid = src_obj(e['object'], 'status list entry %s' % e['name'])
             if sid:
-                lines.append('16401|0|%s|%s|%s|%s|%s' % (lists[0][1], unq(r[2]), sid,
-                                                         decimals(unq(r[4]), report, 'status list'), unq(r[5])))
+                lines.append('16401|0|%s|%s|%s|%s|%s' % (lists[0][1], e['name'], sid,
+                                                         decimals(e['format'], report, 'status list'), e['parameter']))
         done |= {'4110', '4111'}
     elif heads:
         report['problems'].append('%d status lists in the input, %d in the template; status lists kept from the '
@@ -957,6 +933,10 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
     profile = check_version(records, files, report, allow_unverified_version)
     report['profile'] = {'version': profile['version'], 'verified': profile['verified'] and 'research_case' not in report}
     tables = profile['tables']
+    model = project_model.read(records, profile['version'])     # what the project contains, version-independent
+    report['model'] = project_model.summary(model)
+    for d in model['diagnostics']:
+        report['problems'].append(d)
     base_hs3 = pathlib.Path(base_hs3)
     base_dir = base_hs3.with_suffix('')
     header, base_body = hs3_source.read(base_hs3.read_bytes())
@@ -985,14 +965,14 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
     else:
         report['problems'].append('no blank Expert 4.4 project given (--blank): the system objects come from the '
                                   'sample template, which lacks those added in later Expert versions')
-    objects = Objects(base_body, records, labels, report, system_body, tables)
+    objects = Objects(base_body, model, labels, report, system_body, tables)
     reserved = set()
     if qin:
         reserved = set(quad_project.build(qin['client'], qin['plugin_xml'], qin['plugins'], qin['users'], {},
                                           qin['designs'], templates)[2])
     object_lines = objects.build(preferred, reserved)
     recovered_objects = len(object_lines)
-    aliases = alias_lines(records, objects, report)
+    aliases = alias_lines(model, objects, report)
     # Placeholder policy: QuadClient links to objects the compiled program never contained (they did not work in the
     # original either). 'create' adds neutral internal objects so QuadConfig accepts the project; 'omit' adds none
     # (QuadConfig then reports the slots). Either way they are listed apart from the recovered objects.
@@ -1018,23 +998,23 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
                 % (len(missing), missing))
 
     used = [int(l.split('|')[1]) for l in object_lines + base_body if l.split('|')[1].isdigit()]
-    logic = Logic(records, objects, report, (max(used) // 10000 + 1) * 10000)
+    logic = Logic(model, objects, report, (max(used) // 10000 + 1) * 10000)
     logic_lines = logic.build()
     report['reconstructed']['logic_blocks'] = len(logic.inst)
     report['reconstructed']['logic_sheets'] = sum(1 for l in logic_lines if l.startswith('20100|'))
-    modules = sorted({f[2] for f in logic.inst.values()}, key=int)
+    modules = sorted({f['module'] for f in logic.inst.values()}, key=int)
     report['logic_modules_used'] = modules
 
-    net = network_lines(records, report, logic.next_id + 10000, tables)
+    net = network_lines(model, report, logic.next_id + 10000, tables)
     report['reconstructed']['ip_requests'] = sum(1 for l in net if l.startswith('22700|'))
 
     kept = [l for l in base_body if l.split('|', 1)[0] not in SAMPLE_CONTENT]
     page, background = start_page(base_body)
-    users = user_lines(records, page.split('|')[1] if page else None, net_next_id(net, logic), report, tables)
+    users = user_lines(model, page.split('|')[1] if page else None, net_next_id(net, logic), report, tables)
     if users:
         kept += [page, background] + users
     used = [int(l.split('|')[1]) for l in object_lines + logic_lines + net + users if l.split('|')[1].isdigit()]
-    lists = list_lines(records, objects, report, (max(used) // 10000 + 2) * 10000)
+    lists = list_lines(model, objects, report, (max(used) // 10000 + 2) * 10000)
     report['reconstructed']['lists'] = sum(1 for l in lists if l.startswith('19001|'))
     # Object records go where the template had its first object record, so runtime numbering is by file order.
     first = next((i for i, l in enumerate(kept) if l.split('|', 1)[0] > '11000'), len(kept))
@@ -1045,7 +1025,7 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
     if order:
         body = [order if l.startswith('10002|') else l for l in body]
     handled_settings = apply_settings(body, records, objects, report, expert_root)
-    arch, handled_arch = archive_lines(records, objects, report, (max(used) // 10000 + 3) * 10000, base_body)
+    arch, handled_arch = archive_lines(model, objects, report, (max(used) // 10000 + 3) * 10000, base_body)
     if '4111' in handled_arch:
         body = [l for l in body if not l.startswith('16401|')]
     insert_by_code(body, arch)
@@ -1220,7 +1200,7 @@ def unknown_records(records, left_out, objects, profile):
         c = l.split('|', 1)[0]
         if c in left_out and c not in MODULE_RECORDS:
             by.setdefault(c, []).append(l)
-    known = {f[1] for f in objects.runtime}
+    known = {o['id'] for o in objects.runtime}
     out = {}
     for c, lines in sorted(by.items(), key=lambda x: int(x[0]) if x[0].isdigit() else 0):
         rows = [fields(l) for l in lines]

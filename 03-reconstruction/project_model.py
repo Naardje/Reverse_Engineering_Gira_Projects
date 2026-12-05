@@ -1,0 +1,275 @@
+#!/usr/bin/env python3
+"""Version-independent model of a compiled HomeServer project: what the project contains, not how one Expert
+version encodes it.
+
+    runtime records --(reader of a mapping profile)--> model --(writer of a mapping profile)--> HS3 source
+
+The reader below is the one for Expert 4.4 runtimes. It names what is known (objects, aliases, status slots,
+lists, logic, archives, IP requests, users) and keeps what is not understood:
+  * values whose meaning is not known are kept under 'unmapped' with their runtime position;
+  * records whose form differs from every observed one are not modelled but listed in 'diagnostics';
+  * record families the model does not cover yet (settings, design, visualisation, ...) stay in 'records' as
+    they are, so nothing is lost; the generator handles those families directly from the records.
+
+Datatype names are descriptive names chosen from the value ranges Expert compiles (not Gira's names).
+
+  python3 project_model.py DECODED|PRG.DAT|HST [-o model.json]     write the model (it holds project data: keep it private)
+  python3 project_model.py --self-test
+"""
+import argparse
+import json
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / '02-decoding'))
+import prg_decode  # noqa: E402
+
+SCHEMA = 'gira-project-model'
+SCHEMA_VERSION = 1
+GENERATED_MIN = 1000000000            # runtime IDs of objects and logic that QuadConfig generates on compile
+
+# Expert 4.4 runtime datatype code -> model datatype (descriptive, from the compiled value ranges).
+DATATYPES_44 = {1: 'bit', 2: 'percent8', 4: 'float16', 10: 'uint8', 14: 'uint31', 16: 'dim4', 22: 'text14'}
+# Expert 4.4 runtime command kind (6005 field 4) -> model action.
+COMMANDS_44 = {'1': 'set_value', '2': 'copy_object', '4': 'valueless_4', '5': 'valueless_5'}
+
+MODELLED_44 = ('4000', '4002', '4005', '4010', '4011', '4100', '4101', '4110', '4111', '4121', '4122',
+               '6001', '6003', '6004', '6005', '8005', '8130', '8131', '8132')
+
+
+def fields(line):
+    f, ok = prg_decode.split_record(line)
+    if not ok:
+        raise ValueError('unbalanced quotes in record %r' % line[:60])
+    return f
+
+
+def unq(v):
+    return prg_decode.unquote(v)
+
+
+def read_44(records):
+    """Model of an Expert 4.4 runtime (record lines as decoded by step 02)."""
+    rec = {}
+    for l in records:
+        rec.setdefault(l.split('|', 1)[0], []).append(l)
+    diag = []
+    m = {'schema': SCHEMA, 'schema_version': SCHEMA_VERSION, 'read_with': 'expert-4.4',
+         'objects': [], 'generated_objects': 0, 'status_slots': [], 'aliases': [], 'lists': [],
+         'logic': {'instances': [], 'generated_instances': 0}, 'archives': [], 'message_archives': [],
+         'status_lists': [], 'ip_requests': [], 'hs_users': [], 'diagnostics': diag}
+
+    # --- communication objects
+    rows = [fields(l) for l in rec.get('4000', [])]
+    for f in sorted(rows, key=lambda f: int(f[1])):
+        if int(f[1]) >= GENERATED_MIN:
+            m['generated_objects'] += 1
+            continue
+        m['objects'].append({
+            'id': f[1], 'kind': {'1': 'external', '2': 'internal'}.get(f[2], 'unknown:' + f[2]),
+            'datatype': DATATYPES_44.get(int(f[3]), 'unknown:' + f[3]), 'group_address': unq(f[4]),
+            'initial': unq(f[5]), 'minimum': unq(f[6]), 'maximum': unq(f[7]), 'step': unq(f[8]),
+            'value_list': unq(f[9]).split('_') if unq(f[9]) != '' else [],
+            'flags': f[10:14], 'remanent_key': f[19], 'gateway': f[20:22],
+            'unmapped': {str(k): f[k] for k in range(14, 19) if (unq(f[k]) != '' if k < 18 else f[k] != '0')}})
+    slots = rec.get('4005', [])
+    if slots:
+        m['status_slots'] = fields(slots[0])[1:]
+    for l in rec.get('4002', []):
+        f = fields(l)
+        m['aliases'].append({'owner': f[1], 'group_address': unq(f[2])})
+
+    # --- lists (header 4010, entries 4011)
+    lists = {}
+    for l in rec.get('4010', []):
+        h = l.split('|')
+        if len(h) != 3 or h[2] != '0':
+            diag.append('list %s: header %s has an unknown form' % (h[1], l))
+        lists[h[1]] = {'id': h[1], 'entries': []}
+        m['lists'].append(lists[h[1]])
+    for n, l in enumerate(rec.get('4011', [])):
+        e = l.split('|')
+        if e[1] not in lists or len(e) != 8 or e[3:6] != ['0', '1', '1']:
+            diag.append('list entry %s has an unknown form' % l)
+            continue
+        lists[e[1]]['entries'].append({'index': e[2], 'object': e[6], 'value': unq(e[7]), 'seq': n})
+
+    # --- logic
+    inst = {}
+    for code in ('6001', '6003', '6004', '6005'):
+        for l in rec.get(code, []):
+            f = fields(l)
+            if int(f[1]) >= GENERATED_MIN:
+                if code == '6001':
+                    m['logic']['generated_instances'] += 1
+                continue
+            if code == '6001':
+                inst[f[1]] = {'id': f[1], 'module': f[2], 'unmapped': {str(k): f[k] for k in range(3, len(f))},
+                              'inputs': [], 'outputs': [], 'commands': {}}
+                m['logic']['instances'].append(inst[f[1]])
+                continue
+            i = inst.get(f[1])
+            if i is None:
+                diag.append('logic: %s for unknown block %s' % (code, f[1]))
+                continue
+            if code == '6003':
+                kind = {'1': 'constant', '2': 'object', '3': 'block'}.get(f[4], 'unknown:' + f[4])
+                b = {'index': f[2], 'flag': f[3], 'kind': kind, 'raw': f}
+                if kind == 'constant':
+                    b['value'] = unq(f[5])
+                elif kind == 'object':
+                    b['object'] = f[5]
+                elif kind == 'block':
+                    b['block'] = f[5]
+                    b['output'] = f[6] if len(f) > 6 else None
+                i['inputs'].append(b)
+            elif code == '6004':
+                i['outputs'].append({'index': f[2], 'object': f[3]})
+            else:
+                c = {'output': f[2], 'raw': f}
+                if len(f) >= 6 and f[3] == '1' and f[4] in COMMANDS_44:
+                    c.update({'action': COMMANDS_44[f[4]], 'object': f[5]})
+                    if c['action'] == 'set_value' and len(f) >= 7:
+                        c['value'] = unq(f[6])
+                    elif c['action'] == 'copy_object' and len(f) >= 7:
+                        c['value_object'] = f[6]
+                else:
+                    c['action'] = 'unknown'
+                i['commands'].setdefault(f[2], []).append(c)
+
+    # --- archives
+    rows = {c: [fields(l) for l in rec.get(c, [])] for c in ('4100', '4101', '4110', '4111', '4121', '4122')}
+    arch = {}
+    for r in rows['4100']:
+        arch[r[1]] = {'id': r[1], 'parameters': r[2:6], 'members': []}
+        m['archives'].append(arch[r[1]])
+    for n, r in enumerate(rows['4101']):
+        if r[1] in arch:
+            arch[r[1]]['members'].append({'name': unq(r[2]), 'object': r[4], 'format': unq(r[5]),
+                                          'parameter': unq(r[3]), 'flag': r[6], 'seq': n})
+        else:
+            diag.append('archive member of unknown archive %s (object %s)' % (r[1], r[4]))
+    marc = {}
+    for r in rows['4121']:
+        marc[r[1]] = {'id': r[1], 'parameters': r[2:4], 'messages': []}
+        m['message_archives'].append(marc[r[1]])
+    for n, r in enumerate(rows['4122']):
+        if r[1] in marc:
+            marc[r[1]]['messages'].append({'texts': [unq(r[3]), unq(r[4]), unq(r[5])], 'parameters': r[6:8],
+                                           'seq': n})
+        else:
+            diag.append('message of unknown message archive %s' % r[1])
+    if rows['4110']:
+        m['status_lists'] = [{'id': r[1], 'entries': []} for r in rows['4110']]
+        for n, r in enumerate(rows['4111']):
+            m['status_lists'][0]['entries'].append({'name': unq(r[2]), 'object': r[3], 'format': unq(r[4]),
+                                                    'parameter': unq(r[5]), 'list': r[1], 'seq': n})
+
+    # --- IP requests
+    segs = {}
+    for l in records:                                  # segments in record order (send and receive interleaved)
+        if l.startswith(('8131|', '8132|')):
+            f = fields(l)
+            segs.setdefault(f[1], []).append(f)
+    for l in rec.get('8130', []):
+        e = fields(l)
+        req = {'id': e[1], 'host': unq(e[2]) if len(e) > 2 else '', 'port': unq(e[3]) if len(e) > 3 else '',
+               'unmapped': {str(k): e[k] for k in range(4, len(e))}, 'raw': e, 'segments': []}
+        for f in segs.get(e[1], []):
+            req['segments'].append({'direction': 'send' if f[0] == '8131' else 'receive', 'kind': f[2],
+                                    'data': unq(f[3]) if len(f) > 3 else '', 'tail': f[4:], 'raw': f})
+        m['ip_requests'].append(req)
+
+    # --- HomeServer users (permission fields keyed by their Expert 4.4 runtime position: semantics partly unknown)
+    for l in rec.get('8005', []):
+        r = fields(l)
+        u = {'id': r[1], 'raw_length': len(r)}
+        if len(r) >= 25:
+            u.update({'login': unq(r[2]), 'name': unq(r[3]), 'password': unq(r[4]), 'pin': unq(r[18]),
+                      'fields_44': {str(k): r[k] for k in range(5, len(r)) if k != 18}})
+        m['hs_users'].append(u)
+
+    m['records'] = [l for l in records if l.split('|', 1)[0] not in MODELLED_44]
+    return m
+
+
+READERS = {'4.4': read_44}
+
+
+def read(records, version='4.4'):
+    if version not in READERS:
+        raise KeyError('no model reader for Expert %s' % version)
+    return READERS[version](records)
+
+
+def summary(m):
+    return {'objects': len(m['objects']), 'generated_objects': m['generated_objects'], 'aliases': len(m['aliases']),
+            'lists': len(m['lists']), 'logic_instances': len(m['logic']['instances']),
+            'archives': len(m['archives']), 'message_archives': len(m['message_archives']),
+            'ip_requests': len(m['ip_requests']), 'hs_users': len(m['hs_users']),
+            'records_not_modelled': len(m['records']), 'diagnostics': len(m['diagnostics'])}
+
+
+def run_self_test():
+    """Synthetic records only."""
+    obj = lambda i, k, t, ga='', vl='', key='0': '|'.join(
+        ['4000', str(i), k, str(t), '"%s"' % ga, '"0"', '"0"', '"1"', '"0"', '"%s"' % vl, '0', '0', '0', '1',
+         '""', '""', '""', '""', '0', key, '1', '1'])
+    records = [obj(2, '1', 1, '1/1/1', 'a_b', '7'), obj(1, '2', 14), obj(1000000001, '2', 1),
+               '4002|2|"1/1/9"', '4005|1|2|0',
+               '4010|1|0', '4011|1|1|0|1|1|2|"5"', '4011|1|2|9|9|9|2|"x"',
+               '6001|10|9001|0|0', '6003|10|1|0|2|2', '6003|10|2|1|1|"3"', '6001|11|9001|0|0', '6003|11|1|0|3|10|1',
+               '6004|10|1|1', '6005|10|1|1|1|2|"4"', '6005|10|1|1|2|2|1', '6005|10|1|1|7|2', '6001|1000000005|9|0|0',
+               '8130|1|"h"|"80"|500000', '8131|1|1|"GET"|0', '8005|3|"u"|"n"|"p"' + '|0' * 13 + '|"1234"' + '|0' * 7,
+               '8999|1|2']
+    m = read(records)
+    o = {x['id']: x for x in m['objects']}
+    i10 = m['logic']['instances'][0]
+    cmds = i10['commands']['1']
+    checks = [
+        ('objects in runtime-ID order, generated ones counted apart', [x['id'] for x in m['objects']] == ['1', '2']
+         and m['generated_objects'] == 1),
+        ('datatype and kind named', o['2']['kind'] == 'external' and o['2']['datatype'] == 'bit'
+         and o['1']['datatype'] == 'uint31'),
+        ('value list and remanent key', o['2']['value_list'] == ['a', 'b'] and o['2']['remanent_key'] == '7'),
+        ('alias and status slots', m['aliases'] == [{'owner': '2', 'group_address': '1/1/9'}]
+         and m['status_slots'] == ['1', '2', '0']),
+        ('list entry of unknown form is a diagnostic, not modelled', len(m['lists'][0]['entries']) == 1
+         and any('unknown form' in d for d in m['diagnostics'])),
+        ('logic inputs: object, constant, block', [b['kind'] for b in i10['inputs']] == ['object', 'constant']
+         and m['logic']['instances'][1]['inputs'][0]['block'] == '10' and m['logic']['generated_instances'] == 1),
+        ('commands: set, copy, unknown kind kept', [c['action'] for c in cmds] == ['set_value', 'copy_object', 'unknown']
+         and cmds[0]['value'] == '4' and cmds[1]['value_object'] == '1'),
+        ('IP request with its segment', m['ip_requests'][0]['host'] == 'h'
+         and m['ip_requests'][0]['segments'][0]['direction'] == 'send'),
+        ('user with PIN', m['hs_users'][0]['pin'] == '1234' and m['hs_users'][0]['login'] == 'u'),
+        ('families not modelled kept as records', m['records'] == ['8999|1|2']),
+    ]
+    for name, ok in checks:
+        print('%s %s' % ('ok  ' if ok else 'FAIL', name))
+    return 0 if all(ok for _, ok in checks) else 1
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    ap.add_argument('source', nargs='?')
+    ap.add_argument('-o', '--output', help='write the model as JSON (holds project data: keep it private)')
+    ap.add_argument('--self-test', action='store_true')
+    a = ap.parse_args(argv)
+    if a.self_test:
+        return run_self_test()
+    if not a.source:
+        ap.error('source required')
+    import prg_to_hs3
+    records, files, info = prg_to_hs3.load_source(a.source)
+    m = read(records)
+    if a.output:
+        with open(a.output, 'x', encoding='utf-8') as fh:
+            json.dump(m, fh, indent=1, ensure_ascii=False)
+    print(json.dumps(summary(m), indent=1))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
