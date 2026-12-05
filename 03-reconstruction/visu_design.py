@@ -75,27 +75,50 @@ def languages(expert_root):
             if len(f) >= 3 and f[0] == 'LNG']
 
 
-def detect(records, expert_root):
+def supplied_design(design, design_dirs):
+    """client.hsc of a design folder the user supplied (--design-dir): a folder holding client.hsc, or a folder
+    of such folders (a project folder, Expert's designs/<lang>), whose client.hsc names the design (type 1 field 1;
+    the folder name may differ). None when no supplied folder holds it."""
+    for d in design_dirs or ():
+        d = pathlib.Path(d)
+        for hsc in [d / 'client.hsc'] + sorted(d.glob('*/client.hsc')):
+            if not hsc.is_file():
+                continue
+            head = read_hsc(hsc).get('1', [])
+            if head and head[0] and head[0][0].upper() == design.upper():
+                return hsc
+    return None
+
+
+def detect(records, expert_root, design_dirs=()):
     """Design name and project language of the compiled project: the design comes from 8012, the language
-    is the one whose installed design texts (client.hsc type 900) match the runtime texts (8043).
+    is the one whose installed design texts (client.hsc type 900) match the runtime texts (8043). A design the
+    user supplied (design_dirs) is used before an installed one; its language is still told by the installed
+    designs, as its own texts are the project's.
     Returns (design, title, language code, language name, hsc path) or None when no design is compiled."""
     heads = [split(l) for l in records if l.startswith('8012|')]
     if not heads:
         return None
     design, title = unq(heads[0][2]), unq(heads[0][3])
     texts = {(f[2], unq(f[3])) for f in (split(l) for l in records if l.startswith('8043|')) if f[1] == heads[0][1]}
+    own = supplied_design(design, design_dirs)
     best = None
     for code, name in languages(expert_root) if expert_root else []:
         # a project's own copy of a standard design may carry a language suffix (D1024V_EN = English D1024V)
         base = design[:-3] if design.upper().endswith('_' + code.upper()) else design
-        hsc = pathlib.Path(expert_root, 'designs', code, base, 'client.hsc')
-        if not hsc.exists():
-            continue
-        d = read_hsc(hsc)
-        score = len(texts & {(f[0], f[1]) for f in d.get('900', []) if len(f) >= 2})
-        score += 1 if any(len(f) >= 2 and f[1] == title for f in d.get('1', [])) else 0
-        if best is None or score > best[0]:
-            best = (score, code, name, hsc)
+        hscs = [pathlib.Path(expert_root, 'designs', code, base, 'client.hsc')]
+        if own is not None:          # language only: every installed design of the language counts
+            hscs = sorted(pathlib.Path(expert_root, 'designs', code).glob('*/client.hsc'))
+        for hsc in hscs:
+            if not hsc.exists():
+                continue
+            d = read_hsc(hsc)
+            score = len(texts & {(f[0], f[1]) for f in d.get('900', []) if len(f) >= 2})
+            score += 1 if any(len(f) >= 2 and f[1] == title for f in d.get('1', [])) else 0
+            if best is None or score > best[0]:
+                best = (score, code, name, hsc)
+    if own is not None:
+        return design, title, best[1] if best else None, best[2] if best else None, own
     if best is None:
         return design, title, None, None, None
     return design, title, best[1], best[2], best[3]

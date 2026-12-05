@@ -107,10 +107,17 @@ class Workflow:
     # --- stages
     def generated(self):
         a = self.a
+        # what the input needs from outside (design, logic modules): shown first, so a user can stop and supply it
+        need = prg_to_hs3.requirements(a.input, a.expert, getattr(a, 'design_dir', None) or (),
+                                       getattr(a, 'hsl_dir', None) or ())
+        for ask in need['asks']:
+            print('%-22s %-12s %s' % ('needs', 'optional', ask))
         self.report = prg_to_hs3.generate(a.input, a.base, a.out, a.name, a.expert, a.templates, a.blank,
                                           a.allow_damaged_input, a.allow_unverified_version, a.placeholders,
-                                          getattr(a, 'names', 'observed'), getattr(a, 'lang', 'en'))
+                                          getattr(a, 'names', 'observed'), getattr(a, 'lang', 'en'),
+                                          getattr(a, 'design_dir', None) or (), getattr(a, 'hsl_dir', None) or ())
         self.report.pop('semantics_model', None)
+        self.report['requirements'] = need
         self.report['workflow'] = {'input': str(a.input), 'reference': str(self.reference().resolve()),
                                    'mode': getattr(a, 'mode', 'wine'), 'name': a.name,
                                    'out': str(pathlib.Path(a.out).resolve())}
@@ -254,6 +261,10 @@ def parser():
                     help='with --resume: Expert\'s check (Check / Prüfen) reported no errors')
     ap.add_argument('--names', choices=prg_to_hs3.NAME_POLICIES, default='observed')
     ap.add_argument('--lang', default='en')
+    ap.add_argument('--design-dir', action='append', default=[],
+                    help='design folder the user supplies (see prg_to_hs3.py --needs); repeatable')
+    ap.add_argument('--hsl-dir', action='append', default=[],
+                    help='folder of logic module files <ID>_<name>.hsl the user supplies; repeatable')
     ap.add_argument('--stop-after', choices=RUN_STAGES)
     ap.add_argument('--accept', help='file of reviewed and accepted audit findings')
     ap.add_argument('--placeholders', choices=prg_to_hs3.PLACEHOLDER_POLICIES, default='create')

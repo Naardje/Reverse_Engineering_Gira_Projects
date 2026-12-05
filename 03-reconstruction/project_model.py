@@ -43,7 +43,8 @@ ARCHIVE_COMMANDS_44 = {'1': 'data_archive', '2': 'message_archive', '3': 'camera
 
 MODELLED_44 = ('4000', '4002', '4005', '4010', '4011', '4100', '4101', '4110', '4111', '4121', '4122',
                '6001', '6003', '6004', '6005', '8005', '8115', '8116', '8117', '8130', '8131', '8132',
-               '1040', '8024', '8090', '8091', '8092', '8093', '8094')
+               '1040', '8024', '8090', '8091', '8092', '8093', '8094',
+               '8140', '8141', '8150', '8151')
 
 
 def fields(line):
@@ -76,6 +77,13 @@ def command(f):
             c['archive'] = f[5]
         if c['action'] == 'message_archive':
             c['message'] = f[6] if len(f) >= 7 else None
+    elif len(f) >= 6 and f[3] == '2' and f[4] == '1':
+        # class 2 kind 1: run a list (sequence); the list's runtime number (Gira demo project, experiments.py
+        # ip_telegram list_command)
+        c.update({'action': 'run_list', 'list': f[5]})
+    elif len(f) >= 6 and f[3] == '8' and f[4] == '5':
+        # class 8 kind 5: send an IP telegram; the telegram's runtime number (8140; experiments.py ip_telegram)
+        c.update({'action': 'ip_send', 'telegram': f[5]})
     else:
         c['action'] = 'unknown'
     return c
@@ -91,7 +99,7 @@ def read_44(records):
          'objects': [], 'generated_objects': 0, 'status_slots': [], 'aliases': [], 'lists': [],
          'logic': {'instances': [], 'generated_instances': 0}, 'archives': [], 'message_archives': [],
          'status_lists': [], 'ip_requests': [], 'hs_users': [], 'command_lists': [], 'cameras': [], 'camera_archives': [],
-         'diagrams': [], 'diagnostics': diag}
+         'diagrams': [], 'ip_send': [], 'ip_receive': [], 'diagnostics': diag}
 
     # --- communication objects
     rows = [fields(l) for l in rec.get('4000', [])]
@@ -123,10 +131,16 @@ def read_44(records):
         m['lists'].append(lists[h[1]])
     for n, l in enumerate(rec.get('4011', [])):
         e = l.split('|')
-        if e[1] not in lists or len(e) != 8 or e[3:6] != ['0', '1', '1']:
+        # an entry is list|index|0|<command> (the 6005 command layout from the class on): object value
+        # commands '1|1|obj|value', or another command such as an IP telegram '8|5|n' (Gira demo project)
+        if e[1] in lists and len(e) == 8 and e[3:6] == ['0', '1', '1']:
+            lists[e[1]]['entries'].append({'index': e[2], 'object': e[6], 'value': unq(e[7]), 'seq': n})
+            continue
+        c = command(e[:3] + e[4:]) if len(e) >= 7 and e[3] == '0' else {'action': 'unknown'}
+        if e[1] not in lists or c['action'] in ('unknown', 'set_value', 'set_text'):
             diag.append('list entry %s has an unknown form' % l)
             continue
-        lists[e[1]]['entries'].append({'index': e[2], 'object': e[6], 'value': unq(e[7]), 'seq': n})
+        lists[e[1]]['entries'].append({'index': e[2], 'command': c, 'seq': n})
 
     # --- logic
     inst = {}
@@ -205,6 +219,21 @@ def read_44(records):
             continue
         m['camera_archives'].append({'id': f[1], 'keys': [unq(f[2]), unq(f[3]), unq(f[4])], 'camera': f[5],
                                      'number': f[6], 'parameters': [f[7], f[8]], 'size': f[9]})
+
+    # --- IP telegrams: to send (8140 header, 8141 parts with the same number) and to receive (8150, 8151); raw
+    # fields, the source mapping is in prg_to_hs3.ip_telegram_lines (experiments.py ip_telegram)
+    for head, part, key in (('8140', '8141', 'ip_send'), ('8150', '8151', 'ip_receive')):
+        tel = {}
+        for l in rec.get(head, []):
+            f = fields(l)
+            tel[f[1]] = {'id': f[1], 'fields': f, 'parts': []}
+            m[key].append(tel[f[1]])
+        for l in rec.get(part, []):
+            f = fields(l)
+            if f[1] not in tel:
+                diag.append('IP telegram part %s without its telegram' % l)
+                continue
+            tel[f[1]]['parts'].append(f)
 
     # --- diagrams: one diagram is five runtime records 8090-8094 with the same number (raw fields; the source
     # mapping is in prg_to_hs3.DIAGRAM_FIELDS)

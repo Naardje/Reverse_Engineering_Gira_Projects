@@ -179,6 +179,18 @@ class Objects:
         self.kind_of_src = {}
         self.lines = []
 
+    @staticmethod
+    def system_line(sysrec, rt):
+        """A matched template system object, with the runtime object's group address, flags and gateway when it
+        has any: system objects can carry a group address (a Gira demo project, runtime 4000 fields 4, 20, 21);
+        the template rows stop at field 13, so the fields are appended as in an ordinary 11001 row."""
+        if rt['group_address'] == '' and all(g in ('', '0') for g in rt['gateway']):
+            return sysrec
+        key = rt['remanent_key']
+        rec = list(sysrec[:14]) + [''] * max(0, 14 - len(sysrec))
+        return rec + [rt['group_address']] + list(rt['flags']) + [
+            '1' if key not in ('0', '') else '0', key if key not in ('', '0') else '0'] + list(rt['gateway'])
+
     def build(self, preferred_ids, reserved=()):
         """preferred_ids: runtime ID -> source ID the QuadClient registers use (tags). reserved: IDs the QuadClient
         project links to; a newly allocated ID never takes one, so a link cannot silently reach another object."""
@@ -202,7 +214,7 @@ class Objects:
             self.src_of_rt[rt['id']] = sysrec[1]
             self.kind_of_src[sysrec[1]] = '11001'
             taken.add(int(sysrec[1]))
-            self.lines.append('|'.join(sysrec))
+            self.lines.append('|'.join(self.system_line(sysrec, rt)))
         # A preferred ID (QuadClient tag) is used only when it is unique and not a system object's ID; otherwise
         # the object gets a free ID and the QuadClient link to it is reported as broken.
         self.collisions = []
@@ -395,6 +407,12 @@ class Logic:
         if c['action'] == 'camera_archive':
             # source target class 2 names the camera archive (experiments.py cameras, camera_command)
             return '20200|%s|0|2|%s' % (entry, ARCHIVE_REF % (c['action'], c.get('camera'), ''))
+        if c['action'] == 'ip_send':
+            # source type 11 names the IP telegram (22500) in field 5 (Gira demo project, experiments.py ip_telegram)
+            return '20200|%s|0|11|0|%s|0' % (entry, ARCHIVE_REF % (c['action'], c.get('telegram'), ''))
+        if c['action'] == 'run_list':
+            # source type 7 names the list (19001) in field 4 (experiments.py ip_telegram list_command)
+            return '20200|%s|0|7|%s|0' % (entry, ARCHIVE_REF % (c['action'], c.get('list'), ''))
         commands = self.objects.tables['model_command']    # model action -> 20200 (operation, entry type)
         if c['action'] not in commands:
             self.report['problems'].append('logic: command %s has an unknown form' % text)
@@ -916,6 +934,16 @@ def list_lines(model, objects, report, ids):
         lst['_source_id'] = lid
     entries = sorted(((lst, e) for lst in model['lists'] for e in lst['entries']), key=lambda le: le[1]['seq'])
     for lst, e in entries:
+        c = e.get('command')
+        if c is not None:
+            if c['action'] != 'ip_send':
+                report['problems'].append('list %s: entry command %s is not supported; left out'
+                                          % (lst['id'], '|'.join(c['raw'])))
+                continue
+            # entry type 11 names the IP telegram in field 8 (Gira demo project, experiments.py ip_telegram)
+            lines.append('19002|%s|0|11|%s|0|0|0|%s|0' % (lst['_source_id'], e['index'],
+                                                          ARCHIVE_REF % ('ip_send', c['telegram'], '')))
+            continue
         sid = objects.src_of_rt.get(e['object'])
         if sid is None:
             report['problems'].append('list %s refers to object %s, which is not reconstructed' % (lst['id'], e['object']))
@@ -1040,11 +1068,15 @@ def resolve_archive_refs(lines, refs, report):
             out.append(line.replace(m.group(0), '%s|0|0' % refs['archives'][rid]))
         elif action == 'camera_archive' and rid in refs.get('camera_archives', {}):
             out.append(line.replace(m.group(0), refs['camera_archives'][rid]))
-        elif action == 'message_archive' and (rid, number) in refs['messages']:
+        elif action == 'ip_send' and rid in refs.get('ip_telegrams', {}):
+            out.append(line.replace(m.group(0), refs['ip_telegrams'][rid]))
+        elif action == 'run_list' and rid in refs.get('lists', {}):
+            out.append(line.replace(m.group(0), refs['lists'][rid]))
+        elif action == 'message_archive' and (rid, number) in refs.get('messages', {}):
             out.append(line.replace(m.group(0), '%s|1|%s' % (refs['message_archives'][rid], refs['messages'][(rid, number)])))
         else:
-            report['problems'].append('logic: command on %s %s%s refers to an archive that is not reconstructed; left '
-                                      'out' % (action.replace('_', ' '), rid, (' message ' + number) if number else ''))
+            report['problems'].append('command on %s %s%s refers to a target that is not reconstructed; left out'
+                                      % (action.replace('_', ' '), rid, (' message ' + number) if number else ''))
     return out
 
 
@@ -1150,18 +1182,21 @@ def status_slot_line(template, slots, src_of_rt, existing, report):
     return '|'.join(head + [x if x != '' else '0' for x in v])
 
 
-def apply_design(body, records, files, report, expert_root, first_id, objects):
+def apply_design(body, records, files, report, expert_root, first_id, objects, design_dirs=()):
     """Rebuild the visualisation design from the runtime (see visu_design.py). Returns (body, handled codes,
     (installed design folder, design name, extra image files) or None)."""
-    det = visu_design.detect(records, expert_root) if expert_root else None
+    det = visu_design.detect(records, expert_root, design_dirs) if expert_root else None
     if det is None:
         if any(l.startswith('8012|') for l in records):
             report['problems'].append('design: no Expert installation given (--expert); template design kept')
         return body, set(), None
     design, title, lang, lang_name, hsc = det
     if hsc is None:
-        report['problems'].append('design %s is not installed in this Expert version; template design kept' % design)
+        report['problems'].append('design %s (%s) is not installed in this Expert version and was not supplied; '
+                                  'template design kept. Supply its folder with --design-dir (prg_to_hs3.py --needs '
+                                  'lists what the input needs)' % (design, title))
         return body, set(), None
+    supplied = not str(hsc).startswith(str(pathlib.Path(expert_root)))
     lines, used, maps = visu_design.design_lines(records, design, hsc, first_id, report)
     pages, backgrounds, page_ids = visu_design.qc_pages(records, design, maps, objects.src_of_rt,
                                                         maps['next_id'] + 1000, report)
@@ -1174,7 +1209,8 @@ def apply_design(body, records, files, report, expert_root, first_id, objects):
         report['reconstructed']['visu_pages'] = len(page_ids)
     insert_by_code(body, lines + pages)
     _set(body, '10009', {6: lang_name}, report, 'project language')
-    report['reconstructed']['design'] = {'name': design, 'language': lang}
+    report['reconstructed']['design'] = {'name': design, 'language': lang,
+                                         'source': 'supplied' if supplied else 'installed'}
     extra = design_images(used, files, pathlib.Path(hsc).parent / 'ico', report)
     # Expert compiles the design title (8012) from the project's own client.hsc, which may be older than the
     # installed one; the compiled title is written back into the copy
@@ -1198,6 +1234,89 @@ def apply_design(body, records, files, report, expert_root, first_id, objects):
 def net_next_id(net, logic):
     used = [int(l.split('|')[1]) for l in net if l.split('|')[1].isdigit()]
     return max(used + [logic.next_id + 10000]) + 1000
+
+
+def supplied_modules(hsl_dirs):
+    """{module ID: {'path', 'name', 'rows'}} of the logic module files the user supplied (--hsl-dir): files named
+    <ID>_<name>.hsl, as Expert names them in hs_logic and in its logic folder."""
+    out = {}
+    for d in hsl_dirs or ():
+        for f in sorted(pathlib.Path(d).glob('*.hsl')) + sorted(pathlib.Path(d).glob('*.HSL')):
+            mid = f.name.split('_', 1)[0]
+            if mid.isdigit() and mid not in out:
+                mod = logic_library.parse_hsl(mid, f.read_bytes().decode('latin-1'), f.name)
+                out[mid] = {'path': f, 'name': mod['name'], 'rows': mod['rows']}
+    return out
+
+
+def requirements(source, expert_root=None, design_dirs=(), hsl_dirs=()):
+    """What the input needs from outside before it is converted: its visualisation design (8012) and the logic
+    modules it uses (6001) that this Expert installation does not hold. Each item says whether it is installed,
+    supplied (design_dirs / hsl_dirs) or missing; a missing one can be supplied, otherwise the generator rebuilds
+    what the input allows (logic module: a candidate from the compiled definition; design: the template design)."""
+    records, files, _ = load_source(source)
+    out = {'tool': TOOL, 'tool_version': TOOL_VERSION, 'design': None, 'logic_modules': []}
+    head = next((fields(l) for l in records if l.startswith('8012|')), None)
+    if head is not None:
+        design, title = unq(head[2]), unq(head[3])
+        det = visu_design.detect(records, expert_root, design_dirs) if expert_root else None
+        hsc = det[4] if det else None
+        state = 'unknown (no --expert)' if not expert_root else 'missing' if hsc is None else \
+            'installed' if str(hsc).startswith(str(pathlib.Path(expert_root))) else 'supplied'
+        prefix = design.upper() + '/'
+        out['design'] = {'name': design, 'title': title, 'state': state,
+                         'client_hsc': str(hsc) if state == 'supplied' else None,
+                         'images_in_input': sum(1 for k in files if k.upper().startswith(prefix)),
+                         'ask': None if state in ('installed', 'supplied') else
+                         'supply the design folder "%s" (with client.hsc, ico/ and visubg/), e.g. from the original '
+                         'project folder or another Expert installation: --design-dir FOLDER' % design}
+    used = sorted({fields(l)[2] for l in records if l.startswith('6001|')
+                   and int(fields(l)[1]) < project_model.GENERATED_MIN}, key=int)
+    library = logic_library.build(expert_root) if expert_root else {}
+    states = logic_library.check(records, library) if expert_root else {}
+    defs = logic_library.runtime_modules(records)
+    user = supplied_modules(hsl_dirs)
+    for m in used:
+        st = states.get(m, 'unknown (no --expert)' if not expert_root else 'missing')
+        row = defs.get(m, [''])[0].split('|')
+        item = {'module': m, 'state': st, 'inputs': int(row[2]) if len(row) > 3 and row[2].isdigit() else None,
+                'outputs': int(row[3]) if len(row) > 3 and row[3].isdigit() else None,
+                'defined_in_input': m in defs}
+        if m in user:
+            item['supplied'] = user[m]['path'].name
+            item['supplied_matches_input'] = m in defs and [logic_library.norm(r) for r in user[m]['rows']] == \
+                [logic_library.norm(r) for r in defs[m]]
+        if st in ('missing', 'differs') and m not in user:
+            item['ask'] = ('supply %s_<name>.hsl (logic module %s, %s inputs, %s outputs): --hsl-dir FOLDER; '
+                           'otherwise %s' % (m, m, item['inputs'], item['outputs'],
+                                             'a candidate is rebuilt from the input' if st == 'missing' else
+                                             'Expert compiles its own, different version'))
+        out['logic_modules'].append(item)
+    out['asks'] = ([out['design']['ask']] if out['design'] and out['design']['ask'] else []) + \
+        [i['ask'] for i in out['logic_modules'] if i.get('ask')]
+    return out
+
+
+def needs_text(need):
+    """requirements() for a person: one line per item, then what to supply."""
+    out = []
+    d = need['design']
+    out.append('design: %s' % ('none compiled' if d is None else '%s "%s": %s (%d image(s) in the input)'
+                               % (d['name'], d['title'], d['state'], d['images_in_input'])))
+    for m in need['logic_modules']:
+        extra = ''
+        if 'supplied' in m:
+            extra = ', supplied %s (%s the input)' % (m['supplied'], 'matches' if m['supplied_matches_input']
+                                                     else 'DIFFERS from')
+        out.append('logic module %s (%s inputs, %s outputs): %s%s' % (m['module'], m['inputs'], m['outputs'],
+                                                                     m['state'], extra))
+    if need['asks']:
+        out.append('')
+        out.append('to supply before converting (optional; without it the generator rebuilds what it can):')
+        out += ['  - ' + a for a in need['asks']]
+    else:
+        out.append('nothing to supply')
+    return '\n'.join(out)
 
 
 def find_templates(expert_root):
@@ -1281,7 +1400,7 @@ def check_version(records, files, report, allow_unverified):
 
 def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=None, blank_hs3=None,
              allow_damaged_input=False, allow_unverified_version=False, placeholders='create', names='observed',
-             lang='en'):
+             lang='en', design_dirs=(), hsl_dirs=()):
     report = {'tool': TOOL, 'tool_version': TOOL_VERSION, 'problems': [], 'assumptions': [],
               'left_out_record_types': {}, 'reconstructed': {}, 'quadclient': None,
               'stages': recon_checks.new_stages()}
@@ -1459,7 +1578,7 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
     insert_by_code(body, clines)
     handled_settings |= {'8115', '8116', '8117'}
     body, handled_design, design_copy = apply_design(body, records, files, report, expert_root,
-                                                     (max(used) // 10000 + 4) * 10000, objects)
+                                                     (max(used) // 10000 + 4) * 10000, objects, design_dirs)
     handled_settings |= handled_design
     body = hs3_source.rename_body(body, name + '.hs3')
     report['reconstructed'].update({'objects': recovered_objects, 'aliases': len(aliases)})
@@ -1539,8 +1658,24 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
         present = {f.name.split('_', 1)[0] for f in hsl.iterdir()} if hsl.is_dir() else set()
         report['logic_module_check'] = {s: sorted((m for m, v in state.items() if v == s), key=int)
                                         for s in ('built-in', 'installed', 'generated', 'differs', 'missing')}
+        user = supplied_modules(hsl_dirs)
         for m in modules:
             if m in present:
+                continue
+            if m in user and state.get(m) in ('missing', 'differs'):
+                # a module file the user supplied (--hsl-dir) goes before a rebuilt candidate; it is compared
+                # with the definition compiled into the input
+                hsl.mkdir(exist_ok=True)
+                shutil.copyfile(user[m]['path'], hsl / user[m]['path'].name)
+                same = m in defs and [logic_library.norm(r) for r in user[m]['rows']] == \
+                    [logic_library.norm(r) for r in defs[m]]
+                report.setdefault('supplied_logic_modules', []).append(
+                    {'module': m, 'file': 'hs_logic/' + user[m]['path'].name,
+                     'matches_input': same})
+                if not same:
+                    report['problems'].append('logic module %s: the supplied file %s does not define the module as '
+                                              'the input does (another version of it?); used as supplied'
+                                              % (m, user[m]['path'].name))
                 continue
             if state.get(m) == 'differs':
                 report['problems'].append('logic module %s: the definition in the input differs from the one of this '
@@ -1702,6 +1837,16 @@ def run_self_test():
     slots = SYNTHETIC_SLOTS
     good = [_rt_object(1, '2', 1), _rt_object(2, '2', 14, hi='2147483647'), _rt_object(3, '1', 1, '1/1/1'), slots]
 
+    # a system object with a group address keeps it (fields appended to the template row)
+    rep = {'problems': []}
+    plain = _rt_object(2, '2', 14, hi='2147483647').rsplit('|', 2)[0] + '|0|0'     # no address, gateway 0/0
+    o = Objects(sysrows, [_rt_object(1, '2', 1, '100/0/1'), plain, slots], {}, rep, sysrows)
+    o.build({})
+    sga = [l.split('|') for l in o.lines if l.startswith('11001|5|')]
+    checks.append(('a system object keeps its group address and gateway',
+                   rep['system_objects']['matched'] == 2 and len(sga) == 1 and sga[0][14] == '100/0/1'
+                   and sga[0][21:23] == ['1', '1'] and any(l.startswith('11001|6|') and l in sysrows for l in o.lines)))
+
     # system objects by datatype, value fields and role
     rep = {'problems': []}
     o = Objects(sysrows, [_rt_object(1, '2', 1), _rt_object(2, '2', 14, lo='5', hi='9'), slots], {}, rep, sysrows)
@@ -1734,6 +1879,23 @@ def run_self_test():
         (tmp / 'iga.dat').write_bytes(prg_decode.build_prg(['1005|"20151001"'] + good[:3] + [_rt_object(4, '2', 1, '100/0/1')] + good[3:], {}))
         generate(tmp / 'iga.dat', tmp / 'base.hs3', tmp / 'out', 'iga')
         iga = hs3_source.read((tmp / 'out' / 'iga.hs3').read_bytes())[1]
+        # what the input needs: a design that is not installed and a logic module, supplied or not
+        (tmp / 'need.dat').write_bytes(prg_decode.build_prg(
+            ['1005|"20151001"'] + good + ['8012|1|"XDES"|"X design"|1|1|1|1', '6001|1|90001|0|0',
+             '5001|90001|1|1|0|0|1', '5002|90001|1|0'], {}))
+        nd = requirements(tmp / 'need.dat')
+        (tmp / 'des' / 'Other').mkdir(parents=True)
+        (tmp / 'des' / 'Other' / 'client.hsc').write_bytes(b'0|1.2\r\n1|XDES|X design|999|1|1|999|999|1\r\n')
+        (tmp / 'hsl').mkdir()
+        (tmp / 'hsl' / '90001_Mine.hsl').write_bytes(b'5000|"M"|0|1|"E1"|1|"A1"|""\r\n5001|1|1|0|0|1\r\n5002|1|0\r\n')
+        nd2 = requirements(tmp / 'need.dat', None, [tmp / 'des'], [tmp / 'hsl'])
+        checks.append(('needs: design and logic modules listed, supplied ones found by their content',
+                       nd['design']['name'] == 'XDES' and nd['logic_modules'][0]['module'] == '90001'
+                       and nd2['logic_modules'][0]['supplied'] == '90001_Mine.hsl'
+                       and nd2['logic_modules'][0]['supplied_matches_input'] is True
+                       and visu_design.supplied_design('xdes', [tmp / 'des']) == tmp / 'des' / 'Other' / 'client.hsc'
+                       and visu_design.supplied_design('XDES2', [tmp / 'des']) is None
+                       and 'nothing to supply' in needs_text({'design': None, 'logic_modules': [], 'asks': []})))
         checks.append(('an internal object keeps its group address',
                        any(l.startswith('11001|') and l.split('|')[14] == '100/0/1' for l in iga)))
         checks += [('source digest and integrity in the report', rep['source']['integrity_ok'] is True
@@ -1993,8 +2155,15 @@ def run_self_test():
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('source', help='prg_decode output folder (or its projection.json), or a PRG.DAT')
-    ap.add_argument('--base', required=True, help='HS3 of a project created by Expert from the sample template')
-    ap.add_argument('--out', required=True, help='folder for the new project')
+    ap.add_argument('--needs', action='store_true',
+                    help='only list what the input needs from outside (design, logic modules) and stop')
+    ap.add_argument('--design-dir', action='append', default=[],
+                    help='folder with a design the user supplies (client.hsc, ico/, visubg/), or a folder of such '
+                         'folders; used before an installed design (repeatable)')
+    ap.add_argument('--hsl-dir', action='append', default=[],
+                    help='folder with logic module files <ID>_<name>.hsl the user supplies (repeatable)')
+    ap.add_argument('--base', help='HS3 of a project created by Expert from the sample template')
+    ap.add_argument('--out', help='folder for the new project')
     ap.add_argument('--name', default='Recovered', help='project name (default %(default)s)')
     ap.add_argument('--report', help='write the JSON report to this new file')
     ap.add_argument('--expert', help='Expert program folder (for tz.dat, the logic library and QuadConfig templates)')
@@ -2017,10 +2186,23 @@ def main(argv=None):
     if argv is None and '--self-test' in sys.argv[1:] or argv and '--self-test' in argv:
         return run_self_test()
     args = ap.parse_args(argv)
+    if args.needs:
+        try:
+            need = requirements(args.source, args.expert, args.design_dir, args.hsl_dir)
+        except (GenerateError, prg_decode.DecodeError, OSError) as exc:
+            print('ERROR:', exc, file=sys.stderr)
+            return 1
+        if args.report:
+            with open(args.report, 'x', encoding='utf-8') as fh:
+                fh.write(json.dumps(need, indent=1, ensure_ascii=False) + '\n')
+        print(needs_text(need))
+        return 2 if need['asks'] else 0
+    if not args.base or not args.out:
+        ap.error('--base and --out are required unless --needs is given')
     try:
         report = generate(args.source, args.base, args.out, args.name, args.expert, args.templates, args.blank,
                           args.allow_damaged_input, args.allow_unverified_version, args.placeholders, args.names,
-                          args.lang)
+                          args.lang, args.design_dir, args.hsl_dir)
     except ResearchCase as exc:
         print('RESEARCH CASE:', exc, file=sys.stderr)
         if args.report:

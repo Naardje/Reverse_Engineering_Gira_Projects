@@ -254,7 +254,12 @@ def run_project(bench, pid, entry, a, env=None, workflow=None):
             input=str(ref), reference=str(ref), base=a.base, blank=a.blank, expert=a.expert, templates=a.templates,
             out=str(projects), name=recname, work=str(work / 'workflow'), home=a.home, stop_after=None,
             accept=a.accept, placeholders='create', allow_damaged_input=False, allow_unverified_version=False,
-            mode='wine', names='observed', lang='en')
+            mode='wine', names='observed', lang='en',
+            # --supplied: what a user would supply from the original project folder (its design folders and its
+            # hs_logic module files); without it the generator sees reference.hst only
+            design_dir=[str(orig.with_suffix(''))] if getattr(a, 'supplied', False) else [],
+            hsl_dir=[str(orig.with_suffix('') / 'hs_logic')] if getattr(a, 'supplied', False) else [])
+        r['supplied'] = bool(getattr(a, 'supplied', False))
         code = workflow(wargs)
         rep_path = work / 'workflow' / 'report.json'
         report = json.loads(rep_path.read_text('utf-8')) if rep_path.exists() else {}
@@ -437,6 +442,9 @@ def main(argv=None):
     p.add_argument('--base', required=True); p.add_argument('--blank', required=True)
     p.add_argument('--expert', required=True); p.add_argument('--templates'); p.add_argument('--home')
     p.add_argument('--accept')
+    p.add_argument('--supplied', action='store_true',
+                   help='let the generator use the original project\'s design folders and hs_logic files, as a user '
+                        'who supplies them would (prg_to_hs3.py --needs); default: the HST only')
     p = sub.add_parser('publish')
     p.add_argument('--bench', required=True); p.add_argument('--out')
     a = ap.parse_args(argv)
