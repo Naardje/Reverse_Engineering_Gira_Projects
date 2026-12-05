@@ -6,7 +6,7 @@
   * source IDs and references of the generated project: collisions, duplicates and unresolved targets;
   * QuadClient object rights (USER_KO read/write user-group masks), independently of function connectivity;
   * structural verification of an HST written by Expert;
-  * reconstruction stages: generated, Expert-checked, compiled, audited, functionally verified.
+  * reconstruction stages: generated, Expert-checked, compiled, structurally audited, functionally verified.
 
   python3 recon_checks.py stage REPORT.json STAGE passed|failed --evidence TEXT
   python3 recon_checks.py verify-hst FILE.hst
@@ -22,12 +22,14 @@ import pathlib
 import sys
 import zipfile
 
-STAGES = ('generated', 'expert_checked', 'compiled', 'audited', 'functionally_verified')
+STAGES = ('generated', 'expert_checked', 'compiled', 'structurally_audited', 'functionally_verified')
+STATUSES = ('passed', 'failed', 'needs_review')
 STAGE_MEANING = {
     'generated': 'HS3 project written by prg_to_hs3.py',
     'expert_checked': "Expert's own project check reports no errors (expert_env.py check)",
     'compiled': 'Expert exported an HST that passes the structural check (expert_env.py export, verify-hst)',
-    'audited': 'hst_audit.py compared the HST with the original program download; differences reviewed',
+    'structurally_audited': 'hst_audit.py compared the HST with the original program download (objects, logic, '
+                            'QuadClient, users, members) and every difference was reviewed; not functional proof',
     'functionally_verified': 'the owner tested the functions on the installation (manual; never set by a tool)',
 }
 INTEGRITY_KINDS = {'header_md5_mismatch', 'embedded_md5_failures'}
@@ -40,11 +42,14 @@ def new_stages():
 
 
 def set_stage(report, stage, status, evidence, when=None):
-    """Record a stage result. A stage counts only when every earlier stage passed."""
+    """Record a stage result: passed, failed or needs_review (a result that a person must judge, e.g. audit
+    differences). A stage passes only when every earlier stage passed; a non-passed stage resets later ones."""
     if stage not in STAGES:
         raise ValueError('unknown stage %r (one of %s)' % (stage, ', '.join(STAGES)))
-    if status not in ('passed', 'failed'):
-        raise ValueError('status must be passed or failed')
+    if status not in STATUSES:
+        raise ValueError('status must be one of %s' % ', '.join(STATUSES))
+    if stage == 'functionally_verified' and status == 'passed' and not evidence.strip():
+        raise ValueError('functional verification needs evidence of the test on the installation')
     stages = report.setdefault('stages', new_stages())
     earlier = STAGES[:STAGES.index(stage)]
     missing = [s for s in earlier if stages.get(s, {}).get('status') != 'passed']
@@ -52,11 +57,11 @@ def set_stage(report, stage, status, evidence, when=None):
         raise ValueError('stage %s cannot pass before %s' % (stage, ', '.join(missing)))
     stages[stage] = {'status': status, 'meaning': STAGE_MEANING[stage], 'evidence': evidence,
                      'when': when or datetime.datetime.now().isoformat(timespec='seconds')}
-    if status == 'failed':                       # later stages no longer hold
+    if status != 'passed':                       # later stages no longer hold
         for s in STAGES[STAGES.index(stage) + 1:]:
             if stages.get(s, {}).get('status') == 'passed':
                 stages[s] = {'status': 'not done', 'meaning': STAGE_MEANING[s],
-                             'note': 'reset: earlier stage %s failed' % stage}
+                             'note': 'reset: earlier stage %s is %s' % (stage, status)}
     return report
 
 
@@ -250,7 +255,7 @@ def run_self_test():
     r = {}
     set_stage(r, 'generated', 'passed', 'x')
     try:
-        set_stage(r, 'audited', 'passed', 'y')
+        set_stage(r, 'structurally_audited', 'passed', 'y')
         skipped = False
     except ValueError:
         skipped = True
@@ -325,7 +330,7 @@ def main(argv=None):
     ap.add_argument('--self-test', action='store_true')
     sub = ap.add_subparsers(dest='cmd')
     s = sub.add_parser('stage', help='record a reconstruction stage in a report')
-    s.add_argument('report'); s.add_argument('stage', choices=STAGES); s.add_argument('status', choices=('passed', 'failed'))
+    s.add_argument('report'); s.add_argument('stage', choices=STAGES); s.add_argument('status', choices=STATUSES)
     s.add_argument('--evidence', required=True)
     v = sub.add_parser('verify-hst', help='structural check of an HST')
     v.add_argument('hst')

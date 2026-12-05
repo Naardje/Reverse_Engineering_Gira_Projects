@@ -1248,13 +1248,30 @@ def _rt_object(i, kind, typ, ga='', init='0', lo='0', hi='1'):
                      '0', '0', '0', '1', '""', '""', '""', '""', '0', '0', '1', '1'])
 
 
+SYNTHETIC_SYSTEM = ['10002|0|5|6', '11001|5|System\\Start|0|0|0|1|0||A|A|||1||0|0|0|0|0|0|0|0',
+                    '11001|6|System\\Size|8|0|0|2147483647|0||B|B|||1||0|0|0|0|0|0|0|0']
+SYNTHETIC_SLOTS = '4005|1|2' + '|0' * 40
+
+
+def synthetic_fixture(folder):
+    """A synthetic template (base.hs3 with two system objects) and runtime records of three objects, written to
+    folder: (base HS3 path, runtime records). Test fixture; no vendor or installation data."""
+    folder = pathlib.Path(folder)
+    header = ['# FILENAME: base.hs3', '# SIGN:     x', '<@HEADER 1>', 'x', '<@START>']
+    (folder / 'base').mkdir(parents=True, exist_ok=True)
+    (folder / 'base.hs3').write_bytes(hs3_source.write(header, ['1001|x'] + SYNTHETIC_SYSTEM + ['99999|base.hs3'],
+                                                       'base.hs3'))
+    records = ['1005|"20151001"', _rt_object(1, '2', 1), _rt_object(2, '2', 14, hi='2147483647'),
+               _rt_object(3, '1', 1, '1/1/1'), SYNTHETIC_SLOTS]
+    return folder / 'base.hs3', records
+
+
 def run_self_test():
     """Synthetic fixtures only (no installation data, no Expert): the regression tests of the maintenance pass."""
     import tempfile
     checks = []
-    sysrows = ['10002|0|5|6', '11001|5|System\\Start|0|0|0|1|0||A|A|||1||0|0|0|0|0|0|0|0',
-               '11001|6|System\\Size|8|0|0|2147483647|0||B|B|||1||0|0|0|0|0|0|0|0']
-    slots = '4005|1|2' + '|0' * 40
+    sysrows = SYNTHETIC_SYSTEM
+    slots = SYNTHETIC_SLOTS
     good = [_rt_object(1, '2', 1), _rt_object(2, '2', 14, hi='2147483647'), _rt_object(3, '1', 1, '1/1/1'), slots]
 
     # system objects by datatype, value fields and role

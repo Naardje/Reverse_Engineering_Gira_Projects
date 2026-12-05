@@ -238,11 +238,23 @@ def check_profile(profile, self_test_names=()):
     return problems
 
 
+def experiment_evidence():
+    """Per rule, the verdicts of the stored native experiments (experiments.py)."""
+    import experiments
+    return experiments.evidence()
+
+
 def markdown(profile):
-    out = ['| Rule | Runtime | Source | Status | Evidence | Tests |', '| --- | --- | --- | --- | --- | --- |']
+    exp = experiment_evidence()
+    out = ['| Rule | Runtime | Source | Status | Experiments | Evidence | Tests |',
+           '| --- | --- | --- | --- | --- | --- | --- |']
     for r in profile['rules']:
-        out.append('| %s | %s | %s | %s | %s | %d |' % (r['id'], ', '.join(r['runtime']), ', '.join(r['source']) or '-',
-                                                    r['status'], r['evidence'].replace('|', '/'), len(r['tests'])))
+        e = exp.get(r['id'])
+        ev = ('%d confirmed, %d contradicted, %d observed' % (e['confirmed'], e['contradicted'], e['observed'])
+              if e else '-')
+        out.append('| %s | %s | %s | %s | %s | %s | %d |' % (r['id'], ', '.join(r['runtime']),
+                                                          ', '.join(r['source']) or '-', r['status'], ev,
+                                                          r['evidence'].replace('|', '/'), len(r['tests'])))
     return '\n'.join(out)
 
 

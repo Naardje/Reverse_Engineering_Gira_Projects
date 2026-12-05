@@ -77,7 +77,7 @@ The generator reports instead of guessing. Its JSON report holds:
 | `logic_module_check`, `recovered_logic_modules` | module definitions against the installation; a rebuilt module is a `candidate` |
 | `quadclient`, `quadclient_rights` | QuadClient conversion notes, elements without a user group (`access_defaults`) and the original object rights |
 | `assets` | template files kept, files written, input files Expert writes again on export, original files not in the project |
-| `stages` | generated → expert_checked → compiled → audited → functionally_verified |
+| `stages` | generated → expert_checked → compiled → structurally_audited → functionally_verified; each passed, failed or needs_review |
 
 A stage passes only after the earlier ones; a failed stage resets the later ones. The generator sets `generated`; the others are recorded with their evidence, and `functionally_verified` only after the owner has tested the installation:
 
@@ -86,7 +86,7 @@ python3 recon_checks.py stage report.json expert_checked passed --evidence "expe
 python3 recon_checks.py verify-hst NAME.hst                 # structure of the export (also done by expert_env export)
 python3 recon_checks.py stage report.json compiled passed --evidence "verify-hst: structure ok"
 python3 recon_checks.py rights PRG.DAT NAME.hst              # QuadClient object rights: changed or widened
-python3 recon_checks.py stage report.json audited passed --evidence "hst_audit: findings reviewed"
+python3 recon_checks.py stage report.json structurally_audited passed --evidence "hst_audit: findings reviewed"
 ```
 
 `learn_mapping.py` fits mapping rules to one project and its export. Its output is a list of hypotheses (`status: hypothesis`) until a controlled recompilation confirms each rule. The generator does not use it.

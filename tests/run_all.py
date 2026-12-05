@@ -21,6 +21,8 @@ SUITES = [
     ('03 reconstruction (generator)', os.path.join(ROOT, '03-reconstruction', 'prg_to_hs3.py')),
     ('03 reconstruction (project model)', os.path.join(ROOT, '03-reconstruction', 'project_model.py')),
     ('03 reconstruction (mapping profiles)', os.path.join(ROOT, '03-reconstruction', 'mapping_profiles.py')),
+    ('03 reconstruction (workflow, offline)', os.path.join(ROOT, '03-reconstruction', 'reconstruct.py')),
+    ('03 reconstruction (experiments, offline)', os.path.join(ROOT, '03-reconstruction', 'experiments.py')),
     ('03 reconstruction (checks and stages)', os.path.join(ROOT, '03-reconstruction', 'recon_checks.py')),
     ('03 reconstruction (compile environment, offline)', os.path.join(ROOT, '03-reconstruction', 'expert_env.py')),
     ('04 validation', os.path.join(ROOT, '04-validation', 'hst_audit.py')),
