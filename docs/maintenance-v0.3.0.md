@@ -140,7 +140,7 @@ These were reviewed and deliberately left as they are:
 - **Navigation places use captions.** Renaming a room or floor changes the place of every function in it. Such a rename is reported as changed functions, alongside the navigation difference.
 - **Unjudged differences.** For now this category holds only the 6001 instance key. When the circuits differ, keys are listed only for instances with the same number on both sides.
 - **The decoder still exits 0 on data problems.** Its problems are diagnostics, not a comparison. Use the audit with `--strict` to fail a pipeline.
-- **The Windows `.bat` launchers** are not run in CI, because they wait for input.
+- **The Windows `.bat` launchers** were not run in CI, because they wait for input. *Superseded:* see [Launcher fix](#launcher-fix-after-v030).
 - **Real-data verification.** v0.3.0, like v0.2.0, has been tested on synthetic fixtures only.
 
 ## Test results
@@ -168,3 +168,31 @@ GitHub Actions run [47473835584](https://github.com/Naardje/Reverse_Engineering_
 | `windows-latest` | 3.8, 3.9, 3.10, 3.11, 3.12, 3.13, 3.14 | passed |
 
 For example, the Windows / Python 3.8.10 job log shows 11, 32 and 29 tests passing and 5/5 suites.
+
+## Launcher fix after v0.3.0
+
+Running `PRG-Decode.bat` on a Windows runner, against a real 4.4 PRG.DAT in a private repository, showed a defect in both launchers:
+
+- When a launcher is started by a relative path (`call "02-decoding\PRG-Decode.bat" ...` from a terminal or script), cmd evaluates `%~dp0` again after `cd /d "%~dp0"`.
+- The launcher then looked for its script under a doubled folder and stopped with "Self-test failed".
+- A relative input path given to `PRG-Decode.bat` broke the same way.
+- Drag and drop, and double-clicking, pass absolute paths and were not affected.
+
+Fix: each launcher stores its folder, and `PRG-Decode.bat` stores the input as a full path, before changing directory.
+
+Regression test: `tests/check_launchers.py` runs on the Windows CI jobs. It starts both launchers by a relative path with no input:
+
+- `PRG-Decode.bat` gets a synthetic file that is not a PRG.DAT, given by a relative path in a folder with a space. Expected: the self-test passes, the decoder reports the error, exit 1, nothing written.
+- `HS-Transfer-ReadOnly.bat` gets end-of-input at its first question. Expected: the self-test passes, the launcher stops, exit 1, no folder created.
+
+The launchers use their own Python (`py -3`, else `python`), so this step tests the newest Python on the runner, not the matrix version.
+
+CI run [47475654378](https://github.com/Naardje/Reverse_Engineering_Gira_Projects/actions/runs/47475654378) (commit `776952d`) passed all 14 jobs, and the launcher check passed on all 7 Windows jobs.
+
+The private Windows run with the fixed launchers then passed:
+
+- `PRG-Decode.bat` decoded the real PRG.DAT with 0 problems and all embedded files extracted.
+- `--redact` left no record of a sensitive type unredacted.
+- `HS-Transfer-ReadOnly.bat` passed its self-test and stopped before any network code.
+- `hst_audit.py --strict` reproduced exactly the accepted findings for the transferred HST.
+

@@ -62,7 +62,7 @@ The extractor's code also has a retentive-memory download mode (`rem`), but its 
 | --- | --- | --- |
 | Python | 3.8–3.14 | GitHub Actions, see below |
 | Linux | Ubuntu 22.04 (Python 3.8, 3.9) and the current `ubuntu-latest`, reported by the runner as Ubuntu 26.04 (Python 3.10–3.14) | GitHub Actions |
-| Windows | `windows-latest`, Python 3.8–3.14 | GitHub Actions. The `.bat` launchers are not run in CI because they wait for input. |
+| Windows | `windows-latest`, Python 3.8–3.14 | GitHub Actions. The `.bat` launchers run without input, started by a relative path ([`tests/check_launchers.py`](../tests/check_launchers.py)). |
 | macOS | Not tested | — |
 | HomeServer firmware / Expert | 4.4 only, one installation | Private verification of decoder and audit v0.1.0; the device confirmed the reconstruction |
 | Other firmware | Unverified. Layouts that differ in known ways are reported; unknown layouts are refused. | — |
