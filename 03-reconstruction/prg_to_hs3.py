@@ -385,6 +385,15 @@ class Logic:
     def command_line(self, entry, c, block):
         """One command of the model -> a 20200 line, or None (reported)."""
         text = '|'.join(c['raw'])
+        if c['action'] in ('data_archive', 'message_archive'):
+            # source target class 3; the archive's source ID is known only once archives are written: a
+            # reference is left here and resolved by resolve_archive_refs (experiments.py logic_archive_commands)
+            ref = ARCHIVE_REF % (c['action'], c.get('archive'), c.get('message') or '')
+            return '20200|%s|0|3|%s' % (entry, ref)
+        if c['action'] == 'camera_archive':
+            self.report['problems'].append('logic: command %s stores a camera image; cameras are not reconstructed, '
+                                           'so the command is left out' % text)
+            return None
         commands = self.objects.tables['model_command']    # model action -> 20200 (operation, entry type)
         if c['action'] not in commands:
             self.report['problems'].append('logic: command %s has an unknown form' % text)
@@ -761,7 +770,7 @@ def decimals(fmt, report, what):
     return m.group(1)
 
 
-def archive_lines(model, objects, report, first_id, base_body, taken=None, files=None):
+def archive_lines(model, objects, report, first_id, base_body, taken=None, files=None, refs=None):
     """Archives of the model -> source records (pairs from the vendor sample project): data archives -> 16200 /
     16201, message archives -> 16300 / 16301, status list entries -> 16401 (in the template's status list 16400).
     Archive names are not compiled; neutral names are written. Returns (lines, handled runtime codes)."""
@@ -777,7 +786,9 @@ def archive_lines(model, objects, report, first_id, base_body, taken=None, files
     taken = taken if taken is not None else set()
     files = files or {}
     alloc = SourceIds(first_id, taken, quad_source_ids(files, 'TRANS_ARCH'))
-    ids = {}
+    refs = refs if refs is not None else {}
+    refs.update(archives={}, message_archives={}, messages={})
+    ids = refs['archives']
     for a in model['archives']:
         ids[a['id']] = alloc.get(a['id'])
         lines.append('16200|%s|Recovered archive %s|%s|%s|1|%s|%s' % ((ids[a['id']], a['id']) + tuple(a['parameters'])))
@@ -789,15 +800,16 @@ def archive_lines(model, objects, report, first_id, base_body, taken=None, files
                                                        decimals(m['format'], report, 'archive %s' % aid),
                                                        m['parameter'], m['flag']))
     malloc = SourceIds(alloc.next_id, taken, quad_source_ids(files, 'TRANS_MSG'))
-    ids = {}
+    ids = refs['message_archives']
     for a in model['message_archives']:
         ids[a['id']] = malloc.get(a['id'])
         lines.append('16300|%s|Recovered message archive %s|%s|%s' % ((ids[a['id']], a['id']) + tuple(a['parameters'])))
     messages = sorted(((a['id'], m) for a in model['message_archives'] for m in a['messages']),
                       key=lambda am: am[1]['seq'])
     for aid, m in messages:
-        lines.append('16301|%s|%s|%s|%s|%s|%s|%s' % ((malloc.get(None), ids[aid]) + tuple(m['texts'])
-                                                       + tuple(m['parameters'])))
+        mid = malloc.get(None)
+        refs['messages'][(aid, m.get('number'))] = mid
+        lines.append('16301|%s|%s|%s|%s|%s|%s|%s' % ((mid, ids[aid]) + tuple(m['texts']) + tuple(m['parameters'])))
     done |= {'4100', '4101', '4121', '4122'}
     lists = [f for f in hs3_source.records(base_body, '16400')]
     heads = model['status_lists']
@@ -814,6 +826,29 @@ def archive_lines(model, objects, report, first_id, base_body, taken=None, files
     report.setdefault('reconstructed', {}).setdefault('source_ids_kept', {}).update(
         {'archives': alloc.kept, 'message_archives': malloc.kept})
     return lines, done
+
+
+ARCHIVE_REF = '@archive:%s:%s:%s@'             # action, runtime archive ID, message number
+
+
+def resolve_archive_refs(lines, refs, report):
+    """Archive commands written by Logic -> final 20200 lines with source IDs: data archive '<16200>|0|0', message
+    '<16300>|1|<16301>'. refs from archive_lines; an unresolved reference drops the command (reported)."""
+    out = []
+    for line in lines:
+        m = re.search(r'@archive:(\w+):(\w*):(\w*)@', line)
+        if not m:
+            out.append(line)
+            continue
+        action, rid, number = m.groups()
+        if action == 'data_archive' and rid in refs['archives']:
+            out.append(line.replace(m.group(0), '%s|0|0' % refs['archives'][rid]))
+        elif action == 'message_archive' and (rid, number) in refs['messages']:
+            out.append(line.replace(m.group(0), '%s|1|%s' % (refs['message_archives'][rid], refs['messages'][(rid, number)])))
+        else:
+            report['problems'].append('logic: command on %s %s%s refers to an archive that is not reconstructed; left '
+                                      'out' % (action.replace('_', ' '), rid, (' message ' + number) if number else ''))
+    return out
 
 
 def insert_by_code(body, lines):
@@ -1137,8 +1172,10 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
     if order:
         body = [order if l.startswith('10002|') else l for l in body]
     handled_settings = apply_settings(body, records, objects, report, expert_root)
+    arch_refs = {}
     arch, handled_arch = archive_lines(model, objects, report, (max(used) // 10000 + 3) * 10000, base_body, taken,
-                                       files)
+                                       files, arch_refs)
+    body = resolve_archive_refs(body, arch_refs, report)
     if '4111' in handled_arch:
         body = [l for l in body if not l.startswith('16401|')]
     insert_by_code(body, arch)

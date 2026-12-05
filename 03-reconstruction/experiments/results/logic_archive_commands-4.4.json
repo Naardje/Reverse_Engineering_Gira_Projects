@@ -1,0 +1,119 @@
+{
+ "experiment": "logic_archive_commands",
+ "description": "the logic_commands block with a data archive and a message archive (two messages); variants point the command at an archive instead of an object (source 20200 target class 3)",
+ "expert_version": "4.4",
+ "rules": [
+  "logic.commands"
+ ],
+ "records": [
+  "11001|20001|Experiment\\Object 20001|0|0|0|1|0||X20001|X20001|||1||0|0|0|1|0|0|0|0",
+  "11001|20002|Experiment\\Object 20002|4|0|0|255|0||X20002|X20002|||1||0|0|0|1|0|0|0|0",
+  "11001|20005|Experiment\\Object 20005|8|0|0|2147483647|0||X20005|X20005|||1||0|0|0|1|0|0|0|0",
+  "16200|20400|Experiment data archive|100|0|1|0|0",
+  "16201|0|20400|Member|20005|0|0|0",
+  "16300|20410|Experiment message archive|100|0",
+  "16301|20411|20410|M1|First message|First message|0|0",
+  "16301|20412|20410|M2|Second message|Second message|0|0",
+  "20100|20300|0|0|Experiment\\Sheet|1600|1131",
+  "20101|20301|20300|0|Block|500|100|9001|0|0|0|0",
+  "20107|20302|20300|0|KO inputs|30|100|1|0",
+  "20108|0|20300|20302||1|2|20001",
+  "20105|0|20300|0|20301|0|20302|0|0",
+  "20109|20303|20300|0|KO outputs|1050|100|1|0",
+  "20110|20304|20300|20303|Commands|1|1|0|1",
+  "20105|0|20300|0|20303|0|20301|0|0",
+  "20200|20304|0|0|20002|0|5|2"
+ ],
+ "base_ok": true,
+ "variants": {
+  "data_archive": {
+   "ops": [
+    [
+     "remove",
+     "20200",
+     -1
+    ],
+    [
+     "add",
+     "20200|20304|0|3|20400|0|0"
+    ]
+   ],
+   "verdict": "confirmed",
+   "changes": [
+    {
+     "code": "6005",
+     "row": 0,
+     "rows": 1,
+     "field": 3,
+     "base": "1",
+     "variant": "5"
+    },
+    {
+     "code": "6005",
+     "row": 0,
+     "rows": 1,
+     "field": 5,
+     "base": "48",
+     "variant": "1"
+    },
+    {
+     "code": "6005",
+     "row": 0,
+     "rows": 1,
+     "field": 6,
+     "base": "5",
+     "variant": null
+    }
+   ]
+  },
+  "message_2": {
+   "ops": [
+    [
+     "remove",
+     "20200",
+     -1
+    ],
+    [
+     "add",
+     "20200|20304|0|3|20410|1|20412"
+    ]
+   ],
+   "verdict": "confirmed",
+   "changes": [
+    {
+     "code": "6005",
+     "row": 0,
+     "rows": 1,
+     "field": 3,
+     "base": "1",
+     "variant": "5"
+    },
+    {
+     "code": "6005",
+     "row": 0,
+     "rows": 1,
+     "field": 4,
+     "base": "1",
+     "variant": "2"
+    },
+    {
+     "code": "6005",
+     "row": 0,
+     "rows": 1,
+     "field": 5,
+     "base": "48",
+     "variant": "1"
+    },
+    {
+     "code": "6005",
+     "row": 0,
+     "rows": 1,
+     "field": 6,
+     "base": "5",
+     "variant": "2"
+    }
+   ]
+  }
+ },
+ "seconds": 63
+}

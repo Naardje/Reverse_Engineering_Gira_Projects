@@ -37,6 +37,9 @@ DATATYPES_44 = {1: 'bit', 2: 'percent8', 4: 'float16', 10: 'uint8', 14: 'uint31'
                 15: 'unnamed_15'}
 # Expert 4.4 runtime command kind (6005 field 4) -> model action.
 COMMANDS_44 = {'1': 'set_value', '2': 'copy_object', '4': 'valueless_4', '5': 'valueless_5'}
+# 6005 target class 5: commands on archives and cameras (field 4 kind; vendor sample, experiments.py
+# logic_archive_commands): 1 data archive, 2 message of a message archive, 3 camera image.
+ARCHIVE_COMMANDS_44 = {'1': 'data_archive', '2': 'message_archive', '3': 'camera_archive'}
 
 MODELLED_44 = ('4000', '4002', '4005', '4010', '4011', '4100', '4101', '4110', '4111', '4121', '4122',
                '6001', '6003', '6004', '6005', '8005', '8130', '8131', '8132')
@@ -140,6 +143,14 @@ def read_44(records):
                         c['value'] = unq(f[6])
                     elif c['action'] == 'copy_object' and len(f) >= 7:
                         c['value_object'] = f[6]
+                elif len(f) >= 6 and f[3] == '5' and f[4] in ARCHIVE_COMMANDS_44:
+                    c['action'] = ARCHIVE_COMMANDS_44[f[4]]
+                    if c['action'] == 'camera_archive':
+                        c['camera'] = f[5]
+                    else:
+                        c['archive'] = f[5]
+                    if c['action'] == 'message_archive':
+                        c['message'] = f[6] if len(f) >= 7 else None
                 else:
                     c['action'] = 'unknown'
                 i['commands'].setdefault(f[2], []).append(c)
@@ -162,8 +173,8 @@ def read_44(records):
         m['message_archives'].append(marc[r[1]])
     for n, r in enumerate(rows['4122']):
         if r[1] in marc:
-            marc[r[1]]['messages'].append({'texts': [unq(r[3]), unq(r[4]), unq(r[5])], 'parameters': r[6:8],
-                                           'seq': n})
+            marc[r[1]]['messages'].append({'number': r[2], 'texts': [unq(r[3]), unq(r[4]), unq(r[5])],
+                                           'parameters': r[6:8], 'seq': n})
         else:
             diag.append('message of unknown message archive %s' % r[1])
     if rows['4110']:
@@ -226,7 +237,8 @@ def run_self_test():
                '4002|2|"1/1/9"', '4005|1|2|0',
                '4010|1|0', '4011|1|1|0|1|1|2|"5"', '4011|1|2|9|9|9|2|"x"',
                '6001|10|9001|0|0', '6003|10|1|0|2|2', '6003|10|2|1|1|"3"', '6001|11|9001|0|0', '6003|11|1|0|3|10|1',
-               '6004|10|1|1', '6005|10|1|1|1|2|4', '6005|10|1|1|2|2|1', '6005|10|1|1|7|2', '6005|10|1|1|1|2|"Hi"', '6001|1000000005|9|0|0',
+               '6004|10|1|1', '6005|10|1|1|1|2|4', '6005|10|1|1|2|2|1', '6005|10|1|1|7|2', '6005|10|1|1|1|2|"Hi"', '6005|10|1|5|1|3',
+               '6005|10|1|5|2|1|4', '6005|10|1|5|3|2', '6001|1000000005|9|0|0',
                '8130|1|"h"|"80"|500000', '8131|1|1|"GET"|0', '8005|3|"u"|"n"|"p"' + '|0' * 13 + '|"1234"' + '|0' * 7,
                '8999|1|2']
     m = read(records)
@@ -245,9 +257,11 @@ def run_self_test():
          and any('unknown form' in d for d in m['diagnostics'])),
         ('logic inputs: object, constant, block', [b['kind'] for b in i10['inputs']] == ['object', 'constant']
          and m['logic']['instances'][1]['inputs'][0]['block'] == '10' and m['logic']['generated_instances'] == 1),
-        ('commands: set, copy, unknown kind kept; a quoted value is set_text',
-         [c['action'] for c in cmds] == ['set_value', 'copy_object', 'unknown', 'set_text']
-         and cmds[0]['value'] == '4' and cmds[1]['value_object'] == '1'),
+        ('commands: set, copy, unknown kind kept; a quoted value is set_text; archive and camera targets',
+         [c['action'] for c in cmds] == ['set_value', 'copy_object', 'unknown', 'set_text', 'data_archive',
+                                         'message_archive', 'camera_archive']
+         and cmds[0]['value'] == '4' and cmds[1]['value_object'] == '1' and cmds[4]['archive'] == '3'
+         and (cmds[5]['archive'], cmds[5]['message']) == ('1', '4') and cmds[6]['camera'] == '2'),
         ('IP request with its segment', m['ip_requests'][0]['host'] == 'h'
          and m['ip_requests'][0]['segments'][0]['direction'] == 'send'),
         ('user with PIN', m['hs_users'][0]['pin'] == '1234' and m['hs_users'][0]['login'] == 'u'),

@@ -116,8 +116,8 @@ def _num(v):
 # --------------------------------------------------------------------------- IDs and references
 
 # Record types whose field 1 is the record's own ID (one ID space, as Expert's own projects show).
-OWN_ID = ('11001', '11002', '12001', '13001', '16200', '16300', '16301', '16400', '19001', '20100', '20101', '20107',
-          '20109', '20110', '22700')
+OWN_ID = ('11001', '11002', '12001', '13001', '16100', '16200', '16300', '16301', '16400', '19001', '20100', '20101',
+          '20107', '20109', '20110', '22700')
 # (record type, field) -> record types the field must refer to. Fields that may hold 0 are allowed to.
 REFERENCES = {
     ('11004', 2): ('11001', '11002'), ('11004', 3): ('11001', '11002'),
@@ -130,7 +130,7 @@ REFERENCES = {
     ('20111', 2): ('20100',), ('20111', 3): ('20101',),
     ('20105', 2): ('20100',), ('20105', 4): ('20101', '20109'), ('20105', 6): ('20101', '20107'),
     ('20110', 2): ('20100',), ('20110', 3): ('20109',), ('20110', 7): ('11001', '11002'),
-    ('20200', 1): ('20110',), ('20200', 4): ('11001', '11002'),
+    ('20200', 1): ('20110',),
 }
 
 
@@ -152,11 +152,29 @@ def validate_ids(lines, split):
             if owner.get(f[k]) not in targets:
                 issues.append({'kind': 'unresolved_reference', 'record': code, 'field': k, 'id': f[k],
                                'expected': list(targets), 'found': owner.get(f[k])})
-    # 20200 operation 1 copies the value of another object (field 6 holds its ID)
+    # 20200: field 3 is the target class. 0 object (operation 1 copies the value of the object in field 6),
+    # 2 camera, 3 data archive ('|0|0') or message archive ('|1|<message>').
+    objs = ('11001', '11002')
     for f in rows:
-        if f[0] == '20200' and len(f) > 6 and f[5] == '1' and owner.get(f[6]) not in ('11001', '11002'):
-            issues.append({'kind': 'unresolved_reference', 'record': '20200', 'field': 6, 'id': f[6],
-                           'expected': ['11001', '11002'], 'found': owner.get(f[6])})
+        if f[0] != '20200' or len(f) < 5:
+            continue
+        cls = f[3]
+        if cls == '0':
+            wanted = [(4, objs)] + ([(6, objs)] if len(f) > 6 and f[5] == '1' else [])
+        elif cls == '2':
+            wanted = [(4, ('16100',))]
+        elif cls == '3':
+            wanted = [(4, ('16200',) if len(f) < 6 or f[5] != '1' else ('16300',))]
+            if len(f) > 6 and f[5] == '1':
+                wanted.append((6, ('16301',)))
+        else:
+            issues.append({'kind': 'unknown_command_target', 'record': '20200', 'field': 3, 'id': f[1], 'class': cls})
+            continue
+        for k, targets in wanted:
+            if len(f) <= k or owner.get(f[k]) not in targets:
+                issues.append({'kind': 'unresolved_reference', 'record': '20200', 'field': k,
+                               'id': f[k] if len(f) > k else '', 'expected': list(targets),
+                               'found': owner.get(f[k]) if len(f) > k else None})
     return issues
 
 
@@ -280,7 +298,9 @@ def run_self_test():
                ('uncompiled template slot accepted', system_object_mismatch(src, rt_ok, {'6'}, set(), tm) is None)]
     # IDs
     lines = ['11001|5|a', '11002|7|b', '11001|5|c', '11004|0|5|9', '19001|30|L', '19002|30|0|0|0|0|0|7|0|1|1',
-             '19002|31|0|0|0|0|0|5|0|1|1', '20100|40|0|0|S', '20101|41|40|0|B', '20200|99|0|0|5|1|8|2']
+             '19002|31|0|0|0|0|0|5|0|1|1', '20100|40|0|0|S', '20101|41|40|0|B', '20200|99|0|0|5|1|8|2',
+             '16200|60|A', '16300|61|M', '16301|62|61|x', '20110|70|40|0|C', '20200|70|0|3|60|0|0',
+             '20200|70|0|3|61|1|62', '20200|70|0|3|61|1|60', '20200|70|0|3|5|0|0']
     issues = validate_ids(lines, split)
     kinds = [(i['kind'], i.get('record'), i.get('field'), i['id']) for i in issues]
     checks += [('duplicate own ID found', ('duplicate_id', None, None, '5') in kinds),
@@ -288,6 +308,10 @@ def run_self_test():
                ('unresolved list parent found', ('unresolved_reference', '19002', 1, '31') in kinds),
                ('unresolved command entry found', ('unresolved_reference', '20200', 1, '99') in kinds),
                ('unresolved copy source found', ('unresolved_reference', '20200', 6, '8') in kinds),
+               ('archive command targets checked: data archive and message resolved, wrong kinds found',
+                not any(i.get('record') == '20200' and i['id'] in ('62',) for i in issues)
+                and ('unresolved_reference', '20200', 6, '60') in kinds and ('unresolved_reference', '20200', 4, '5') in kinds
+                and not any(i.get('record') == '20200' and i.get('field') == 4 and i['id'] in ('60', '61') for i in issues)),
                ('resolved references not reported', not any(i.get('record') == '19002' and i['id'] == '30' for i in issues))]
     # rights
     ref = object_rights({'OPT/QUAD/SYSTEM/USER_KO.TXT': b'1|%d|%d\r\n2|3|3\r\n3|3|1\r\n' % (ALL, ALL)})
