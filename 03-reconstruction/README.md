@@ -86,7 +86,7 @@ python3 prg_to_hs3.py --self-test                  # synthetic regression tests 
 ```
 
 What is rebuilt from the runtime:
-- objects (with value lists), lists, logic (blocks, connections, constants, commands);
+- objects (with value lists), lists, logic (blocks, connections, constants, commands), command lists;
 - archives, message archives, the status list, network and settings records, IP requests and HomeServer users;
 - the visualisation design (language detected from the design texts) and the QuadClient visualisation pages;
 - the QuadConfig project, including users and templates.

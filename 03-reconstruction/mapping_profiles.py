@@ -74,6 +74,13 @@ RULES_44 = [
     rule('settings.calendar_14020', ['1072'], ['14020'], 'compiler_confirmed',
          'experiments.py calendar_14020: field 3 -> 1072 field 2, one 1072 record per 14020 record numbered in order; '
          'the name is not compiled', notes='meaning of the number (e.g. a holiday period) not known; neutral names'),
+    rule('command_lists', ['8115', '8116', '8117'], ['14030', '14031', '14032'], 'compiler_confirmed',
+         'experiments.py command_list: 14030 field 5 -> 8115 field 2, mode 1 + object (field 7) -> 8115 field 3, name '
+         'not compiled; 14031 text -> 8116 field 3, position (field 6) -> 8116/8117 field 2; 14032 laid out as a '
+         'logic command: operation 0 set value, 1 copy an object (8117 kind 1/2), value -> 8117 field 6',
+         tests=['prg_to_hs3: command lists: 14030 with mode/object, texts by position, set and copy commands; '
+                'unconfirmed kind reported'],
+         notes='lists from 1,000,000,000 are QuadConfig\'s own; other command kinds (valueless, text) are reported'),
     rule('objects.ids', ['4000'], ['11001', '11002'], 'round_trip_confirmed',
          'Expert numbers objects in source file order; QuadClient tags reused as source IDs (TRANS_KO)',
          tests=['prg_to_hs3: preferred ID equal to a system ID: no duplicate, reported',
@@ -203,9 +210,6 @@ CATALOGUE_44 = {
     '8037': ('image elements on visualisation pages', 'function'),
     '8090': ('diagrams', 'function'), '8091': ('diagrams', 'function'), '8092': ('diagrams', 'function'),
     '8093': ('diagrams', 'function'), '8094': ('diagrams', 'function'),
-    '8115': ('command lists from source 14030 (header)', 'function'),
-    '8116': ('command lists from source 14030 (texts)', 'function'),
-    '8117': ('command lists from source 14030 (commands)', 'function'),
 }
 
 PROFILES = {

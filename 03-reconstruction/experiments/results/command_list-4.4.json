@@ -1,0 +1,273 @@
+{
+ "experiment": "command_list",
+ "description": "a command list (14030) with two texts (14031) and two commands (14032) on one bit object; variants change one source field each; runtime 8115/8116/8117",
+ "expert_version": "4.4",
+ "rules": [
+  "command_lists"
+ ],
+ "records": [
+  "11001|20001|Experiment\\Object 20001|0|0|0|1|0||X20001|X20001|||1||0|0|0|1|0|0|0|0",
+  "14030|20100|0|0|List|259|0|0",
+  "14031|20101|20100|0|Text A|1|1",
+  "14031|20102|20100|0|Text B|1|2",
+  "14032|20101|0|0|20001|0|1|1",
+  "14032|20102|0|0|20001|0|0|1"
+ ],
+ "base_ok": true,
+ "variants": {
+  "list_name": {
+   "ops": [
+    [
+     "set",
+     "14030",
+     -1,
+     4,
+     "Other"
+    ]
+   ],
+   "verdict": "confirmed",
+   "changes": []
+  },
+  "list_5": {
+   "ops": [
+    [
+     "set",
+     "14030",
+     -1,
+     5,
+     "7"
+    ]
+   ],
+   "verdict": "confirmed",
+   "changes": [
+    {
+     "code": "8115",
+     "row": 0,
+     "rows": 1,
+     "field": 2,
+     "base": "259",
+     "variant": "7"
+    }
+   ]
+  },
+  "list_6": {
+   "ops": [
+    [
+     "set",
+     "14030",
+     -1,
+     6,
+     "1"
+    ]
+   ],
+   "verdict": "not compiled",
+   "error": "transfer dialog did not open; messages: []\nExpert project check: 1 error(s)\n  - Kein Kommunikationsobjekt ausgewählt.  [List]"
+  },
+  "list_7": {
+   "ops": [
+    [
+     "set",
+     "14030",
+     -1,
+     7,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": []
+  },
+  "text": {
+   "ops": [
+    [
+     "set",
+     "14031",
+     0,
+     4,
+     "Changed"
+    ]
+   ],
+   "verdict": "confirmed",
+   "changes": [
+    {
+     "code": "8116",
+     "row": 0,
+     "rows": 2,
+     "field": 3,
+     "base": "\"Text A\"",
+     "variant": "\"Changed\""
+    }
+   ]
+  },
+  "text_5": {
+   "ops": [
+    [
+     "set",
+     "14031",
+     0,
+     5,
+     "2"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": []
+  },
+  "text_6": {
+   "ops": [
+    [
+     "set",
+     "14031",
+     0,
+     6,
+     "3"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8116",
+     "row": 0,
+     "rows": 2,
+     "field": 2,
+     "base": "1",
+     "variant": "3"
+    },
+    {
+     "code": "8117",
+     "row": 0,
+     "rows": 2,
+     "field": 2,
+     "base": "1",
+     "variant": "3"
+    }
+   ]
+  },
+  "value": {
+   "ops": [
+    [
+     "set",
+     "14032",
+     0,
+     6,
+     "5"
+    ]
+   ],
+   "verdict": "confirmed",
+   "changes": [
+    {
+     "code": "8117",
+     "row": 0,
+     "rows": 2,
+     "field": 6,
+     "base": "1",
+     "variant": "5"
+    }
+   ]
+  },
+  "command_5": {
+   "ops": [
+    [
+     "set",
+     "14032",
+     0,
+     5,
+     "1"
+    ]
+   ],
+   "verdict": "not compiled",
+   "error": "transfer dialog did not open; messages: []\nExpert project check: 1 error(s)\n  - Ungültiges Kommunikationsobjekt in einem Befehl verwendet.  [List]"
+  },
+  "command_7": {
+   "ops": [
+    [
+     "set",
+     "14032",
+     0,
+     7,
+     "0"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": []
+  },
+  "list_object": {
+   "ops": [
+    [
+     "set",
+     "14030",
+     -1,
+     6,
+     "20001"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": []
+  },
+  "copy": {
+   "ops": [
+    [
+     "set",
+     "14032",
+     0,
+     5,
+     "1"
+    ],
+    [
+     "set",
+     "14032",
+     0,
+     6,
+     "20001"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8117",
+     "row": 0,
+     "rows": 2,
+     "field": 4,
+     "base": "1",
+     "variant": "2"
+    },
+    {
+     "code": "8117",
+     "row": 0,
+     "rows": 2,
+     "field": 6,
+     "base": "1",
+     "variant": "47"
+    }
+   ]
+  },
+  "list_mode_object": {
+   "ops": [
+    [
+     "set",
+     "14030",
+     -1,
+     6,
+     "1"
+    ],
+    [
+     "set",
+     "14030",
+     -1,
+     7,
+     "20001"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8115",
+     "row": 0,
+     "rows": 1,
+     "field": 3,
+     "base": "0",
+     "variant": "47"
+    }
+   ]
+  }
+ },
+ "seconds": 288
+}

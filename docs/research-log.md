@@ -339,3 +339,13 @@ The blind benchmark on the vendor sample project went from 42 to 27 open audit f
 - **File order of the status list.** Expert compiles 16400, 16403 and 16401 in file order (4110, 4070, 4111). The rebuilt status entries now follow their header.
 - Vendor sample benchmark: 24 open findings. All settings and archive-member differences are solved, except the camera registers (cameras step) and the visualisation images (visualisation steps).
 
+### Command lists
+
+Controlled experiment `experiments.py command_list`: a list with two texts and two commands on one bit object, with one source field changed per variant (12 variants).
+
+- **14030 (list).** The name is not compiled. Field 5 goes to 8115 field 2. Field 6 is a mode: 1 needs an object in field 7, which goes to 8115 field 3. Expert refuses mode 1 without an object ("Kein Kommunikationsobjekt ausgewählt").
+- **14031 (text).** The text goes to 8116 field 3. The position (field 6) goes to field 2 of 8116 and of 8117. Field 5 changes nothing.
+- **14032 (command).** It is keyed by its 14031 ID and laid out as a logic command (20200): object, operation, value, entry type. Operation 0 sets a value (8117 kind 1). Operation 1 copies an object's value (kind 2; the value is then the runtime object). The entry type changes nothing.
+- Lists from 1,000,000,000 are QuadConfig's own; QuadConfig generates them again.
+- Vendor sample benchmark: 21 open findings.
+

@@ -111,6 +111,29 @@ LIBRARY = {
                      # slot 27 (10002 field 29) is not compiled into 4005
                      'slot_27': {'ops': [('set', '10002', 0, 29, '0')], 'expect': []}},
     },
+    'command_list': {
+        'description': 'a command list (14030) with two texts (14031) and two commands (14032) on one bit object; '
+                       'variants change one source field each; runtime 8115/8116/8117',
+        'rules': ['command_lists'],
+        'records': [obj(20001), '14030|20100|0|0|List|259|0|0', '14031|20101|20100|0|Text A|1|1',
+                    '14031|20102|20100|0|Text B|1|2', '14032|20101|0|0|20001|0|1|1', '14032|20102|0|0|20001|0|0|1'],
+        'variants': {'list_name': {'ops': [('set', '14030', -1, 4, 'Other')], 'expect': []},
+                     'list_5': {'ops': [('set', '14030', -1, 5, '7')], 'expect': [('8115', 0, 2, '7')]},
+                     'list_6': {'ops': [('set', '14030', -1, 6, '1')]},
+                     'list_7': {'ops': [('set', '14030', -1, 7, '1')]},
+                     'text': {'ops': [('set', '14031', 0, 4, 'Changed')], 'expect': [('8116', 0, 3, '"Changed"')]},
+                     'text_5': {'ops': [('set', '14031', 0, 5, '2')]},
+                     'text_6': {'ops': [('set', '14031', 0, 6, '3')]},
+                     'value': {'ops': [('set', '14032', 0, 6, '5')], 'expect': [('8117', 0, 6, '5')]},
+                     'command_5': {'ops': [('set', '14032', 0, 5, '1')]},
+                     'command_7': {'ops': [('set', '14032', 0, 7, '0')]},
+                     # field 6 is not an object; 1 is refused without an object ("Kein Kommunikationsobjekt
+                     # ausgewählt"): mode 1 with the object in field 7
+                     'list_object': {'ops': [('set', '14030', -1, 6, '20001')]},
+                     'list_mode_object': {'ops': [('set', '14030', -1, 6, '1'), ('set', '14030', -1, 7, '20001')]},
+                     # operation 1 copies another object's value, as in a logic command (6005 kind 2)
+                     'copy': {'ops': [('set', '14032', 0, 5, '1'), ('set', '14032', 0, 6, '20001')]}},
+    },
     'calendar_14020': {
         'description': 'a source 14020 record (name and one number, e.g. a holiday period); runtime 1072',
         'rules': ['settings.calendar_14020'],

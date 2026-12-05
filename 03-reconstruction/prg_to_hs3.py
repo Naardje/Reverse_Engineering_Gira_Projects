@@ -533,6 +533,57 @@ def tz_key(posix, expert_root):
     return None
 
 
+def command_list_lines(model, objects, report, first_id):
+    """Command lists (runtime 8115/8116/8117) -> source 14030 (list), 14031 (texts by position) and 14032 (one
+    command per text, laid out as a logic command 20200). Confirmed by experiments.py command_list: the list name is
+    not compiled; 14030 field 5 -> 8115 field 2; mode 1 with an object in field 7 -> 8115 field 3; 14031 text and
+    position -> 8116; 14032 operation 0 (set value) or 1 (copy an object's value) -> 8117 kind 1 or 2."""
+    lines = []
+    nid = [first_id]
+
+    def new():
+        nid[0] += 1
+        return str(nid[0] - 1)
+
+    def src(rt, what):
+        sid = objects.src_of_rt.get(rt)
+        if sid is None:
+            report['problems'].append('command list: %s names runtime object %s, which was not rebuilt' % (what, rt))
+        return sid
+
+    for n, cl in enumerate(model.get('command_lists', []), 1):
+        lid = new()
+        mode, obj = '0', '0'
+        if cl['object']:
+            obj = src(cl['object'], 'list %s' % cl['id'])
+            mode, obj = ('1', obj) if obj else ('0', '0')
+        lines.append('14030|%s|0|0|Recovered command list %s|%s|%s|%s' % (lid, cl['id'], cl['setting'], mode, obj))
+        for e in cl['entries']:
+            eid = new()
+            if e['text'] is None:
+                report['problems'].append('command list %s: position %s has no text; an empty text is written'
+                                          % (cl['id'], e['position']))
+            lines.append('14031|%s|%s|0|%s|1|%s' % (eid, lid, e['text'] or '', e['position']))
+            for c in e['commands']:
+                what = 'list %s position %s' % (cl['id'], e['position'])
+                if c['action'] == 'set_value' and 'value' in c:
+                    op, value = '0', c['value']
+                elif c['action'] == 'copy_object' and 'value_object' in c:
+                    op, value = '1', src(c['value_object'], what)
+                else:
+                    report['problems'].append('command list: %s has a command of form %s, which is not confirmed; '
+                                              'left out' % (what, '|'.join(c['raw'])))
+                    continue
+                sid = src(c['object'], what)
+                if sid is None or value is None:
+                    continue
+                lines.append('14032|%s|0|0|%s|%s|%s|1' % (eid, sid, op, value))
+    if lines:
+        report['reconstructed']['command_lists'] = len(model.get('command_lists', []))
+        report.setdefault('assumptions', []).append('command lists: names are not compiled; neutral names written')
+    return lines
+
+
 def place_status_entries(body, entries):
     """Status list entries (16401) go right after their list header (16400) and its other records (16403), where
     a project keeps them: Expert compiles 16400, 16403 and 16401 in file order (4110, 4070, 4111)."""
@@ -1285,6 +1336,9 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
     insert_by_code(body, [l for l in arch if not l.startswith('16401|')])
     handled_settings |= handled_arch
     handled_settings |= text_settings(body, records, report)
+    clines = command_list_lines(model, objects, report, (max(used) // 10000 + 5) * 10000)
+    insert_by_code(body, clines)
+    handled_settings |= {'8115', '8116', '8117'}
     body, handled_design, design_copy = apply_design(body, records, files, report, expert_root,
                                                      (max(used) // 10000 + 4) * 10000, objects)
     handled_settings |= handled_design
@@ -1742,6 +1796,19 @@ def run_self_test():
                        place_status_entries(['16400|82|S', '16403|83|82|x', '16600|1', '11001|5'],
                                             ['16401|0|82|a', '16401|0|82|b'])
                        == ['16400|82|S', '16403|83|82|x', '16401|0|82|a', '16401|0|82|b', '16600|1', '11001|5']))
+        # command lists from 8115/8116/8117 (experiments.py command_list)
+        crep = {'problems': [], 'reconstructed': {}}
+        cm = project_model.read(['8115|1|259|0', '8116|1|1|"Up"', '8116|1|2|"Down"', '8117|1|1|1|1|3|1',
+                                 '8117|1|2|1|2|3|4', '8115|2|5|4', '8117|2|1|1|7|3'])
+        cobj = type('O', (), {'src_of_rt': {'3': '900', '4': '901'}})()
+        cl = command_list_lines(cm, cobj, crep, 50000)
+        checks.append(('command lists: 14030 with mode/object, texts by position, set and copy commands; '
+                       'unconfirmed kind reported',
+                       cl == ['14030|50000|0|0|Recovered command list 1|259|0|0', '14031|50001|50000|0|Up|1|1',
+                              '14032|50001|0|0|900|0|1|1', '14031|50002|50000|0|Down|1|2',
+                              '14032|50002|0|0|900|1|901|1', '14030|50003|0|0|Recovered command list 2|5|1|901',
+                              '14031|50004|50003|0||1|1']
+                       and len(crep['problems']) == 2))
         # sequences and archives keep the source ID their QuadClient register names, unless it is taken
         reg = quad_source_ids({QC + 'SYSTEM/TRANS_SEQUENZ.TXT': b'1280|7\r\n900|8\r\n'}, 'TRANS_SEQUENZ')
         ids = SourceIds(60000, {900}, reg)

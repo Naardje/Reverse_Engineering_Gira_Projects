@@ -42,7 +42,7 @@ COMMANDS_44 = {'1': 'set_value', '2': 'copy_object', '4': 'valueless_4', '5': 'v
 ARCHIVE_COMMANDS_44 = {'1': 'data_archive', '2': 'message_archive', '3': 'camera_archive'}
 
 MODELLED_44 = ('4000', '4002', '4005', '4010', '4011', '4100', '4101', '4110', '4111', '4121', '4122',
-               '6001', '6003', '6004', '6005', '8005', '8130', '8131', '8132')
+               '6001', '6003', '6004', '6005', '8005', '8115', '8116', '8117', '8130', '8131', '8132')
 
 
 def fields(line):
@@ -56,6 +56,30 @@ def unq(v):
     return prg_decode.unquote(v)
 
 
+def command(f):
+    """A runtime command (6005 block|output|class|kind|object|value, 8117 list|position|... alike) -> model dict."""
+    c = {'raw': f}
+    if len(f) >= 6 and f[3] == '1' and f[4] in COMMANDS_44:
+        c.update({'action': COMMANDS_44[f[4]], 'object': f[5]})
+        if c['action'] == 'set_value' and len(f) >= 7:
+            if f[6].startswith('"'):           # a quoted value: text sent to a text object
+                c['action'] = 'set_text'
+            c['value'] = unq(f[6])
+        elif c['action'] == 'copy_object' and len(f) >= 7:
+            c['value_object'] = f[6]
+    elif len(f) >= 6 and f[3] == '5' and f[4] in ARCHIVE_COMMANDS_44:
+        c['action'] = ARCHIVE_COMMANDS_44[f[4]]
+        if c['action'] == 'camera_archive':
+            c['camera'] = f[5]
+        else:
+            c['archive'] = f[5]
+        if c['action'] == 'message_archive':
+            c['message'] = f[6] if len(f) >= 7 else None
+    else:
+        c['action'] = 'unknown'
+    return c
+
+
 def read_44(records):
     """Model of an Expert 4.4 runtime (record lines as decoded by step 02)."""
     rec = {}
@@ -65,7 +89,7 @@ def read_44(records):
     m = {'schema': SCHEMA, 'schema_version': SCHEMA_VERSION, 'read_with': 'expert-4.4',
          'objects': [], 'generated_objects': 0, 'status_slots': [], 'aliases': [], 'lists': [],
          'logic': {'instances': [], 'generated_instances': 0}, 'archives': [], 'message_archives': [],
-         'status_lists': [], 'ip_requests': [], 'hs_users': [], 'diagnostics': diag}
+         'status_lists': [], 'ip_requests': [], 'hs_users': [], 'command_lists': [], 'diagnostics': diag}
 
     # --- communication objects
     rows = [fields(l) for l in rec.get('4000', [])]
@@ -134,26 +158,34 @@ def read_44(records):
             elif code == '6004':
                 i['outputs'].append({'index': f[2], 'object': f[3]})
             else:
-                c = {'output': f[2], 'raw': f}
-                if len(f) >= 6 and f[3] == '1' and f[4] in COMMANDS_44:
-                    c.update({'action': COMMANDS_44[f[4]], 'object': f[5]})
-                    if c['action'] == 'set_value' and len(f) >= 7:
-                        if f[6].startswith('"'):           # a quoted value: text sent to a text object
-                            c['action'] = 'set_text'
-                        c['value'] = unq(f[6])
-                    elif c['action'] == 'copy_object' and len(f) >= 7:
-                        c['value_object'] = f[6]
-                elif len(f) >= 6 and f[3] == '5' and f[4] in ARCHIVE_COMMANDS_44:
-                    c['action'] = ARCHIVE_COMMANDS_44[f[4]]
-                    if c['action'] == 'camera_archive':
-                        c['camera'] = f[5]
-                    else:
-                        c['archive'] = f[5]
-                    if c['action'] == 'message_archive':
-                        c['message'] = f[6] if len(f) >= 7 else None
-                else:
-                    c['action'] = 'unknown'
+                c = command(f)
+                c['output'] = f[2]
                 i['commands'].setdefault(f[2], []).append(c)
+
+    # --- command lists (8115 header, 8116 texts, 8117 commands; experiments.py command_list). Lists from
+    # 1,000,000,000 are QuadConfig's own and are generated again.
+    clists = {}
+    for code in ('8115', '8116', '8117'):
+        for l in rec.get(code, []):
+            f = fields(l)
+            if not f[1].isdigit() or int(f[1]) >= GENERATED_MIN:
+                continue
+            if code == '8115':
+                clists[f[1]] = {'id': f[1], 'setting': f[2], 'object': f[3] if len(f) > 3 and f[3] != '0' else None,
+                                'entries': {}}
+                m['command_lists'].append(clists[f[1]])
+                continue
+            cl = clists.get(f[1])
+            if cl is None:
+                diag.append('command list: %s for unknown list %s' % (code, f[1]))
+                continue
+            e = cl['entries'].setdefault(f[2], {'position': f[2], 'text': None, 'commands': []})
+            if code == '8116':
+                e['text'] = unq(f[3])
+            else:
+                e['commands'].append(command(f))
+    for cl in m['command_lists']:
+        cl['entries'] = [cl['entries'][k] for k in sorted(cl['entries'], key=int)]
 
     # --- archives
     rows = {c: [fields(l) for l in rec.get(c, [])] for c in ('4100', '4101', '4110', '4111', '4121', '4122')}
@@ -240,12 +272,18 @@ def run_self_test():
                '6004|10|1|1', '6005|10|1|1|1|2|4', '6005|10|1|1|2|2|1', '6005|10|1|1|7|2', '6005|10|1|1|1|2|"Hi"', '6005|10|1|5|1|3',
                '6005|10|1|5|2|1|4', '6005|10|1|5|3|2', '6001|1000000005|9|0|0',
                '8130|1|"h"|"80"|500000', '8131|1|1|"GET"|0', '8005|3|"u"|"n"|"p"' + '|0' * 13 + '|"1234"' + '|0' * 7,
+               '8115|1|259|0', '8116|1|1|"A"', '8117|1|1|1|1|2|1', '8117|1|2|1|2|2|1', '8115|1000000007|1000000007|0',
                '8999|1|2']
     m = read(records)
     o = {x['id']: x for x in m['objects']}
     i10 = m['logic']['instances'][0]
     cmds = i10['commands']['1']
+    cl = m['command_lists']
     checks = [
+        ('command lists: header, text, commands by position; QuadConfig lists left out',
+         len(cl) == 1 and cl[0]['setting'] == '259' and cl[0]['object'] is None
+         and [(e['position'], e['text'], [c['action'] for c in e['commands']]) for e in cl[0]['entries']]
+         == [('1', 'A', ['set_value']), ('2', None, ['copy_object'])]),
         ('objects in runtime-ID order, generated ones counted apart', [x['id'] for x in m['objects']] == ['1', '2']
          and m['generated_objects'] == 1),
         ('datatype and kind named', o['2']['kind'] == 'external' and o['2']['datatype'] == 'bit'
