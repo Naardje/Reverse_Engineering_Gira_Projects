@@ -271,10 +271,18 @@ class ExpertCompiler:
         out = d.parent / (name + '.hst')
         if out.exists():
             out.unlink()
-        try:
-            self.env.export_hst(self.home, str(t), str(out))
-        except Exception as exc:
-            return {'ok': False, 'error': str(exc)[:1500]}
+        for attempt in (1, 2):
+            try:
+                self.env.export_hst(self.home, str(t), str(out))
+                break
+            except Exception as exc:
+                error = str(exc)[:1500]
+                for f in (out, out.with_name(out.name + '.incomplete')):
+                    if f.exists():
+                        f.unlink()
+                # An Expert project-check error is a result; a GUI step that failed is retried once.
+                if 'Expert project check' in error or attempt == 2:
+                    return {'ok': False, 'error': error, 'attempts': attempt}
         records = self.p2h.load_input(out)[0]
         out.unlink()
         return {'ok': True, 'rows': [self.p2h.prg_decode.split_record(l)[0] for l in records]}

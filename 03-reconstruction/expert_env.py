@@ -510,7 +510,9 @@ def transfer_started(x, y, messages, out, timeout=30):
     """True once the transfer dialog's message list shows text (or the file exists). An empty file name makes
     "Starten" do nothing, which is otherwise only noticed when the export times out."""
     end = time.time() + timeout
-    while time.time() < end:
+    first = True
+    while first or time.time() < end:
+        first = False
         dismiss(messages)
         if out.exists():
             return True
@@ -587,16 +589,21 @@ def export_hst(home, hs3, hst):
             if not [t for t in transfer_tabs(home) if t['selected'] and t['text'].replace('&', '').startswith('In Datei')]:
                 raise EnvError('the "In Datei speichern" tab is no longer selected; nothing was started')
             click(x + 523, y + 365)                        # "Starten"
-            if transfer_started(x, y, messages, out):
+            if not transfer_started(x, y, messages, out):
+                continue
+            # A short-lived message box can look like a started transfer. If no file appears and the message
+            # list is still empty after a minute, the start is tried again instead of waiting the full time.
+            end = time.time() + 900
+            while time.time() < end and not out.exists():
+                dismiss(messages)
+                time.sleep(2)
+                if time.time() > end - 840 and not out.exists() and not transfer_started(x, y, messages, out, 0):
+                    break
+            if out.exists():
                 break
         else:
-            raise EnvError('the transfer did not start (file name not accepted); messages: %r' % messages)
-        end = time.time() + 900
-        while time.time() < end and not out.exists():
-            dismiss(messages)
-            time.sleep(2)
-        if not out.exists():
-            raise EnvError('no HST written; messages: %r' % messages)
+            raise EnvError('the transfer did not start or wrote no HST (file name not accepted); messages: %r'
+                           % messages)
         problems = wait_complete(out)
     finally:
         stop_expert(home)
