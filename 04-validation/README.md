@@ -4,7 +4,7 @@
 
 Goal: check whether a reconstructed project matches the available source data before anything is transferred, and document omissions and uncertainties. Offline validation only. Nothing is uploaded to a HomeServer.
 
-## HST audit v0.2.0
+## HST audit v0.3.0
 
 **Experimental.** Compares an HST exported by Gira Expert with a reference, which is either:
 - the program download of the original device (`PRG.DAT`, see [step 01](../01-extraction/)), or
@@ -18,6 +18,7 @@ Requires Python 3.8 or newer (standard library only) and `prg_decode.py` from [s
 python3 hst_audit.py --self-test
 python3 hst_audit.py export.hst prg.dat -o audit.json
 python3 hst_audit.py new.hst previous.hst --strict
+python3 hst_audit.py new.hst prg.dat --strict --ignore-unjudged
 ```
 
 The console lists every difference category, for example:
@@ -27,9 +28,29 @@ logic: isomorphic
 2 difference(s):
   - record type 8999: 3/0 lines; 3 only in reference, 0 only in export
   - QuadClient register tags: 120 -> 124
+1 unjudged difference(s) (reported, effect unknown):
+  - logic: 4 instance key difference(s) (6001 field 3) under the matching; reported, not judged; see logic.instance_key_differences
 ```
 
-`audit.json` holds the details. Every list of examples is limited to 200 entries; the matching `*_count` field and the findings always give the real total. `--strict` exits with status 2 when anything differs; use it in scripts. The report file must not exist yet.
+`audit.json` holds the details. Every list of examples is limited to 200 entries; the matching `*_count` field and the findings always give the real total. The report file must not exist yet; it is written atomically.
+
+### Judged and unjudged differences
+
+- **Judged** differences (report key `findings`) are differences whose meaning is known well enough to call them a change.
+- **Unjudged** differences (report key `unjudged_findings`) are reported, but their effect on the device is not known, so the audit does not decide whether they matter. At present this is 6001 field 3, the instance key of imported logic modules. It does not follow Expert's renumbering, and in the audited installation four keys differed without any observed effect (see [AUDIT.md](AUDIT.md)). Review each one yourself.
+
+Nothing that differs is silently ignored: every difference the audit can see is in one of the two lists. Matching structures are still not proof of runtime equivalence; see the limitations below.
+
+### Exit status
+
+| Status | Meaning |
+| --- | --- |
+| 0 | Audit done. Without `--strict`, always 0, whatever was found. With `--strict`: no judged difference, and no unjudged one (or `--ignore-unjudged` was given). |
+| 1 | Error: unreadable or oversized input, invalid or ambiguous archive (for example duplicate member names), an existing report file, or a failed self-test. |
+| 2 | `--strict` and at least one judged difference. Also used by argparse for wrong usage. |
+| 3 | `--strict`, no judged difference, but at least one unjudged difference. `--ignore-unjudged` turns this into 0. |
+
+Before v0.3.0, `--strict` exited 0 when only instance keys differed, although they were in the report. The documented guarantee "exits 2 when anything differs" did not hold for them.
 
 ### What is compared
 
@@ -38,18 +59,19 @@ logic: isomorphic
 | Runtime records | Per type, as multisets. Expert's comments and trailing spaces are ignored; a `#` inside quotes is kept. The export timestamp (1005) is marked as generated. Logic formulas (5012) are also compared in their order within each module. Lines of credential and network records (see the decoder's redaction list) are counted, not copied into the report. |
 | Objects (4000) | By ID, field by field, and by group address. Duplicate object IDs are reported; the comparison by ID uses the first occurrence, as the decoder does. |
 | Aliases (4002) | As (owner group address, alias group address). |
-| Logic (6001–6005) | As a circuit, independent of Expert's renumbering, with every field of every record. The result is `isomorphic`, `different` (with the instances, the bindings and one entry per differing field) or `undetermined` (also when an instance ID is declared twice). 6001 field 3 is reported, not judged (see AUDIT.md). |
-| QuadClient | Functions matched by name, template, connections (resolved to group addresses), parameters and navigation place, independent of function numbering; also connections and parameters per function name, registers, and navigation (menu, rooms, device groups, header) by elements and by order. |
+| Logic (6001–6005) | As a circuit, independent of Expert's renumbering, with every field of every record. The result is `isomorphic`, `different` (with the instances, the bindings and one entry per differing field) or `undetermined` (also when an instance ID is declared twice). 6001 field 3 is an unjudged difference (see above). |
+| QuadClient | Functions matched by name, template, connections (resolved to group addresses), parameters and navigation place, independent of function numbering. A place is the complete floor/room path (two rooms with one caption on different floors are different places) or a function-group title. Also compared: connections and parameters per function name, registers, and navigation (menu, rooms, device groups, header) by elements and by order. |
 | Archive members | By content hash after path normalisation. Expected HST-only files are listed separately. |
 | QuadClient users | Per user name: added, removed, or changed user group, flags or password. The file is also compared byte for byte. Passwords are compared but not written to the report. HomeServer users (8005/8006/8013) are compared as records; their lines are not written to the report. |
-| Decoder diagnostics | Every problem the decoder reports for either source (duplicate IDs, dangling references, malformed registers, unparsed lines, an unreadable QuadClient project) is a finding, per kind with its count. |
+| Decoder diagnostics | Every problem the decoder reports for either source (duplicate IDs, dangling references, malformed registers, unparsed lines, group addresses out of range, an unreadable QuadClient project) is a finding, per kind with its count. So are `stamm.dat` lines that are neither records nor `#` comments (reported by line number only). |
 
 ### Verification
 
-- 24 offline tests on synthetic fixtures run under `--self-test`. They cover:
+- 29 offline tests on synthetic fixtures run under `--self-test`. They cover:
   - an identical export that differs only in Expert's comments;
   - renumbered, changed and symmetric logic, plus a regression test for the defect described in AUDIT.md;
   - regression tests for the v0.2.0 corrections: duplicate object and instance IDs, decoder diagnostics, formula order, unmodelled logic fields, same-named QuadClient functions that swap connections or places, navigation order, counts beyond the example limit, and withheld credential records;
+  - regression tests for the v0.3.0 corrections: unjudged instance keys and the strict exit codes, places on different floors, duplicate archive members, non-record `stamm.dat` lines, and the input size limit;
   - object, alias, record, navigation, user and archive differences;
   - path normalisation;
   - HST against HST;
@@ -63,12 +85,13 @@ logic: isomorphic
   - four 6001 keys.
 
   It also found one logic binding change in the second export that the earlier tooling had missed.
-- Version 0.2.0 has been tested on synthetic fixtures only. Its new checks (formula order, decoder diagnostics, function identity, navigation order, all logic fields) can report differences that 0.1.0 did not. On a real project, review each new finding before you conclude anything from it. See the [maintenance record](../docs/maintenance-v0.2.0.md).
+- Versions 0.2.0 and 0.3.0 have been tested on synthetic fixtures only. Its new checks (formula order, decoder diagnostics, function identity, navigation order, all logic fields) can report differences that 0.1.0 did not. On a real project, review each new finding before you conclude anything from it. See the maintenance records for [v0.2.0](../docs/maintenance-v0.2.0.md) and [v0.3.0](../docs/maintenance-v0.3.0.md).
 
 ### Safety and limitations
 
 Inputs are untrusted data. The audit:
-- reads ZIP archives in memory, refuses encrypted members, and bounds member counts and sizes;
+- refuses an input over 256 MiB by its size before reading it;
+- reads ZIP archives in memory, refuses encrypted members and duplicate member names, and bounds member counts and sizes;
 - never writes or extracts archive members;
 - refuses XML with a DTD or entities.
 
@@ -82,4 +105,17 @@ Structural equality is not proof of runtime equivalence. See AUDIT.md for the co
 - [Windows compiler](WINDOWS-COMPILER.md)
 - [QuadConfig addon diagnostics](ADDON-DIAGNOSTICS.md)
 - [Auditing an HST export against a program download](AUDIT.md)
-- [logic_isomorphism_check.py](logic_isomorphism_check.py): the logic comparison as a stand-alone check on two record files
+- [logic_isomorphism_check.py](logic_isomorphism_check.py): the logic comparison as a stand-alone check on two record files (see its scope below)
+
+### Scope of the stand-alone logic check
+
+`logic_isomorphism_check.py reference_records.txt export_stamm.txt` runs only the logic part of the audit, on two text files of records (for example `prg_decode.py --records` output and an extracted `stamm.dat`).
+
+| Checked | Not checked (use `hst_audit.py`) |
+| --- | --- |
+| Records 6001, 6003, 6004 and 6005, every field, as a circuit independent of instance numbering | Module definitions 5001–5012, including formula order |
+| | Whether the referenced objects exist or match (4000/4002) |
+| | QuadClient, archive members, users, all other records |
+| 6001 field 3 (instance key): printed, not judged | Duplicate checks outside 6001 |
+
+Exit status: 0 isomorphic; 2 different or undetermined; 1 error (unreadable or oversized file). Instance-key differences never change the exit status. A result of 0 therefore means "same circuit of logic instances", not "same project".

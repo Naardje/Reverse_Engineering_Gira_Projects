@@ -1,0 +1,95 @@
+# Tool reference
+
+[Back to project overview](../README.md)
+
+Exit codes, output files, backup types, compatibility and troubleshooting for:
+
+- [`hs_transfer_readonly.py`](../01-extraction/) (step 01);
+- [`prg_decode.py`](../02-decoding/) (step 02);
+- [`hst_audit.py` and `logic_isomorphism_check.py`](../04-validation/) (step 04).
+
+## Exit codes
+
+| Tool | 0 | 1 | 2 | 3 |
+| --- | --- | --- | --- | --- |
+| `hs_transfer_readonly.py` | verified download saved; or `--self-test` passed | stopped: invalid input, refused or unverifiable response, connection error, cancellation, failed self-test | — | — |
+| `prg_decode.py` | decoded (data problems are listed in the projection, not in the status); or self-test passed | error; nothing written | wrong usage | — |
+| `hst_audit.py` | done. Without `--strict` always 0. With `--strict`: nothing differs, or only unjudged differences with `--ignore-unjudged` | error | `--strict` and a judged difference; also wrong usage | `--strict`, only unjudged differences (for example 6001 instance keys) |
+| `logic_isomorphism_check.py` | same circuit of logic instances (instance keys are not judged) | error | different or undetermined | — |
+| `tests/run_all.py` | every suite passed | at least one suite failed | — | — |
+
+Judged and unjudged differences are explained in the [step 04 README](../04-validation/README.md#judged-and-unjudged-differences).
+
+## Output files
+
+None of the tools overwrites a file. Each output appears only when complete:
+
+- a file is first written to a hidden `.<name>.<random>.partial` file and then given its name;
+- folders are filled under a hidden name and renamed at the end.
+
+If a run is killed at the wrong moment, such a hidden `.partial` file or folder can remain; delete it. Git ignores the default output names listed here. That is not a reason to skip reviewing what you commit.
+
+| Tool | Output | Content |
+| --- | --- | --- |
+| 01 | `HS-Recovery-<time>/prg/prg.dat`, `version.dat`, optional `prot.dat` | The device's compiled program download, as sent and signature-checked |
+| 01 | `HS-Recovery-<time>/manifest.json` | Status (`complete`), byte counts, SHA-256 of every file; no credentials |
+| 02 | `-o FILE` (`projection.json` with `--auto`) | JSON projection, schema `gira-prg-projection` v1 |
+| 02 | `--records FILE` (`records.txt`) | Runtime records, one per line, in file order |
+| 02 | `--extract DIR` (`files/`) | Every embedded file under its stored path |
+| 02 | `--auto` | All three in a new `PRG-Decode-<time>/` folder next to the input |
+| 04 | `-o FILE` | JSON audit report, schema `gira-hst-audit` v1 |
+
+Every output except `manifest.json` describes your installation. By default the decoder output includes user names, passwords and PINs. Keep it local. `--redact` reduces what the decoder output contains but [does not make it safe to publish](../02-decoding/README.md#redaction).
+
+## Backup types
+
+These files are often confused. Only the editable project is a real project backup.
+
+| What | Made by | Contains | Can restore |
+| --- | --- | --- | --- |
+| Editable project (`.hs3`/`.hs4` plus companion folders: designs, `quadconfig`, ...) | Gira Expert, Save | The engineering source | Everything; the only full backup |
+| HST "Save in file" export | Gira Expert, HomeServer > Transfer project > Save in file | Compiled project for transfer (`hs.dat` with `stamm.dat`, client files, images, voice messages) | Transfer with HS Transfer, without Expert. Not editable in Expert. |
+| PRG.DAT program download | Step 01, or the device's own download | The compiled program running on the device | Nothing directly. It is the reference for decoding (step 02), reconstruction (step 03) and the audit (step 04). |
+| Retentive-memory backup (`.dat`) | HS Transfer, "Save retentive memory" | Retentive values, plug-in user configuration, QuadClient user-group settings ([format notes](../04-validation/AUDIT.md#retentive-memory-backup)) | Only while the same project runs on the device. Take it before every transfer. |
+| Decoder output (`projection.json`, `records.txt`, `files/`) | Step 02 | A readable view of PRG.DAT | Nothing. It is a derived view, not a backup. |
+| Debug page (Debug-Liste) | The device's web interface | Runtime counters, record counts, logic checksums | Nothing. Useful as an independent before/after check. |
+
+The extractor's code also has a retentive-memory download mode (`rem`), but its interactive client only offers PRG.DAT. Use HS Transfer for the retentive-memory backup.
+
+## Compatibility
+
+| Item | Status | Evidence |
+| --- | --- | --- |
+| Python | 3.8–3.14 | GitHub Actions, see below |
+| Linux | Ubuntu 22.04 (Python 3.8, 3.9) and the current `ubuntu-latest`, reported by the runner as Ubuntu 26.04 (Python 3.10–3.14) | GitHub Actions |
+| Windows | `windows-latest`, Python 3.8–3.14 | GitHub Actions. The `.bat` launchers are not run in CI because they wait for input. |
+| macOS | Not tested | — |
+| HomeServer firmware / Expert | 4.4 only, one installation | Private verification of decoder and audit v0.1.0; the device confirmed the reconstruction |
+| Other firmware | Unverified. Layouts that differ in known ways are reported; unknown layouts are refused. | — |
+
+**CI evidence.** Run [47472709120](https://github.com/Naardje/Reverse_Engineering_Gira_Projects/actions/runs/47472709120) (commit `22d0990`, tools v0.2.0) passed all 14 jobs:
+
+- Ubuntu 22.04 with Python 3.8 and 3.9;
+- `ubuntu-latest` with Python 3.10–3.14;
+- Windows with Python 3.8–3.14.
+
+The first run on the v0.2.0 commit failed in one job only: Python 3.9 could not be installed on Ubuntu 26.04, so 3.9 was moved to Ubuntu 22.04. No test failed. The CI results for v0.3.0 are in the [v0.3.0 maintenance record](maintenance-v0.3.0.md#test-results).
+
+## Troubleshooting
+
+| Message or symptom | Cause | What to do |
+| --- | --- | --- |
+| `... is larger than N bytes` | Input over the limit: 96 MiB for PRG.DAT (the extractor's limit), 256 MiB for an HST | Check that you chose the right file. A real 4.4 PRG.DAT is far smaller. |
+| `cumulative limit exceeded: too many ...` | Damaged or crafted input, or an extremely large project | Report the limit name. Raising it is possible through `Limits` in code, at your own risk. |
+| `header offsets do not describe this file`, `unsupported directory layout`, `pickle opcode ... is not allowed` | Not a PRG.DAT of a known layout, or a damaged one | Compare the SHA-256 in `manifest.json`. Download again; do not edit the file. |
+| `header_md5_mismatch` under `problems` | First 16 bytes are not the MD5 of the rest: another firmware layout, or damage | Every extent was still checked against its own MD5. Treat the result with care. |
+| `XML with DTD or entities refused` | The QuadClient project (or the admin-init reply in step 01) declares a DTD | Not expected from a HomeServer. Do not work around it. |
+| `refusing unsafe embedded file name` | An embedded name could escape the target folder or is not valid on Windows | Nothing was written. Decode without `--extract`, or report the name pattern (not the file). |
+| `File exists` / `already exists` | An output name is taken | Choose a new name. The tools never overwrite. |
+| `duplicate member name in the HST archive` / `in hs.dat` | The ZIP has two members with one name; readers disagree about which one counts | Export the HST again from Expert. |
+| Audit finding `export: stamm_line_not_a_record (n)` | Lines in `stamm.dat` that are neither records nor `#` comments | Inspect those line numbers locally. |
+| Audit `logic: undetermined (duplicate logic instance IDs ...)` | An instance number is declared twice | Fix the project; the circuit cannot be compared. |
+| Audit exit status 3 | Only unjudged differences (6001 instance keys) under `--strict` | Review them. Use `--ignore-unjudged` once you have accepted them. |
+| `unexpected_group_address` under `problems` | A group address outside main 0–31, middle 0–7, sub 0–255 | Kept as written. Check the object in the original project. |
+| Step 01 `Antwoordhandtekening ongeldig` / `HTTP-aanvraag niet aanvaard` | Wrong password or user, a non-admin user, or the wrong port | Use the Expert admin account and the Expert transfer port. Nothing was saved. |
+| Self-test fails | Damaged download of the repository, or an unsupported Python | Download the repository again. Use Python 3.8 or newer. Do not continue. |

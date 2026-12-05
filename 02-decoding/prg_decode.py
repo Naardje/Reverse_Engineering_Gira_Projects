@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PRG.DAT decoder v0.2.0 (experimental) - offline, read-only.
+"""PRG.DAT decoder v0.3.0 (experimental) - offline, read-only.
 
 Turns a compiled Gira HomeServer program download (PRG.DAT, as retrieved by step 01) into a
 versioned JSON projection: container integrity, embedded file directory, runtime records,
@@ -28,17 +28,19 @@ import pathlib
 import pickle
 import pickletools
 import re
+import shutil
 import struct
 import sys
 import xml.etree.ElementTree as ET
+import xml.parsers.expat
 import zlib
 
 TOOL = 'prg_decode'
-TOOL_VERSION = '0.2.0'
+TOOL_VERSION = '0.3.0'
 SCHEMA = 'gira-prg-projection'
 SCHEMA_VERSION = 1
 
-MAX_INPUT = 64 * 1024 * 1024        # largest accepted PRG.DAT
+MAX_INPUT = 96 * 1024 * 1024        # largest accepted PRG.DAT; equals the extractor's limit (step 01)
 MAX_INFLATED = 64 * 1024 * 1024     # largest accepted decompressed block
 MAX_PICKLE_OPS = 2000000            # per pickle block
 # Cumulative limits over one decode (all blocks, records and embedded files together).
@@ -65,6 +67,7 @@ SAFE_PICKLE_OPS = frozenset("""
 """.split())
 
 GA_RE = re.compile(r'^\d{1,2}/\d{1,2}/\d{1,3}$')
+GA_RANGES = (31, 7, 255)            # KNX three-level group address: main 0-31, middle 0-7, sub 0-255
 INT_RE = re.compile(r'^-?\d+$')
 
 QUAD = 'OPT/QUAD/'
@@ -145,6 +148,24 @@ class Limits:
 def require(ok, message):
     if not ok:
         raise DecodeError(message)
+
+
+def valid_group_address(text):
+    """True for a three-level KNX group address whose parts lie in their numeric ranges."""
+    return bool(GA_RE.match(text)) and all(int(x) <= top for x, top in zip(text.split('/'), GA_RANGES))
+
+
+def read_input(path, limit=MAX_INPUT):
+    """Read a file, refusing it before (by its size) or while (by the bytes read) it exceeds the limit."""
+    with open(path, 'rb') as fh:
+        try:
+            size = os.fstat(fh.fileno()).st_size
+        except OSError:
+            size = 0
+        require(size <= limit, '%s is larger than %d bytes' % (path, limit))
+        data = fh.read(limit + 1)      # also bounds pipes and files that grow while being read
+    require(len(data) <= limit, '%s is larger than %d bytes' % (path, limit))
+    return data
 
 
 def sha256(data):
@@ -350,7 +371,7 @@ def decode_records(records, problems):
                 problems.append({'kind': 'duplicate_object_id', 'id': oid, 'line': line_no})
                 continue
             ga = unquote(f[4])
-            if ga and not GA_RE.match(ga):
+            if ga and not valid_group_address(ga):
                 problems.append({'kind': 'unexpected_group_address', 'id': oid, 'value': ga})
             objects[oid] = {'id': oid, 'class_code': as_int(f[2]), 'type_code': as_int(f[3]),
                             'group_address': ga or None, 'line': line_no, 'field_count': len(f),
@@ -361,6 +382,8 @@ def decode_records(records, problems):
             if owner is None or not GA_RE.match(target):
                 problems.append({'kind': 'malformed_alias', 'line': line_no})
                 continue
+            if not valid_group_address(target):
+                problems.append({'kind': 'unexpected_group_address', 'alias_owner': owner, 'value': target})
             aliases.append({'owner_id': owner, 'group_address': target, 'line': line_no})
     for a in aliases:
         o = objects.get(a['owner_id'])
@@ -468,29 +491,41 @@ def parse_register(data, name, columns, problems):
     return out
 
 
+def scan_xml(data, max_elements=MAX_XML_ELEMENTS, name='client_project.xml'):
+    """Refuse DTDs, entity declarations and oversized documents in any encoding expat accepts.
+
+    The parser itself reports a DOCTYPE or an entity declaration after decoding, so the check does not
+    depend on how the document is encoded (a byte search misses, for example, UTF-16).
+    """
+    parser = xml.parsers.expat.ParserCreate()
+    count = [0]
+
+    def refuse(*_args):
+        raise DecodeError('%s: XML with DTD or entities refused' % name)
+
+    def element(*_args):
+        count[0] += 1
+        require(count[0] <= max_elements, '%s has more than %d elements' % (name, max_elements))
+    parser.StartDoctypeDeclHandler = refuse
+    parser.EntityDeclHandler = refuse
+    parser.UnparsedEntityDeclHandler = refuse
+    parser.ExternalEntityRefHandler = refuse
+    parser.StartElementHandler = element
+    try:
+        parser.Parse(data, True)
+    except DecodeError:
+        raise
+    except (xml.parsers.expat.ExpatError, LookupError, ValueError) as exc:   # LookupError: unknown encoding
+        raise DecodeError('%s is not well-formed: %s' % (name, exc))
+
+
 def parse_xml(data, max_elements=MAX_XML_ELEMENTS):
     upper = data.upper()
     require(b'<!DOCTYPE' not in upper and b'<!ENTITY' not in upper, 'XML with DTD or entities refused')
+    scan_xml(data, max_elements)           # encoding-independent check before any tree is built
     try:
-        parser = ET.XMLPullParser(events=('start',))
-        root, elements = None, 0
-
-        def count():
-            nonlocal root, elements
-            for _event, element in parser.read_events():
-                root = element if root is None else root
-                elements += 1
-                require(elements <= max_elements, 'client_project.xml has more than %d elements' % max_elements)
-        for pos in range(0, len(data), 65536):
-            parser.feed(data[pos:pos + 65536])
-            count()
-        parser.close()
-        count()
-        require(root is not None, 'client_project.xml has no root element')
-        return root
-    except DecodeError:
-        raise
-    except (ET.ParseError, LookupError, ValueError) as exc:     # LookupError: unknown declared encoding
+        return ET.fromstring(data)
+    except (ET.ParseError, LookupError, ValueError) as exc:
         raise DecodeError('client_project.xml is not well-formed: %s' % exc)
 
 
@@ -810,39 +845,96 @@ def decode(raw, max_inflated=MAX_INFLATED, limits=None):
     }, records, files
 
 
+WINDOWS_RESERVED = frozenset(['CON', 'PRN', 'AUX', 'NUL', 'CONIN$', 'CONOUT$']
+                             + ['%s%s' % (d, n) for d in ('COM', 'LPT') for n in '0123456789\u00b9\u00b2\u00b3'])
+WINDOWS_FORBIDDEN = set('<>:"|?*')
+
+
 def safe_relative_path(name):
-    """Embedded name -> safe relative path, or None when it could escape the target directory."""
+    """Embedded name -> safe relative path, or None when it could escape the target directory or is not a
+    valid file name on Windows (reserved device names in any component and with any extension, forbidden
+    characters, trailing dots or spaces, components longer than 255 characters)."""
     parts = name.replace('\\', '/').split('/')
     if not parts or any(p in ('', '.', '..') for p in parts):
         return None
-    if any(':' in p or p != p.strip() or any(ord(ch) < 32 for ch in p) for p in parts):
-        return None
-    if parts[0].upper() in ('CON', 'PRN', 'AUX', 'NUL') or re.match(r'^(COM|LPT)\d$', parts[0].upper()):
-        return None
+    for p in parts:
+        if p != p.strip() or p.endswith('.') or len(p) > 255:
+            return None
+        if any(ord(ch) < 32 or ch in WINDOWS_FORBIDDEN for ch in p):
+            return None
+        if p.split('.')[0].rstrip(' ').upper() in WINDOWS_RESERVED:
+            return None
     return pathlib.Path(*parts)
 
 
+def check_extractable(files):
+    """Refuse the whole extraction up front when any embedded name is unsafe (nothing is written)."""
+    for name in files:
+        require(safe_relative_path(name) is not None, 'refusing unsafe embedded file name %r' % name)
+
+
+def _staging_name(path):
+    path = pathlib.Path(path)
+    return path.with_name('.%s.%s.partial' % (path.name, os.urandom(4).hex()))
+
+
 def extract(files, target):
+    """Write every embedded file into a new directory. The files are written into a hidden staging
+    directory next to it, which is renamed only when complete: an interrupted run leaves no partial
+    target directory."""
     target = pathlib.Path(target)
     require(not target.exists(), 'extraction directory %s already exists; choose a new one' % target)
-    target.mkdir(parents=True)
-    root = target.resolve()
-    written = 0
-    for name, data in files.items():
-        rel = safe_relative_path(name)
-        require(rel is not None, 'refusing unsafe embedded file name %r' % name)
-        dest = (root / rel).resolve()
-        require(root in dest.parents, 'refusing path outside the extraction directory: %r' % name)
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        with open(dest, 'xb') as fh:
-            fh.write(data)
-        written += 1
+    check_extractable(files)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    staging = _staging_name(target)
+    staging.mkdir()
+    try:
+        root = staging.resolve()
+        written = 0
+        for name, data in files.items():
+            dest = (root / safe_relative_path(name)).resolve()
+            require(root in dest.parents, 'refusing path outside the extraction directory: %r' % name)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            with open(dest, 'xb') as fh:
+                fh.write(data)
+            written += 1
+        require(not target.exists(), 'extraction directory %s appeared while writing' % target)
+        os.rename(str(staging), str(target))
+    except BaseException:
+        shutil.rmtree(str(staging), ignore_errors=True)
+        raise
     return written
 
 
-def write_new(path, text):
-    with open(path, 'x', encoding='utf-8', newline='\n') as fh:
-        fh.write(text)
+def write_new(path, data):
+    """Create a new file with this content, atomically and without ever overwriting.
+
+    The content goes to a hidden temporary file first. It is then hard-linked to the final name, which
+    fails if that name exists. On file systems without hard links the name is reserved with an exclusive
+    create and then replaced by the complete file. Readers never see a partially written file.
+    """
+    path = pathlib.Path(path)
+    if isinstance(data, str):
+        data = data.encode('utf-8')
+    if path.exists():
+        raise FileExistsError(17, 'File exists', str(path))
+    tmp = _staging_name(path)
+    try:
+        with open(tmp, 'xb') as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        try:
+            os.link(str(tmp), str(path))
+        except FileExistsError:
+            raise
+        except (OSError, NotImplementedError, AttributeError):
+            with open(path, 'xb'):
+                pass
+            os.replace(str(tmp), str(path))
+    finally:
+        if tmp.exists():
+            tmp.unlink()
 
 
 def main(argv=None):
@@ -863,30 +955,43 @@ def main(argv=None):
     if not args.prg:
         parser.error('a PRG.DAT path is required (or --self-test)')
     src = pathlib.Path(args.prg)
+    folder = staging = None
     if args.auto:
         if args.output or args.records or args.extract:
             parser.error('--auto cannot be combined with -o, --records or --extract')
         import time
         folder = src.resolve().parent / time.strftime('PRG-Decode-%Y%m%d-%H%M%S')
-        args.output, args.records, args.extract = (str(folder / 'projection.json'), str(folder / 'records.txt'),
-                                                   str(folder / 'files'))
+        staging = _staging_name(folder)       # renamed to the final folder only when complete
+        args.output, args.records, args.extract = (str(staging / 'projection.json'), str(staging / 'records.txt'),
+                                                   str(staging / 'files'))
     for out in (args.output, args.records, args.extract):
         if out and pathlib.Path(out).resolve() == src.resolve():
             parser.error('refusing to overwrite the input file')
     try:
-        raw = src.read_bytes()
+        raw = read_input(src, MAX_INPUT)
         projection, records, files = decode(raw)
         if args.redact:
             projection, records, files = redact(projection, records, files)
             print('NOTE: ' + REDACTION_WARNING, file=sys.stderr)
-        if args.auto:
-            pathlib.Path(args.output).parent.mkdir()
-        if args.output:
-            write_new(args.output, json.dumps(projection, ensure_ascii=False, indent=1) + '\n')
-        if args.records:
-            write_new(args.records, ''.join(r + '\n' for r in records))
         if args.extract:
-            extract(files, args.extract)
+            check_extractable(files)          # before anything is written
+        if folder is not None:
+            require(not folder.exists(), 'output folder %s already exists' % folder)
+            staging.mkdir()
+        try:
+            if args.output:
+                write_new(args.output, json.dumps(projection, ensure_ascii=False, indent=1) + '\n')
+            if args.records:
+                write_new(args.records, ''.join(r + '\n' for r in records))
+            if args.extract:
+                extract(files, args.extract)
+            if folder is not None:
+                require(not folder.exists(), 'output folder %s appeared while writing' % folder)
+                os.rename(str(staging), str(folder))
+        except BaseException:
+            if staging is not None:
+                shutil.rmtree(str(staging), ignore_errors=True)
+            raise
     except (DecodeError, OSError) as exc:
         print('ERROR: %s' % exc, file=sys.stderr)
         return 1
@@ -894,7 +999,7 @@ def main(argv=None):
     if projection['problems']:
         print('%d problem(s) reported; see "problems" in the projection.' % len(projection['problems']))
     if args.auto:
-        print('Written to %s' % pathlib.Path(args.output).parent)
+        print('Written to %s' % folder)
     elif not args.output:
         print('No JSON written. Use -o projection.json to save the full projection.')
     return 0
@@ -1136,6 +1241,115 @@ def run_self_test():
             self.assertIsNone(quad)
             self.assertEqual(sorted(x['kind'] for x in problems),
                              ['duplicate_object_id', 'quadclient_unreadable', 'unparsed_record_line'])
+
+        # ---- regressions for the v0.3.0 corrective pass
+
+        def test_xml_dtd_refused_in_any_encoding(self):
+            # v0.2.0 searched the raw bytes for <!DOCTYPE; a UTF-16 document passed and its entity was expanded.
+            doc = '<?xml version="1.0" encoding="%s"?><!DOCTYPE p [<!ENTITY e "X">]><project a="&e;"/>'
+            for enc in ('utf-16', 'utf-16-le', 'utf-16-be', 'utf-8-sig', 'iso-8859-1'):
+                data = (doc % enc.replace('-sig', '').replace('-le', '').replace('-be', '')).encode(enc)
+                if enc in ('utf-16-le', 'utf-16-be'):
+                    data = data if data.startswith(('\ufeff').encode(enc)) else ('\ufeff').encode(enc) + data
+                with self.assertRaisesRegex(DecodeError, 'DTD or entities', msg=enc):
+                    parse_xml(data)
+            ok = SAMPLE_PROJECT.decode('utf-8').replace('encoding="utf-8"', 'encoding="utf-16"').encode('utf-16')
+            self.assertEqual(parse_xml(ok).find('tags')[0].get('id'), '5001')
+            files = dict(SAMPLE_FILES)
+            files[QUAD_FILES['project']] = (doc % 'utf-16').encode('utf-16')
+            with self.assertRaises(DecodeError):
+                decode(build_prg(SAMPLE_RECORDS, files))
+
+        def test_input_size_is_checked_before_and_while_reading(self):
+            with tempfile.TemporaryDirectory() as tmp:
+                path = os.path.join(tmp, 'prg.dat')
+                with open(path, 'wb') as fh:
+                    fh.write(b'x' * 101)
+                self.assertEqual(len(read_input(path, 101)), 101)
+                with self.assertRaisesRegex(DecodeError, 'larger than 100 bytes'):
+                    read_input(path, 100)
+                with open(path, 'wb') as fh:
+                    fh.write(self.sample())
+                old = globals()['MAX_INPUT']
+                globals()['MAX_INPUT'] = 100
+                try:
+                    err = io.StringIO()
+                    stderr, sys.stderr = sys.stderr, err
+                    try:
+                        self.assertEqual(main([path]), 1)
+                    finally:
+                        sys.stderr = stderr
+                finally:
+                    globals()['MAX_INPUT'] = old
+                self.assertIn('larger than 100 bytes', err.getvalue())
+
+        def test_input_limit_matches_extractor(self):
+            # v0.2.0 refused PRG.DAT files of 64-96 MiB that the extractor (step 01) accepts.
+            here = os.path.dirname(os.path.abspath(__file__))
+            extractor = os.path.join(here, '..', '01-extraction', 'hs_transfer_readonly.py')
+            if not os.path.isfile(extractor):
+                self.skipTest('extractor not next to this file')
+            with open(extractor, encoding='utf-8') as fh:
+                m = re.search(r'^MAX_PROGRAM = (\d+) \* 1024 \* 1024', fh.read(), re.M)
+            self.assertEqual(int(m.group(1)) * 1024 * 1024, MAX_INPUT)
+
+        def test_group_address_ranges(self):
+            for ga in ('0/0/0', '31/7/255', '1/2/3'):
+                self.assertTrue(valid_group_address(ga), ga)
+            for ga in ('32/0/0', '0/8/0', '0/0/256', '99/99/999', '1/2', 'a/b/c'):
+                self.assertFalse(valid_group_address(ga), ga)
+            recs = ['4000|1|1|1|"32/1/1"|0', '4000|2|1|1|"1/1/1"|0', '4002|2|"1/8/1"', '4002|2|"x"']
+            p, _, _ = decode(build_prg(recs, {}))
+            self.assertEqual(sorted((x['kind'], x.get('value')) for x in p['problems']),
+                             [('malformed_alias', None), ('unexpected_group_address', '1/8/1'),
+                              ('unexpected_group_address', '32/1/1')])
+            self.assertEqual(p['objects'][0]['group_address'], '32/1/1')     # kept as written, reported
+            self.assertEqual([a['group_address'] for a in p['aliases']], ['1/8/1'])
+
+        def test_windows_reserved_names_refused_for_extraction(self):
+            for name in ('D1024V/NUL.PNG', 'OPT/con.txt', 'OPT/COM1.X', 'OPT/LPT9', 'CONIN$', 'OPT/A.',
+                         'OPT/A ', 'OPT/a<b', 'OPT/a?b', 'OPT/a*b', 'OPT/a"b', 'OPT/a|b', 'AUX/X',
+                         'OPT/COM\u00b9', 'OPT/' + 'x' * 256):
+                self.assertIsNone(safe_relative_path(name), name)
+            for name in ('OPT/CONSOLE.TXT', 'OPT/NULL', 'OPT/COM10', 'D1024V/ICON.PNG', 'OPT/A.B.C'):
+                self.assertIsNotNone(safe_relative_path(name), name)
+
+        def test_no_partial_output_on_failure(self):
+            # v0.2.0 wrote projection.json and records.txt, then failed on an unsafe embedded name.
+            files = dict(SAMPLE_FILES)
+            files['OPT/NUL.TXT'] = b'x'
+            with tempfile.TemporaryDirectory() as tmp:
+                src = os.path.join(tmp, 'prg.dat')
+                with open(src, 'wb') as fh:
+                    fh.write(build_prg(SAMPLE_RECORDS, files))
+                err = io.StringIO()
+                stderr, sys.stderr = sys.stderr, err
+                try:
+                    self.assertEqual(main([src, '-o', os.path.join(tmp, 'p.json'), '--records',
+                                           os.path.join(tmp, 'r.txt'), '--extract', os.path.join(tmp, 'x')]), 1)
+                    self.assertEqual(main([src, '--auto']), 1)
+                finally:
+                    sys.stderr = stderr
+                self.assertIn('unsafe embedded file name', err.getvalue())
+                self.assertEqual(os.listdir(tmp), ['prg.dat'])             # nothing written, no temp left
+
+        def test_write_new_is_atomic_and_never_overwrites(self):
+            with tempfile.TemporaryDirectory() as tmp:
+                path = os.path.join(tmp, 'out.json')
+                write_new(path, 'first\n')
+                with self.assertRaises(FileExistsError):
+                    write_new(path, 'second\n')
+                with open(path, 'rb') as fh:
+                    self.assertEqual(fh.read(), b'first\n')
+                write_new(os.path.join(tmp, 'b.bin'), b'\x00\x01')
+                self.assertEqual(sorted(os.listdir(tmp)), ['b.bin', 'out.json'])
+                target = os.path.join(tmp, 'files')
+                self.assertEqual(extract({'OPT/A.TXT': b'1'}, target), 1)
+                with self.assertRaises(DecodeError):
+                    extract({'OPT/B.TXT': b'2'}, target)
+                with self.assertRaises(DecodeError):
+                    extract({'OPT/OK.TXT': b'1', 'OPT/PRN.TXT': b'2'}, os.path.join(tmp, 'y'))
+                self.assertEqual(sorted(os.listdir(tmp)), ['b.bin', 'files', 'out.json'])
 
         def test_malformed_user_line(self):
             files = dict(SAMPLE_FILES)

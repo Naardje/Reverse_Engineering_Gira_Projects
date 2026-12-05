@@ -58,7 +58,7 @@ Graph reconstruction used explicit runtime-to-source maps and worksheet grouping
 6. Recompute file integrity checksum; export to a new offline-only project.
 7. Require an Expert HST and semantic comparison before marking a candidate verified.
 
-The original source project may also have companion folders and files (e.g. hs_dat, quadconfig, visualization designs and project metadata). A standalone HS3 is not guaranteed sufficient for complete recovery. No complete public generator exists yet.
+The original source project may also have companion folders and files (e.g. hs_dat, quadconfig, visualization designs and project metadata). A standalone HS3 is not guaranteed sufficient for complete recovery. No complete public generator exists yet. A private generator following this design rebuilt one 4.4 installation that was confirmed on its device (see the [audit notes](../04-validation/AUDIT.md#confirmation-on-the-device)); it is not published.
 
 
 ## Additional compiler-confirmed observations (V4–V6)
@@ -72,7 +72,7 @@ The original source project may also have companion folders and files (e.g. hs_d
 
 See [Windows compiler validation](../04-validation/WINDOWS-COMPILER.md). The public generator is still pending.
 
-The subsequent Windows CI pilot reached the installed Expert GUI and QuadConfig Addon Import dialog. All six referenced template identifiers and slot names were found in the official installed library, but copying the packages into the disposable project did not resolve the modal. See [QuadConfig templates](QUADCONFIG-TEMPLATES.md). The root cause and complete QC generation remain unverified.
+*Historical (2026-12-03):* the subsequent Windows CI pilot reached the installed Expert GUI and QuadConfig Addon Import dialog. All six referenced template identifiers and slot names were found in the official installed library, but copying the packages into the disposable project did not resolve the modal. *Superseded (2026-12-04):* the cause was a malformed menu-symbol package, and the QuadClient layer of the reconstruction then compiled. See [QuadConfig templates](QUADCONFIG-TEMPLATES.md) and [addon diagnostics](../04-validation/ADDON-DIAGNOSTICS.md#outcome--2026-12-04).
 
 ## Project settings records (Expert 4.4, compiler-confirmed unless marked)
 

@@ -1,6 +1,6 @@
 # Engineering research log — 2026-12-03
 
-This is a sanitized technical notebook, not a verbatim chat transcript. The objective is recovery of an editable engineering project for authorized owners when the original project is unavailable. All experiments below concern offline files. No reconstructed project has been deployed to hardware. No vendor binaries, original project files, credentials, installation addresses, device identities or private repository references are included here.
+This is a sanitized technical notebook, not a verbatim chat transcript. The objective is recovery of an editable engineering project for authorized owners when the original project is unavailable. All experiments below concern offline files. *At the time of writing (2026-12-03), no reconstructed project had been deployed to hardware; superseded on 2026-12-04, see [First transfer to the original device](#first-transfer-to-the-original-device--2026-12-04).* No vendor binaries, original project files, credentials, installation addresses, device identities or private repository references are included here.
 
 ## Milestones
 
@@ -223,5 +223,24 @@ An independent static code audit of tools 01, 02 and 04 was reviewed finding by 
   - reports navigation order;
   - keeps real counts beyond the example limit.
 - **CI.** All offline tests run on Linux and Windows for Python 3.8–3.14.
+
+The new checks have not yet been run against the real installation. No installation-specific data is published.
+
+## Second corrective maintenance pass — 2026-12-05 (continued)
+
+An independent re-audit of the v0.2.0 tools was reviewed finding by finding. Every code finding was reproduced on synthetic data, fixed and covered by a regression test ([maintenance record](maintenance-v0.3.0.md)).
+
+- **Strict mode.** 6001 instance-key differences are now reported as unjudged differences. Under `--strict` they give exit status 3 unless `--ignore-unjudged` is set.
+- **XML.** DTDs are refused in every encoding: a UTF-16 document had passed the byte check.
+- **Input checks.**
+  - Input sizes are checked before reading.
+  - The decoder accepts the extractor's 96 MiB.
+  - Duplicate HST members are refused.
+  - Non-record `stamm.dat` lines are reported.
+  - Group addresses are range-checked.
+  - Windows-reserved names are refused in every component.
+- **Function identity.** QuadClient function places include the floor.
+- **Output.** All outputs are written atomically.
+- **Documentation.** Superseded research statements are now labelled where they appear. A [tool reference](reference.md) adds exit codes, output files, backup types, compatibility and troubleshooting.
 
 The new checks have not yet been run against the real installation. No installation-specific data is published.

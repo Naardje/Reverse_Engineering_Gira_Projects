@@ -20,7 +20,7 @@ python3 hs_transfer_readonly.py --self-test
 python3 hs_transfer_readonly.py
 ```
 
-Only proceed if all nine offline tests pass. The Windows launcher checks this automatically.
+Only proceed if all eleven offline tests pass. The Windows launcher checks this automatically.
 
 Enter your own connection details when prompted:
 
@@ -38,11 +38,26 @@ The IP address and username above are examples. Port 8000 is the default from th
 
 A new timestamped `HS-Recovery-*/` directory is created for each attempt. A successful response produces `prg/prg.dat`, `prg/version.dat`, optionally `prg/prot.dat`, and `manifest.json` with validation status, byte counts and SHA-256 checksums. Existing exports are not overwritten. The output remains local.
 
+Each file is written to a hidden temporary file and only then given its final name, so an interrupted run never leaves a partially written `prg.dat`. `manifest.json` is written in every case and says whether the download completed (`"complete": true`).
+
+| Exit status | Meaning |
+| --- | --- |
+| 0 | Verified download saved |
+| 1 | Stopped: invalid input, a refused or unverifiable response, a connection error, self-test failure, or cancellation. Nothing is retried automatically. |
+
+The accepted `prg.dat` is at most 96 MiB, the same limit as the [decoder](../02-decoding/). See the [tool reference](../docs/reference.md) for backup types and troubleshooting.
+
 ### Compatibility and verification
 
 - Original authenticated proof of concept: Gira HomeServer 4.4, transfer protocol 145, through an authorized ISE connection.
-- This LAN adaptation passed nine offline tests under Linux/Python, including mock transfers, malformed response rejection, read-only archive validation and address/port validation.
-- Direct LAN transfer and Windows launcher execution have not yet been live-tested. Other firmware versions are unverified.
+- This LAN adaptation passes eleven offline tests, including:
+  - mock transfers and malformed response rejection;
+  - read-only archive validation and address/port validation;
+  - refusal of a DTD in any XML encoding;
+  - atomic, never-overwriting output.
+
+  GitHub Actions runs them on Linux and Windows for Python 3.8–3.14 (see [compatibility](../docs/reference.md#compatibility)).
+- Direct LAN transfer and Windows launcher execution against a device have not yet been live-tested. Other firmware versions are unverified.
 - Existing authorized Expert admin account required; ASCII usernames and passwords of 1–64 ISO-8859-1 bytes.
 - Some low-level diagnostic messages are still in Dutch.
 

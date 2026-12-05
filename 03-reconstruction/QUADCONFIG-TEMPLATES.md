@@ -32,7 +32,9 @@ Six standard template packages were checked against their references in an offli
 
 All referenced slot names in that probe were found in the corresponding vendor interfaces. This demonstrates structural slot-name compatibility, not datatype, subtype, access-control or runtime equivalence.
 
-The standard library was present in the clean installed environment. The project companion template set from a separate sample did not contain the six exact internal identifiers. A controlled experiment copied the corresponding original vendor packages from the installed library into a disposable project's qc_hst directory after verifying identifier, version, slot names and matching SHA-256 hashes. QuadConfig still displayed the Addon Import dialog. Therefore simply supplying those six packages is not sufficient in the tested case. It does not establish whether the outstanding requirement is a symbol, plug-in, registration, path, additional template or another prerequisite.
+The standard library was present in the clean installed environment. The project companion template set from a separate sample did not contain the six exact internal identifiers. A controlled experiment copied the corresponding original vendor packages from the installed library into a disposable project's qc_hst directory after verifying identifier, version, slot names and matching SHA-256 hashes. QuadConfig still displayed the Addon Import dialog. Therefore simply supplying those six packages is not sufficient in the tested case.
+
+*Superseded (2026-12-04):* the outstanding requirement was identified. A menu-symbol package had an unescaped `&` in its version.xml ([diagnostics](../04-validation/ADDON-DIAGNOSTICS.md#outcome--2026-12-04)).
 
 ## Device parameters in project.xml
 

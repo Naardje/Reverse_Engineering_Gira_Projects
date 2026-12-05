@@ -13,6 +13,7 @@ import hmac
 import io
 import ipaddress
 import json
+import os
 import re
 import socket
 import struct
@@ -21,6 +22,7 @@ import time
 import warnings
 import zipfile
 import xml.etree.ElementTree as ET
+import xml.parsers.expat
 from pathlib import Path
 
 VERSION = b'145\r\n'
@@ -213,9 +215,26 @@ def connect_local():
     raise Blocked('Explicit local connection required.')
 
 
+def refuse_dtd(body):
+    """Refuse a DTD or entity declaration in any encoding: expat reports them after decoding, so a
+    UTF-16 document cannot hide them from the check (a byte search alone would miss it)."""
+    def refuse(*_args):
+        raise Blocked('Admin-init antwoord met DTD of entiteiten geweigerd.')
+    parser = xml.parsers.expat.ParserCreate()
+    parser.StartDoctypeDeclHandler = refuse
+    parser.EntityDeclHandler = refuse
+    parser.UnparsedEntityDeclHandler = refuse
+    parser.ExternalEntityRefHandler = refuse
+    try:
+        parser.Parse(body, True)
+    except (xml.parsers.expat.ExpatError, LookupError, ValueError):
+        raise Blocked('Geen geldig admin-init XML; login niet bevestigd.') from None
+
+
 def parse_init(body):
     require(0 < len(body) <= 32768 and b'<!DOCTYPE' not in body.upper() and
             b'<!ENTITY' not in body.upper(), 'Ongeldig admin-init antwoord.')
+    refuse_dtd(body)
     try:
         root = ET.fromstring(body)
     except ET.ParseError:
@@ -309,14 +328,40 @@ def fetch(mode, username, password, progress=print, connector=connect_local):
                              for n, data in files.items()}}
 
 
+def write_new(path, data):
+    """Create a new file atomically, never overwriting: the content is written to a hidden temporary
+    file and then hard-linked to the final name (which fails if it exists). Without hard-link support
+    the name is reserved exclusively and replaced by the complete file."""
+    path = Path(path)
+    if path.exists():
+        raise FileExistsError(17, 'File exists', str(path))
+    tmp = path.with_name('.%s.%s.partial' % (path.name, os.urandom(4).hex()))
+    try:
+        with tmp.open('xb') as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        try:
+            os.link(str(tmp), str(path))
+        except FileExistsError:
+            raise
+        except (OSError, NotImplementedError, AttributeError):
+            with path.open('xb'):
+                pass
+            os.replace(str(tmp), str(path))
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+
+
 def save_files(root, mode, files):
+    for name in files:
+        require(name in {MODES[mode][1], 'version.dat', 'prot.dat'},
+                'Onverwachte uitvoernaam.')
     dest = root / mode
     dest.mkdir(exist_ok=False)
     for name, data in files.items():
-        require(name in {MODES[mode][1], 'version.dat', 'prot.dat'},
-                'Onverwachte uitvoernaam.')
-        with (dest / name).open('xb') as f:
-            f.write(data)
+        write_new(dest / name, data)
     return dest
 
 
@@ -376,8 +421,7 @@ def interactive():
     finally:
         del password
         report['finished_utc'] = dt.datetime.now(dt.timezone.utc).isoformat()
-        with (folder / 'manifest.json').open('x', encoding='utf-8') as f:
-            json.dump(report, f, indent=2)
+        write_new(folder / 'manifest.json', json.dumps(report, indent=2).encode('utf-8'))
         print('Local report: ' + str(folder / 'manifest.json'))
         print('Project files may contain confidential data. Do not publish them.')
     return code
@@ -469,6 +513,26 @@ def selftest():
             with patch(__name__ + '.connect_local', side_effect=AssertionError('network')):
                 with self.assertRaises(Blocked): fetch('prg', 'admin', b'example', progress=lambda _: None, connector=lambda: s)
             self.assertEqual(bytes(s.sent), init_request('admin'))
+        def test_dtd_refused_in_any_encoding(self):
+            # Regression: the byte search for <!DOCTYPE missed a UTF-16 document.
+            doc = ('<?xml version="1.0" encoding="UTF-16"?><!DOCTYPE HS [<!ENTITY e "1">]>'
+                   '<HS tan="123456"><HND>&e;</HND><KEY>k</KEY><SNO>s</SNO></HS>').encode('utf-16')
+            with self.assertRaises(Blocked): parse_init(doc)
+            ok = '<HS tan="123456"><HND>9999</HND><KEY>k</KEY><SNO>s</SNO></HS>'
+            self.assertEqual(parse_init(ok.encode('utf-16')), (b'123456', b'9999'))
+            self.assertEqual(parse_init(ok.encode('ascii')), (b'123456', b'9999'))
+        def test_save_files_atomic_and_no_overwrite(self):
+            import tempfile
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                with self.assertRaises(Blocked): save_files(root, 'prg', {'../x': b'1'})
+                self.assertEqual(list(root.iterdir()), [])          # refused before anything is written
+                dest = save_files(root, 'prg', {'prg.dat': b'abc', 'version.dat': VERSION})
+                self.assertEqual(sorted(p.name for p in dest.iterdir()), ['prg.dat', 'version.dat'])
+                self.assertEqual((dest / 'prg.dat').read_bytes(), b'abc')
+                with self.assertRaises(FileExistsError): write_new(dest / 'prg.dat', b'other')
+                self.assertEqual((dest / 'prg.dat').read_bytes(), b'abc')
+                self.assertEqual(sorted(p.name for p in dest.iterdir()), ['prg.dat', 'version.dat'])
         def test_bad_ack(self):
             r = WireReader(MockSocket(b'x' + struct.pack('<I', 999999) + b'y'), 10)
             with self.assertRaises(Blocked): r.header(b'application/octet-stream', ack_max=512)

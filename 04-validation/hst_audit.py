@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""HST audit v0.2.0 (experimental) - offline, read-only.
+"""HST audit v0.3.0 (experimental) - offline, read-only.
 
 Compares a Gira Expert HST export with a reference: the program download of the original
 device (PRG.DAT, see step 01) or another HST. Implements the method in AUDIT.md:
@@ -20,7 +20,12 @@ into the report.
 
 Usage:
     python3 hst_audit.py --self-test
-    python3 hst_audit.py export.hst reference.prg_or_hst [-o audit.json] [--strict]
+    python3 hst_audit.py export.hst reference.prg_or_hst [-o audit.json] [--strict [--ignore-unjudged]]
+
+Exit status: 0 done (no differences, or differences without --strict); 1 error (unreadable input,
+output exists, ...); 2 with --strict, at least one judged difference (report "findings"); 3 with
+--strict, no judged difference but at least one unjudged one (report "unjudged_findings", for
+example a 6001 instance key). --ignore-unjudged turns 3 into 0.
 
 Requires prg_decode.py from ../02-decoding (or next to this file). Standard library only;
 Python 3.8 or newer. The report describes YOUR installation: keep it local.
@@ -40,7 +45,7 @@ import zipfile
 import zlib
 
 TOOL = 'hst_audit'
-TOOL_VERSION = '0.2.0'
+TOOL_VERSION = '0.3.0'
 SCHEMA = 'gira-hst-audit'
 SCHEMA_VERSION = 1
 
@@ -121,10 +126,13 @@ def read_hst(raw):
         outer = zipfile.ZipFile(io.BytesIO(raw))
         require(len(outer.infolist()) <= MAX_MEMBERS, 'too many archive members')
         names = {i.filename: i for i in outer.infolist()}
+        # Two members with one name: which one a reader uses depends on the reader. Refused, not guessed.
+        require(len(names) == len(outer.infolist()), 'duplicate member name in the HST archive')
         require('hs.dat' in names, 'no hs.dat in the HST (not an Expert export?)')
         inner = zipfile.ZipFile(io.BytesIO(_read_member(outer, names['hs.dat'], budget)))
         infos = inner.infolist()
         require(len(infos) <= MAX_MEMBERS, 'too many members in hs.dat')
+        require(len({i.filename for i in infos}) == len(infos), 'duplicate member name in hs.dat')
         files = collections.OrderedDict()
         for info in infos:
             if info.is_dir():
@@ -145,7 +153,13 @@ def read_hst(raw):
     require('STAMM.DAT' in files, 'no stamm.dat in hs.dat')
     # latin-1 maps every byte to one character, like the decoder does for PRG.DAT records.
     text = files['STAMM.DAT'].decode('latin1')
-    records = [line for line in text.splitlines() if line[:1].isdigit()]
+    records = []
+    for number, line in enumerate(text.splitlines(), 1):
+        if line[:1].isdigit():
+            records.append(line)
+        elif line.strip() and not line.lstrip().startswith('#'):
+            # Neither a record nor a comment: reported (by line number only; the content may be private).
+            problems.append({'kind': 'stamm_line_not_a_record', 'line': number})
     return records, files, problems
 
 
@@ -527,21 +541,51 @@ def link_target(link):
     return 'internal:%s' % link['object_id'] if link['object_id'] is not None else 'unresolved'
 
 
+MAX_NAVIGATION_DEPTH = 32
+
+
+def navigation_paths(nav):
+    """Room or floor uid -> tuple of captions from the top floor down to it (cycles and gaps are marked)."""
+    nodes = {}
+    for e in nav.get('floors', []) + nav.get('rooms', []):
+        if e.get('uid') is not None:
+            nodes.setdefault(e['uid'], e)
+
+    def path(uid):
+        out, seen = [], set()
+        while uid in nodes and uid not in seen and len(out) < MAX_NAVIGATION_DEPTH:
+            seen.add(uid)
+            out.append(nodes[uid].get('caption') or '')
+            uid = nodes[uid].get('parent')
+        if uid in seen or len(out) >= MAX_NAVIGATION_DEPTH:
+            out.append('<cycle>')
+        elif uid not in (None, 0):
+            out.append('<missing parent>')
+        return tuple(reversed(out))
+    return {uid: path(uid) for uid in nodes}
+
+
 def placements(q):
-    """Function ID -> sorted navigation places ('room:<caption>' or 'group:<title>'), without numbering."""
+    """Function ID -> sorted navigation places, without numbering.
+
+    A place is ('room', (floor caption, ..., room caption)) with the complete floor/room hierarchy, so two
+    rooms with the same caption on different floors are different places; or ('group', title) for a
+    function group that no room uses.
+    """
     nav = q.get('navigation') or {}
+    paths = navigation_paths(nav)
     rooms = collections.defaultdict(list)
     for room in nav.get('rooms', []):
-        rooms[room.get('device_group')].append(room.get('caption') or '')
+        rooms[room.get('device_group')].append(paths.get(room.get('uid'), (room.get('caption') or '',)))
     titles = {g['id']: g.get('title') or '' for g in nav.get('device_groups', [])}
     out = {}
     for f in q.get('functions', []):
         places = []
         for gid in f.get('groups', []):
             if gid in rooms:
-                places.extend('room:%s' % c for c in rooms[gid])
+                places.extend(('room', p) for p in rooms[gid])
             else:
-                places.append('group:%s' % titles.get(gid, ''))
+                places.append(('group', titles.get(gid, '')))
         out[f['id']] = tuple(sorted(places))
     return out
 
@@ -727,9 +771,34 @@ def audit(export_raw, reference_raw):
         'archive_members': compare_members(ref, exp),
     }
     report['findings'] = findings(report)
+    report['unjudged_findings'] = unjudged_findings(report)
     report['note'] = ('Read-only structural comparison. Matching structures are not proof of runtime equivalence; '
                       'see AUDIT.md for the confirmation on the device.')
     return report
+
+
+def describe_field_difference(d):
+    return ('logic instance %s (module %s) record %s%s field %s: %s -> %s'
+            % (d['instance'], d['module'], d['record'], '' if d['pin'] is None else ' pin %s' % d['pin'],
+               'all' if d['field'] is None else d['field'], d['reference'], d['export']))
+
+
+def unjudged_findings(r):
+    """Differences that are reported but deliberately not judged, because their effect is not known.
+
+    At present: 6001 field 3 (instance key, see AUDIT.md). They are kept out of "findings" so that the
+    judged result stays comparable, and they set exit status 3 under --strict (see main).
+    """
+    out = []
+    lg = r['logic']
+    n = lg.get('instance_key_difference_count', 0)
+    if n:
+        out.append('logic: %d instance key difference(s) (6001 field 3) under the matching; reported, not judged; '
+                   'see logic.instance_key_differences' % n)
+    for d in lg.get('field_differences', []):
+        if d.get('judged') is False:
+            out.append(describe_field_difference(d) + ' (not judged)')
+    return out
 
 
 def findings(r):
@@ -771,10 +840,9 @@ def findings(r):
                       % (lg['unmatched_instance_counts']['reference'], lg['unmatched_instance_counts']['export']))
         out.append('logic: %s%s' % (lg['verdict'], detail))
     for d in lg.get('field_differences', []):
-        out.append('logic instance %s (module %s) record %s%s field %s: %s -> %s%s'
-                   % (d['instance'], d['module'], d['record'], '' if d['pin'] is None else ' pin %s' % d['pin'],
-                      'all' if d['field'] is None else d['field'], d['reference'], d['export'],
-                      ' (not judged)' if d.get('judged') is False else ''))
+        if d.get('judged') is False:
+            continue                                   # listed under unjudged_findings
+        out.append(describe_field_difference(d))
     if lg.get('field_difference_count', 0) > len(lg.get('field_differences', [])):
         out.append('logic: %d further field difference(s) not listed (limit %d)'
                    % (lg['field_difference_count'] - len(lg['field_differences']), LIST_LIMIT))
@@ -823,7 +891,10 @@ def main(argv=None):
     parser.add_argument('export', nargs='?', help='HST exported by Gira Expert')
     parser.add_argument('reference', nargs='?', help='PRG.DAT of the original device, or another HST')
     parser.add_argument('-o', '--output', help='write the JSON report to this new file')
-    parser.add_argument('--strict', action='store_true', help='exit with status 2 when any difference is found')
+    parser.add_argument('--strict', action='store_true',
+                        help='exit with status 2 when a judged difference is found, else 3 when an unjudged one is')
+    parser.add_argument('--ignore-unjudged', action='store_true',
+                        help='with --strict: do not fail on unjudged differences (such as 6001 instance keys)')
     parser.add_argument('--self-test', action='store_true', help='run the offline tests and exit')
     args = parser.parse_args(argv)
     if args.self_test:
@@ -835,7 +906,7 @@ def main(argv=None):
         if out in (pathlib.Path(args.export).resolve(), pathlib.Path(args.reference).resolve()):
             parser.error('refusing to overwrite an input file')
     try:
-        report = audit(pathlib.Path(args.export).read_bytes(), pathlib.Path(args.reference).read_bytes())
+        report = audit(prg.read_input(args.export, MAX_INPUT), prg.read_input(args.reference, MAX_INPUT))
         if args.output:
             prg.write_new(args.output, json.dumps(report, ensure_ascii=False, indent=1) + '\n')
     except (DecodeError, OSError) as exc:
@@ -847,10 +918,18 @@ def main(argv=None):
         for line in report['findings']:
             print('  - ' + line)
     else:
-        print('No differences found (besides the export timestamp).')
+        print('No judged differences found (besides the export timestamp).')
+    if report['unjudged_findings']:
+        print('%d unjudged difference(s) (reported, effect unknown):' % len(report['unjudged_findings']))
+        for line in report['unjudged_findings']:
+            print('  - ' + line)
     if not args.output:
         print('No report written. Use -o audit.json to save the details.')
-    return 2 if args.strict and report['findings'] else 0
+    if args.strict and report['findings']:
+        return 2
+    if args.strict and report['unjudged_findings'] and not args.ignore_unjudged:
+        return 3
+    return 0
 
 
 # --------------------------------------------------------------------------- self-test
@@ -1177,6 +1256,123 @@ def run_self_test():
             for secret in ('old-secret', 'new-secret', 'user-pw', 'other-pw', '192.168.7.7'):
                 self.assertNotIn(secret, dump)
             self.assertIn('record type 8220: 1/1 lines; 1 only in reference, 1 only in export', r['findings'])
+
+        # ---- regressions for the v0.3.0 corrective pass
+
+        def test_unjudged_instance_keys_and_strict_exit_codes(self):
+            # v0.2.0: a 6001 key difference was in the JSON only; --strict exited 0.
+            hst = [x.replace('6001|2|9001|2|0', '6001|2|9001|7|0') for x in base]
+            r = pair(hst_records=hst)
+            self.assertEqual(r['findings'], [])
+            self.assertEqual(r['unjudged_findings'],
+                             ['logic: 1 instance key difference(s) (6001 field 3) under the matching; reported, not '
+                              'judged; see logic.instance_key_differences'])
+            self.assertEqual(pair()['unjudged_findings'], [])
+            with tempfile.TemporaryDirectory() as tmp:
+                ref, keyed, judged = (os.path.join(tmp, n) for n in ('prg.dat', 'k.hst', 'j.hst'))
+                with open(ref, 'wb') as fh:
+                    fh.write(prg.build_prg(base, files))
+                with open(keyed, 'wb') as fh:
+                    fh.write(build_hst(hst, files))
+                with open(judged, 'wb') as fh:
+                    fh.write(build_hst([x.replace('6001|2|9001|2|0', '6001|2|9001|7|1') for x in base], files))
+                self.assertEqual(main([keyed, ref]), 0)
+                self.assertEqual(main([keyed, ref, '--strict']), 3)
+                self.assertEqual(main([keyed, ref, '--strict', '--ignore-unjudged']), 0)
+                self.assertEqual(main([judged, ref, '--strict']), 2)
+                self.assertEqual(main([judged, ref, '--strict', '--ignore-unjudged']), 2)
+            # In the 'different' case, a key difference of a same-number instance is unjudged as well.
+            r = pair(hst_records=[x.replace('6001|2|9001|2|0', '6001|2|9001|7|1') for x in base])
+            self.assertIn('logic instance 2 (module 9001) record 6001 field 3: 2 -> 7 (not judged)', r['unjudged_findings'])
+            self.assertIn('logic instance 2 (module 9001) record 6001 field 4: 0 -> 1', r['findings'])
+            self.assertFalse(any('field 3' in x for x in r['findings']))
+
+        def test_function_place_includes_floor(self):
+            # v0.2.0 identified a place by the room caption only: two "Kitchen" rooms on different floors were one place.
+            p = files[prg.QUAD_FILES['project']]
+            rooms = (b'<rooms><floor uid="10" parent="0" txt="Ground" group="1" visible="True"/>'
+                     b'<floor uid="12" parent="0" txt="First" group="1" visible="True"/>'
+                     b'<room uid="11" parent="10" txt="Kitchen" group="1" device_group="21" visible="True"/>'
+                     b'<room uid="13" parent="12" txt="Kitchen" group="1" device_group="22" visible="True"/></rooms>')
+            groups = lambda g: (b'<device_groups><device_group id="20" title="Lights"><device id="100" text="Lamp"/></device_group>'
+                                b'<device_group id="21" title=""/><device_group id="22" title="">'
+                                b'<device id="%d" text="Lamp"/></device_group></device_groups>' % g)
+            def project(g):
+                q = p[:p.index(b'<rooms>')] + rooms + p[p.index(b'</rooms>') + 8:]
+                return q[:q.index(b'<device_groups>')] + groups(g) + q[q.index(b'</device_groups>') + 16:]
+            ref, exp = dict(files), dict(files)
+            ref[prg.QUAD_FILES['project']] = project(100).replace(b'<device_group id="21" title=""/>',
+                                                                  b'<device_group id="21" title=""><device id="101" text="U"/></device_group>')
+            exp[prg.QUAD_FILES['project']] = project(101).replace(b'<device_group id="21" title=""/>',
+                                                                  b'<device_group id="21" title=""><device id="100" text="Lamp"/></device_group>')
+            r = audit(build_hst(base, exp), prg.build_prg(base, ref))
+            fi = r['quadclient']['function_identity']
+            self.assertEqual(fi['changed_count'], 2)
+            places = {x['name']: x.get('navigation_places') for x in fi['changed']}
+            self.assertEqual(places['Lamp']['only_export'], [('room', ('Ground', 'Kitchen'))])
+            q = audit(build_hst(base, ref), prg.build_prg(base, ref))['quadclient']['function_identity']
+            self.assertEqual((q['changed_count'], q['matched']), (0, 2))
+            self.assertEqual(navigation_paths({'floors': [{'uid': 1, 'parent': 2, 'caption': 'a'},
+                                                          {'uid': 2, 'parent': 1, 'caption': 'b'}]})[1],
+                             ('<cycle>', 'b', 'a'))
+            self.assertEqual(navigation_paths({'rooms': [{'uid': 5, 'parent': 9, 'caption': 'r'}]})[5],
+                             ('<missing parent>', 'r'))
+
+        def test_duplicate_archive_members_refused(self):
+            # v0.2.0 silently used the last of two outer hs.dat members.
+            inner = zipfile.ZipFile(io.BytesIO(build_hst(base, files))).read('hs.dat')
+            other = zipfile.ZipFile(io.BytesIO(build_hst(base[:-1], files))).read('hs.dat')
+            out = io.BytesIO()
+            import warnings
+            with warnings.catch_warnings():
+                warnings.simplefilter('ignore')                 # zipfile warns about the duplicate name
+                with zipfile.ZipFile(out, 'w') as z:
+                    z.writestr('hs.dat', inner)
+                    z.writestr('hs.dat', other)
+                with self.assertRaisesRegex(DecodeError, 'duplicate member name in the HST'):
+                    audit(out.getvalue(), prg.build_prg(base, files))
+                dup = io.BytesIO()
+                with zipfile.ZipFile(dup, 'w') as z:
+                    z.writestr('stamm.dat', '\r\n'.join(base))
+                    z.writestr('stamm.dat', 'x')
+                out = io.BytesIO()
+                with zipfile.ZipFile(out, 'w') as z:
+                    z.writestr('hs.dat', dup.getvalue())
+                with self.assertRaisesRegex(DecodeError, 'duplicate member name in hs.dat'):
+                    audit(out.getvalue(), prg.build_prg(base, files))
+
+        def test_stamm_lines_that_are_not_records_are_reported(self):
+            # v0.2.0 dropped every line that did not start with a digit, without a trace.
+            inner = io.BytesIO()
+            with zipfile.ZipFile(inner, 'w') as z:
+                z.writestr('stamm.dat', '\r\n'.join(['# comment', '   # indented comment', ''] + base +
+                                                      [' 4000|9|1|1|"1/1/5"', 'x8999|private-text']).encode('latin1'))
+            out = io.BytesIO()
+            with zipfile.ZipFile(out, 'w') as z:
+                z.writestr('hs.dat', inner.getvalue())
+            records, _, problems = read_hst(out.getvalue())
+            self.assertEqual(records, base)
+            n = len(base) + 3
+            self.assertEqual(problems, [{'kind': 'stamm_line_not_a_record', 'line': n + 1},
+                                        {'kind': 'stamm_line_not_a_record', 'line': n + 2}])
+            r = audit(out.getvalue(), prg.build_prg(base, {}))
+            self.assertIn('export: stamm_line_not_a_record (2)', r['findings'])
+            self.assertNotIn('private-text', json.dumps(r))
+
+        def test_cli_input_size_limit(self):
+            global MAX_INPUT
+            with tempfile.TemporaryDirectory() as tmp:
+                ref, exp = os.path.join(tmp, 'prg.dat'), os.path.join(tmp, 'x.hst')
+                with open(ref, 'wb') as fh:
+                    fh.write(prg.build_prg(base, files))
+                with open(exp, 'wb') as fh:
+                    fh.write(build_hst(base, files))
+                old, MAX_INPUT = MAX_INPUT, 1000
+                try:
+                    self.assertEqual(main([exp, ref]), 1)
+                finally:
+                    MAX_INPUT = old
+                self.assertEqual(main([exp, ref]), 0)
 
         def test_cli(self):
             with tempfile.TemporaryDirectory() as tmp:
