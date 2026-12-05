@@ -1,0 +1,366 @@
+#!/usr/bin/env python3
+"""Checks and bookkeeping for a reconstructed Expert project (step 03). Offline; nothing is sent anywhere.
+
+  * source integrity and decoder diagnostics of the input (tools 02 and 04), carried into the report;
+  * system-object identity by role (status slots), datatype and value range, not by position alone;
+  * source IDs and references of the generated project: collisions, duplicates and unresolved targets;
+  * QuadClient object rights (USER_KO read/write user-group masks), independently of function connectivity;
+  * structural verification of an HST written by Expert;
+  * reconstruction stages: generated, Expert-checked, compiled, audited, functionally verified.
+
+  python3 recon_checks.py stage REPORT.json STAGE passed|failed --evidence TEXT
+  python3 recon_checks.py verify-hst FILE.hst
+  python3 recon_checks.py rights ORIGINAL(PRG.DAT|HST|decoded folder) EXPORT.hst
+  python3 recon_checks.py --self-test
+"""
+import argparse
+import datetime
+import hashlib
+import io
+import json
+import pathlib
+import sys
+import zipfile
+
+STAGES = ('generated', 'expert_checked', 'compiled', 'audited', 'functionally_verified')
+STAGE_MEANING = {
+    'generated': 'HS3 project written by prg_to_hs3.py',
+    'expert_checked': "Expert's own project check reports no errors (expert_env.py check)",
+    'compiled': 'Expert exported an HST that passes the structural check (expert_env.py export, verify-hst)',
+    'audited': 'hst_audit.py compared the HST with the original program download; differences reviewed',
+    'functionally_verified': 'the owner tested the functions on the installation (manual; never set by a tool)',
+}
+INTEGRITY_KINDS = {'header_md5_mismatch', 'embedded_md5_failures'}
+
+
+# --------------------------------------------------------------------------- stages
+
+def new_stages():
+    return {s: {'status': 'not done', 'meaning': STAGE_MEANING[s]} for s in STAGES}
+
+
+def set_stage(report, stage, status, evidence, when=None):
+    """Record a stage result. A stage counts only when every earlier stage passed."""
+    if stage not in STAGES:
+        raise ValueError('unknown stage %r (one of %s)' % (stage, ', '.join(STAGES)))
+    if status not in ('passed', 'failed'):
+        raise ValueError('status must be passed or failed')
+    stages = report.setdefault('stages', new_stages())
+    earlier = STAGES[:STAGES.index(stage)]
+    missing = [s for s in earlier if stages.get(s, {}).get('status') != 'passed']
+    if status == 'passed' and missing:
+        raise ValueError('stage %s cannot pass before %s' % (stage, ', '.join(missing)))
+    stages[stage] = {'status': status, 'meaning': STAGE_MEANING[stage], 'evidence': evidence,
+                     'when': when or datetime.datetime.now().isoformat(timespec='seconds')}
+    if status == 'failed':                       # later stages no longer hold
+        for s in STAGES[STAGES.index(stage) + 1:]:
+            if stages.get(s, {}).get('status') == 'passed':
+                stages[s] = {'status': 'not done', 'meaning': STAGE_MEANING[s],
+                             'note': 'reset: earlier stage %s failed' % stage}
+    return report
+
+
+def highest_stage(report):
+    best = None
+    for s in STAGES:
+        if report.get('stages', {}).get(s, {}).get('status') != 'passed':
+            break
+        best = s
+    return best
+
+
+# --------------------------------------------------------------------------- input integrity
+
+def summarize_source(kind, sha, size, problems):
+    """Report section for the input: integrity separated from other decoder diagnostics."""
+    integrity = [p for p in problems if p.get('kind') in INTEGRITY_KINDS]
+    return {'kind': kind, 'sha256': sha, 'bytes': size, 'integrity_ok': not integrity,
+            'integrity_problems': integrity, 'diagnostics': [p for p in problems if p.get('kind') not in INTEGRITY_KINDS]}
+
+
+# --------------------------------------------------------------------------- system objects
+
+def system_object_mismatch(src, rt, src_roles, rt_roles, type_map):
+    """Why a template system object (source 11001 row) is not the runtime object (4000 row) at the same position,
+    or None. Checked: internal object, datatype, the value fields 4..8 (compiled to runtime fields 5..9) and the
+    role: whether the object is assigned to a status slot (source 10002, runtime 4005)."""
+    if rt[2] != '2':
+        return 'runtime object %s is not internal' % rt[1]
+    if type_map.get(int(src[3])) != int(rt[3]):
+        return 'datatype %s does not compile to runtime datatype %s' % (src[3], rt[3])
+    for k in range(4, 9):
+        a = src[k] if len(src) > k else ''
+        b = rt[k + 1].strip('"').replace('_', ',') if len(rt) > k + 1 else ''
+        if _num(a) != _num(b):
+            return 'value field %d (%r) differs from runtime field %d (%r)' % (k, a, k + 1, b)
+    # Role: a runtime object in a status slot (4005) must be a template object with a slot (10002). The reverse
+    # is not required: not every source slot is compiled (observed: the ISDN lock slot is absent from 4005).
+    if rt[1] in rt_roles and src[1] not in src_roles:
+        return 'runtime object %s fills a status slot, template object %s has none' % (rt[1], src[1])
+    return None
+
+
+def _num(v):
+    try:
+        return float(v.replace(',', '.')) if v not in ('', None) else 0.0
+    except ValueError:
+        return v
+
+
+# --------------------------------------------------------------------------- IDs and references
+
+# Record types whose field 1 is the record's own ID (one ID space, as Expert's own projects show).
+OWN_ID = ('11001', '11002', '12001', '13001', '16200', '16300', '16301', '16400', '19001', '20100', '20101', '20107',
+          '20109', '20110', '22700')
+# (record type, field) -> record types the field must refer to. Fields that may hold 0 are allowed to.
+REFERENCES = {
+    ('11004', 2): ('11001', '11002'), ('11004', 3): ('11001', '11002'),
+    ('12101', 1): ('12001',), ('19002', 1): ('19001',), ('19002', 7): ('11001', '11002'),
+    ('22701', 2): ('22700',),
+    ('16201', 2): ('16200',), ('16201', 4): ('11001', '11002'), ('16301', 2): ('16300',),
+    ('16401', 2): ('16400',), ('16401', 4): ('11001', '11002'),
+    ('20101', 2): ('20100',), ('20107', 2): ('20100',), ('20109', 2): ('20100',),
+    ('20108', 2): ('20100',), ('20108', 3): ('20107',), ('20108', 7): ('11001', '11002'),
+    ('20111', 2): ('20100',), ('20111', 3): ('20101',),
+    ('20105', 2): ('20100',), ('20105', 4): ('20101', '20109'), ('20105', 6): ('20101', '20107'),
+    ('20110', 2): ('20100',), ('20110', 3): ('20109',), ('20110', 7): ('11001', '11002'),
+    ('20200', 1): ('20110',), ('20200', 4): ('11001', '11002'),
+}
+
+
+def validate_ids(lines, split):
+    """Duplicate own IDs (across all OWN_ID types) and unresolved references in HS3 source lines."""
+    rows = [split(l) for l in lines]
+    owner = {}
+    issues = []
+    for f in rows:
+        if f[0] in OWN_ID and len(f) > 1:
+            if f[1] in owner:
+                issues.append({'kind': 'duplicate_id', 'id': f[1], 'types': [owner[f[1]], f[0]]})
+            else:
+                owner[f[1]] = f[0]
+    for f in rows:
+        for (code, k), targets in REFERENCES.items():
+            if f[0] != code or len(f) <= k or f[k] in ('', '0'):
+                continue
+            if owner.get(f[k]) not in targets:
+                issues.append({'kind': 'unresolved_reference', 'record': code, 'field': k, 'id': f[k],
+                               'expected': list(targets), 'found': owner.get(f[k])})
+    # 20200 operation 1 copies the value of another object (field 6 holds its ID)
+    for f in rows:
+        if f[0] == '20200' and len(f) > 6 and f[5] == '1' and owner.get(f[6]) not in ('11001', '11002'):
+            issues.append({'kind': 'unresolved_reference', 'record': '20200', 'field': 6, 'id': f[6],
+                           'expected': ['11001', '11002'], 'found': owner.get(f[6])})
+    return issues
+
+
+# --------------------------------------------------------------------------- QuadClient rights
+
+RIGHTS_FILE = 'OPT/QUAD/SYSTEM/USER_KO.TXT'
+ALL = (1 << 60) - 1
+
+
+def object_rights(files):
+    """USER_KO register -> {QuadClient object: (read groups, write groups)}, or None without a register."""
+    data = next((v for k, v in files.items() if k.upper().replace('\\', '/').endswith('QUAD/SYSTEM/USER_KO.TXT')), None)
+    if data is None:
+        return None
+    out = {}
+    for line in data.decode('ascii', 'replace').splitlines():
+        f = line.strip().split('|')
+        if len(f) == 3 and all(x.isdigit() for x in f):
+            out[f[0]] = (int(f[1]), int(f[2]))
+    return out
+
+
+def rights_summary(rights):
+    if rights is None:
+        return None
+    restricted = {k: v for k, v in rights.items() if v != (ALL, ALL)}
+    return {'objects': len(rights), 'all_groups': len(rights) - len(restricted), 'restricted': len(restricted)}
+
+
+def compare_rights(ref, exp):
+    """Differences in object rights between the original and an export (keys are QuadClient object IDs)."""
+    if ref is None or exp is None:
+        return {'comparable': False}
+    changed = sorted((k for k in set(ref) & set(exp) if ref[k] != exp[k]), key=int)
+    return {'comparable': True, 'reference': rights_summary(ref), 'export': rights_summary(exp),
+            'only_reference': sorted(set(ref) - set(exp), key=int), 'only_export': sorted(set(exp) - set(ref), key=int),
+            'changed': [{'object': k, 'reference': ref[k], 'export': exp[k]} for k in changed],
+            'widened': [k for k in changed if (ref[k][0] | exp[k][0]) != ref[k][0] or (ref[k][1] | exp[k][1]) != ref[k][1]]}
+
+
+# --------------------------------------------------------------------------- HST structure
+
+HST_INFO_KEYS = ('FW', 'HS1', 'HS2')
+
+
+def verify_hst(raw):
+    """Structural problems of an HST (outer ZIP with info.dat and a nested hs.dat ZIP with stamm.dat), [] if none."""
+    problems = []
+    try:
+        outer = zipfile.ZipFile(io.BytesIO(raw))
+        bad = outer.testzip()
+    except (zipfile.BadZipFile, EOFError, ValueError) as exc:
+        return ['not a complete ZIP archive (%s)' % exc]
+    if bad:
+        problems.append('damaged member %s' % bad)
+    names = outer.namelist()
+    for need in ('info.dat', 'hs.dat'):
+        if names.count(need) != 1:
+            problems.append('%s present %d times' % (need, names.count(need)))
+    if problems:
+        return problems
+    hs = outer.read('hs.dat')
+    info = outer.read('info.dat').decode('latin-1')
+    keys = dict(l.split('=', 1) for l in info.replace('\r', '').split('\n') if '=' in l)
+    for k in HST_INFO_KEYS:
+        if k not in keys:
+            problems.append('info.dat has no %s' % k)
+    md5 = hashlib.md5(hs).hexdigest()
+    for k in ('HS1', 'HS2'):
+        if k in keys and keys[k].lower() != md5:
+            problems.append('info.dat %s is not the MD5 of hs.dat' % k)
+    try:
+        inner = zipfile.ZipFile(io.BytesIO(hs))
+        bad = inner.testzip()
+        if bad:
+            problems.append('hs.dat: damaged member %s' % bad)
+        inames = inner.namelist()
+        for need in ('stamm.dat', 'version.dat'):
+            if need not in inames:
+                problems.append('hs.dat has no %s' % need)
+        if 'stamm.dat' in inames and not any(l[:4].isdigit() for l in
+                                             inner.read('stamm.dat').decode('latin-1').splitlines()):
+            problems.append('stamm.dat holds no records')
+    except (zipfile.BadZipFile, EOFError, ValueError) as exc:
+        problems.append('hs.dat is not a complete ZIP archive (%s)' % exc)
+    return problems
+
+
+# --------------------------------------------------------------------------- self-test
+
+def run_self_test():
+    """Synthetic data only."""
+    split = lambda l: l.split('|')
+    checks = []
+    # stages
+    r = {}
+    set_stage(r, 'generated', 'passed', 'x')
+    try:
+        set_stage(r, 'audited', 'passed', 'y')
+        skipped = False
+    except ValueError:
+        skipped = True
+    set_stage(r, 'expert_checked', 'passed', 'z')
+    set_stage(r, 'compiled', 'passed', 'z')
+    set_stage(r, 'expert_checked', 'failed', 'again')
+    checks += [('a stage cannot pass before the earlier ones', skipped),
+               ('a failed stage resets later stages', r['stages']['compiled']['status'] == 'not done'),
+               ('highest stage', highest_stage(r) == 'generated')]
+    # source summary
+    s = summarize_source('prg', 'ab', 3, [{'kind': 'header_md5_mismatch'}, {'kind': 'duplicate_object_id'}])
+    checks += [('integrity separated from diagnostics', not s['integrity_ok'] and len(s['diagnostics']) == 1)]
+    # system objects
+    tm = {0: 1, 8: 14}
+    src = ['11001', '6', 'System\\Size', '8', '0', '0', '2147483647', '0']
+    rt_ok = ['4000', '6', '2', '14', '""', '"0"', '"0"', '"2147483647"', '"0"']
+    rt_bad = ['4000', '6', '2', '14', '""', '"0"', '"5"', '"9"', '"0"']
+    checks += [('system object with same limits and role accepted', system_object_mismatch(src, rt_ok, {'6'}, {'6'}, tm) is None),
+               ('system object with other limits refused', 'value field 5' in (system_object_mismatch(src, rt_bad, set(), set(), tm) or '')),
+               ('runtime status object without a template slot refused', 'status slot' in (system_object_mismatch(src, rt_ok, set(), {'6'}, tm) or '')),
+               ('uncompiled template slot accepted', system_object_mismatch(src, rt_ok, {'6'}, set(), tm) is None)]
+    # IDs
+    lines = ['11001|5|a', '11002|7|b', '11001|5|c', '11004|0|5|9', '19001|30|L', '19002|30|0|0|0|0|0|7|0|1|1',
+             '19002|31|0|0|0|0|0|5|0|1|1', '20100|40|0|0|S', '20101|41|40|0|B', '20200|99|0|0|5|1|8|2']
+    issues = validate_ids(lines, split)
+    kinds = [(i['kind'], i.get('record'), i.get('field'), i['id']) for i in issues]
+    checks += [('duplicate own ID found', ('duplicate_id', None, None, '5') in kinds),
+               ('unresolved alias target found', ('unresolved_reference', '11004', 3, '9') in kinds),
+               ('unresolved list parent found', ('unresolved_reference', '19002', 1, '31') in kinds),
+               ('unresolved command entry found', ('unresolved_reference', '20200', 1, '99') in kinds),
+               ('unresolved copy source found', ('unresolved_reference', '20200', 6, '8') in kinds),
+               ('resolved references not reported', not any(i.get('record') == '19002' and i['id'] == '30' for i in issues))]
+    # rights
+    ref = object_rights({'OPT/QUAD/SYSTEM/USER_KO.TXT': b'1|%d|%d\r\n2|3|3\r\n3|3|1\r\n' % (ALL, ALL)})
+    exp = object_rights({'opt/quad/system/user_ko.txt': b'1|%d|%d\r\n2|%d|%d\r\n3|3|1\r\n' % (ALL, ALL, ALL, ALL)})
+    cmp_ = compare_rights(ref, exp)
+    checks += [('rights summary', rights_summary(ref) == {'objects': 3, 'all_groups': 1, 'restricted': 2}),
+               ('widened object rights found', cmp_['widened'] == ['2'] and len(cmp_['changed']) == 1),
+               ('no register: not comparable', compare_rights(None, exp) == {'comparable': False})]
+    # HST
+    inner = io.BytesIO()
+    with zipfile.ZipFile(inner, 'w') as z:
+        z.writestr('stamm.dat', '1005|"x"\r\n')
+        z.writestr('version.dat', '145\r\n')
+    hs = inner.getvalue()
+    def hst(info_md5, hs_bytes):
+        b = io.BytesIO()
+        with zipfile.ZipFile(b, 'w') as z:
+            z.writestr('info.dat', 'FW=145\r\nHS1=%s\r\nHS2=%s\r\n' % (info_md5, info_md5))
+            z.writestr('hs.dat', hs_bytes)
+        return b.getvalue()
+    good = hst(hashlib.md5(hs).hexdigest(), hs)
+    nostamm = io.BytesIO()
+    with zipfile.ZipFile(nostamm, 'w') as z:
+        z.writestr('version.dat', '145\r\n')
+    nostamm = nostamm.getvalue()
+    checks += [('complete HST accepted', verify_hst(good) == []),
+               ('truncated HST refused', bool(verify_hst(good[:len(good) // 2]))),
+               ('hash mismatch refused', any('MD5' in p for p in verify_hst(hst('0' * 32, hs)))),
+               ('nested archive without stamm.dat refused', any('stamm.dat' in p for p in verify_hst(
+                   hst(hashlib.md5(nostamm).hexdigest(), nostamm)))),
+               ('nested data that is no archive refused', any('ZIP' in p for p in verify_hst(
+                   hst(hashlib.md5(b'x').hexdigest(), b'x'))))]
+    for name, ok in checks:
+        print('%s %s' % ('ok  ' if ok else 'FAIL', name))
+    return 0 if all(ok for _, ok in checks) else 1
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    ap.add_argument('--self-test', action='store_true')
+    sub = ap.add_subparsers(dest='cmd')
+    s = sub.add_parser('stage', help='record a reconstruction stage in a report')
+    s.add_argument('report'); s.add_argument('stage', choices=STAGES); s.add_argument('status', choices=('passed', 'failed'))
+    s.add_argument('--evidence', required=True)
+    v = sub.add_parser('verify-hst', help='structural check of an HST')
+    v.add_argument('hst')
+    r = sub.add_parser('rights', help='compare QuadClient object rights of an original and an export')
+    r.add_argument('original'); r.add_argument('export')
+    a = ap.parse_args(argv)
+    if a.self_test:
+        return run_self_test()
+    if a.cmd == 'stage':
+        p = pathlib.Path(a.report)
+        report = json.loads(p.read_text('utf-8'))
+        try:
+            set_stage(report, a.stage, a.status, a.evidence)
+        except ValueError as exc:
+            print('ERROR:', exc)
+            return 2
+        tmp = p.with_suffix('.tmp')
+        tmp.write_text(json.dumps(report, indent=1), 'utf-8')
+        tmp.replace(p)
+        print('%s: %s %s; highest stage passed: %s' % (p.name, a.stage, a.status, highest_stage(report)))
+        return 0
+    if a.cmd == 'verify-hst':
+        problems = verify_hst(pathlib.Path(a.hst).read_bytes())
+        for x in problems:
+            print('PROBLEM', x)
+        print('structure ok' if not problems else '%d problem(s)' % len(problems))
+        return 0 if not problems else 2
+    if a.cmd == 'rights':
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+        import prg_to_hs3
+        res = compare_rights(object_rights(prg_to_hs3.load_input(a.original)[1]),
+                             object_rights(prg_to_hs3.load_input(a.export)[1]))
+        print(json.dumps(res, indent=1))
+        return 0 if res.get('comparable') and not res['changed'] and not res['only_reference'] else 2
+    ap.print_help()
+    return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

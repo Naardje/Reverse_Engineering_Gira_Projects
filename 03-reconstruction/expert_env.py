@@ -496,10 +496,12 @@ def open_project(home, hs3):
 
 
 def check_project(home, hs3):
-    open_project(home, hs3)
-    time.sleep(2)
-    count, rows = run_check(home)
-    stop_expert(home)
+    try:
+        open_project(home, hs3)
+        time.sleep(2)
+        count, rows = run_check(home)
+    finally:
+        stop_expert(home)
     print(format_check(count, rows, limit=10000))
     return count, rows
 
@@ -527,61 +529,142 @@ def transfer_started(x, y, messages, out, timeout=30):
     return False
 
 
+def wait_complete(out, timeout=600, settle=3):
+    """Wait until the file size stops changing; then the archive must pass recon_checks.verify_hst."""
+    end = time.time() + timeout
+    size = -1
+    while time.time() < end:
+        now = out.stat().st_size
+        if now == size and now > 0:
+            break
+        size = now
+        time.sleep(settle)
+    else:
+        return ['size still changing after %d s' % timeout]
+    return verify_hst(out.read_bytes())
+
+
+def verify_hst(raw):
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    import recon_checks
+    return recon_checks.verify_hst(raw)
+
+
 def export_hst(home, hs3, hst):
+    """Export with Expert's "In Datei speichern". Expert is stopped on every path, also after a failure. The written
+    file counts only when it is a complete HST (recon_checks.verify_hst); otherwise it is renamed *.incomplete."""
     out = pathlib.Path(hst).resolve()
     out.parent.mkdir(parents=True, exist_ok=True)
     if out.exists():
         raise EnvError('output exists: %s' % out)
     hst_win = unix_to_win(home, out)
     started = time.time()
-    hs3_win, messages = open_project(home, hs3)
-    time.sleep(2)
-    for _ in range(6):
-        click(338, 64)                                 # toolbar "Übertragen"
-        try:
-            w = wait_for('Projekt übertragen', 15)
-            break
-        except EnvError:
-            dismiss(messages)
-    else:
-        detail = quad_status(home, hs3_win, started)
-        try:
-            count, rows = run_check(home, timeout=120)
-            detail += '\n' + format_check(count, rows)
-        except EnvError as exc:
-            detail += '\n(project check result not readable: %s)' % exc
-        stop_expert(home)
-        raise EnvError('transfer dialog did not open; messages: %r%s' % (messages, detail))
-    x, y = w['x'], w['y']
-    select_file_tab(home, w)
-    for attempt in range(3):
-        time.sleep(2)                                  # the dialog ignores input right after it opens
-        click(x + 187, y + 46)
-        _x('xdotool', 'key', 'ctrl+a', 'BackSpace')    # a triple click does not select the whole path
-        type_text(hst_win); time.sleep(0.5)
-        if not [t for t in transfer_tabs(home) if t['selected'] and t['text'].replace('&', '').startswith('In Datei')]:
-            raise EnvError('the "In Datei speichern" tab is no longer selected; nothing was started')
-        click(x + 523, y + 365)                        # "Starten"
-        if transfer_started(x, y, messages, out):
-            break
-    else:
-        raise EnvError('the transfer did not start (file name not accepted); messages: %r' % messages)
-    end = time.time() + 900
-    while time.time() < end and not out.exists():
-        dismiss(messages)
+    try:
+        hs3_win, messages = open_project(home, hs3)
         time.sleep(2)
-    if not out.exists():
-        raise EnvError('no HST written; messages: %r' % messages)
-    size = -1
-    while size != out.stat().st_size:                  # wait until the file is complete
-        size = out.stat().st_size
-        time.sleep(3)
-    stop_expert(home)
-    print('exported', out, 'messages:', messages)
+        for _ in range(6):
+            click(338, 64)                                 # toolbar "Übertragen"
+            try:
+                w = wait_for('Projekt übertragen', 15)
+                break
+            except EnvError:
+                dismiss(messages)
+        else:
+            detail = quad_status(home, hs3_win, started)
+            try:
+                count, rows = run_check(home, timeout=120)
+                detail += '\n' + format_check(count, rows)
+            except EnvError as exc:
+                detail += '\n(project check result not readable: %s)' % exc
+            raise EnvError('transfer dialog did not open; messages: %r%s' % (messages, detail))
+        x, y = w['x'], w['y']
+        select_file_tab(home, w)
+        for attempt in range(3):
+            time.sleep(2)                                  # the dialog ignores input right after it opens
+            click(x + 187, y + 46)
+            _x('xdotool', 'key', 'ctrl+a', 'BackSpace')    # a triple click does not select the whole path
+            type_text(hst_win); time.sleep(0.5)
+            if not [t for t in transfer_tabs(home) if t['selected'] and t['text'].replace('&', '').startswith('In Datei')]:
+                raise EnvError('the "In Datei speichern" tab is no longer selected; nothing was started')
+            click(x + 523, y + 365)                        # "Starten"
+            if transfer_started(x, y, messages, out):
+                break
+        else:
+            raise EnvError('the transfer did not start (file name not accepted); messages: %r' % messages)
+        end = time.time() + 900
+        while time.time() < end and not out.exists():
+            dismiss(messages)
+            time.sleep(2)
+        if not out.exists():
+            raise EnvError('no HST written; messages: %r' % messages)
+        problems = wait_complete(out)
+    finally:
+        stop_expert(home)
+    if problems:
+        bad = out.with_name(out.name + '.incomplete')
+        out.replace(bad)
+        raise EnvError('the written HST is not complete (%s); kept as %s; messages: %r' % ('; '.join(problems), bad, messages))
+    print('exported', out, '(structure verified) messages:', messages)
     return messages
 
 
+def run_self_test():
+    """Offline: no Wine, no display. The UI calls are replaced by stubs to test the failure handling."""
+    import tempfile
+    names = ('open_project', 'click', 'wait_for', 'select_file_tab', '_x', 'type_text', 'transfer_tabs',
+             'transfer_started', 'dismiss', 'stop_expert', 'quad_status', 'run_check', 'wait_complete')
+    saved = {n: globals()[n] for n in names}
+    stops = []
+    checks = []
+    tmp = pathlib.Path(tempfile.mkdtemp(prefix='expert_env_test_'))
+    try:
+        g = globals()
+        g.update(open_project=lambda home, hs3: ('C:\\x.hs3', []), click=lambda *a, **k: None,
+                 wait_for=lambda *a, **k: {'x': 0, 'y': 0}, select_file_tab=lambda *a: None, _x=lambda *a: '',
+                 type_text=lambda *a: None, dismiss=lambda *a, **k: None,
+                 transfer_tabs=lambda home: [{'selected': True, 'text': 'In Datei speichern'}],
+                 stop_expert=lambda home: stops.append(1), quad_status=lambda *a: '', run_check=lambda *a, **k: (0, []))
+        g['transfer_started'] = lambda *a, **k: False
+        try:
+            export_hst(tmp, tmp / 'a.hs3', tmp / 'a.hst')
+        except EnvError:
+            pass
+        checks.append(('Expert stopped when the transfer does not start', stops == [1]))
+
+        def writes(data):
+            def started(x, y, messages, out, timeout=30):
+                out.write_bytes(data)
+                return True
+            return started
+        g['wait_complete'] = lambda out, timeout=600, settle=3: verify_hst(out.read_bytes())
+        g['transfer_started'] = writes(b'PK\x03\x04 truncated')
+        try:
+            export_hst(tmp, tmp / 'a.hs3', tmp / 'b.hst')
+            refused = False
+        except EnvError:
+            refused = True
+        checks.append(('truncated HST refused, renamed .incomplete, Expert stopped',
+                       refused and (tmp / 'b.hst.incomplete').exists() and not (tmp / 'b.hst').exists() and len(stops) == 2))
+        g['open_project'] = lambda home, hs3: (_ for _ in ()).throw(KeyboardInterrupt())
+        try:
+            export_hst(tmp, tmp / 'a.hs3', tmp / 'c.hst')
+        except KeyboardInterrupt:
+            pass
+        checks.append(('Expert stopped after an interruption', len(stops) == 3))
+    finally:
+        globals().update(saved)
+        shutil.rmtree(tmp, ignore_errors=True)
+    env = wine_env(pathlib.Path('/x'))
+    checks.append(('Wine runs with a minimal environment', set(env) == {'HOME', 'PATH', 'DISPLAY', 'LANG', 'WINEPREFIX',
+                                                                          'WINEARCH', 'WINEDEBUG'}))
+    for name, ok in checks:
+        print('%s %s' % ('ok  ' if ok else 'FAIL', name))
+    return 0 if all(ok for _, ok in checks) else 1
+
+
 def main(argv=None):
+    if (sys.argv[1:] if argv is None else argv) == ['--self-test']:
+        return run_self_test()
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--home', type=pathlib.Path, default=DEFAULT_HOME, help='environment folder (default %(default)s)')
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -610,6 +693,9 @@ def main(argv=None):
     except EnvError as exc:
         print('ERROR:', exc, file=sys.stderr)
         return 1
+    finally:
+        if args.cmd in ('new', 'export', 'check'):
+            stop_expert(args.home)          # no Expert process outlives a command, also after an error
     return 0
 
 

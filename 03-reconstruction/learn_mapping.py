@@ -14,9 +14,12 @@ and each runtime field is explained by a source field through one of a few gener
     object      source object ID           -> runtime object number (objects are numbered in file order)
     const       the same value in every row
 
-The result is a mapping profile (JSON) that a generator can apply in reverse, and a list of runtime fields
-that no transform explains. Run it on the vendor sample project of an Expert version to get that version's
-profile; nothing in it is specific to one project.
+The result is a mapping profile (JSON) and a list of runtime fields that no transform explains. Every rule
+is a candidate hypothesis (status "hypothesis"): it fits the rows of the pair it was learned from, which
+does not prove it. A rule only explains values that occur in that pair; a field that is constant there,
+or a pair of fields that happen to be equal, gives a rule that may not hold for other projects. Confirm a
+rule by a controlled recompilation (change one source field, compile, compare) before a generator relies
+on it; the generator (prg_to_hs3.py) does not read these profiles.
 
 Usage: learn_mapping.py PROJECT.hs3 EXPORT.hst [-o profile.json]
 """
@@ -294,6 +297,9 @@ def learn(hs3, hst, rt_types=None):
                                 if r[0] != 'const'
                                 else {'rule': 'const', 'value': r[1]}) for j, r in rules.items()},
             'unexplained': [j for j, r in rules.items() if r is None],
+            'status': 'hypothesis',
+            'evidence': {'pairs': 1, 'aligned_rows': len(rows),
+                         'note': 'fits one exact pair; unconfirmed until a controlled recompilation'},
         }
     return profile
 
@@ -315,7 +321,11 @@ def main(argv=None):
     args = ap.parse_args(argv)
     profile = learn(args.hs3, args.hst, set(args.types.split(',')) if args.types else None)
     if args.output:
-        pathlib.Path(args.output).write_text(json.dumps(profile, indent=1), 'utf-8')
+        out = {'status': 'hypothesis', 'learned_from': {'hs3': pathlib.Path(args.hs3).name,
+                                                       'hst': pathlib.Path(args.hst).name},
+               'note': 'candidate mapping rules; confirm each by a controlled recompilation before use',
+               'records': profile}
+        pathlib.Path(args.output).write_text(json.dumps(out, indent=1), 'utf-8')
     print(json.dumps(summary(profile), indent=1))
     return 0
 

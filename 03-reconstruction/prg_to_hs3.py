@@ -26,10 +26,11 @@ import hs3_source  # noqa: E402
 import visu_design  # noqa: E402
 import quad_project  # noqa: E402
 import logic_library  # noqa: E402
+import recon_checks  # noqa: E402
 import prg_decode  # noqa: E402
 
 TOOL = 'prg_to_hs3'
-TOOL_VERSION = '0.1.0'
+TOOL_VERSION = '0.2.0'
 GENERATED_MIN = 1000000000          # runtime IDs from QuadConfig template logic; regenerated, never written
 
 # Source datatype code -> runtime datatype code (controlled compilations, see FORMAT-NOTES.md).
@@ -51,6 +52,13 @@ class GenerateError(RuntimeError):
 
 def load_input(path):
     """Return (records, files) from a prg_decode output folder (its projection.json), a PRG.DAT or an HST."""
+    records, files, _ = load_source(path)
+    return records, files
+
+
+def load_source(path):
+    """(records, files, source summary) of an input. The summary carries the input's integrity checks and every
+    decoder diagnostic (tool 02 for a PRG.DAT or a decoded folder, tool 04 for an HST)."""
     path = pathlib.Path(path)
     if path.is_file() and path.name.lower().endswith('.json'):
         path = path.parent
@@ -66,17 +74,26 @@ def load_input(path):
                 if f.is_file():
                     files[f.relative_to(root).as_posix().upper()] = f.read_bytes()
         proj = path / 'projection.json'
-        if proj.exists():
-            p = json.loads(proj.read_text('utf-8'))
-            if p.get('redacted'):
-                raise GenerateError('this projection was written with --redact; users and passwords are missing')
-        return records, files
+        if not proj.exists():
+            info = recon_checks.summarize_source('decoded folder', None, None, [
+                {'kind': 'no_projection', 'note': 'records.txt without projection.json: the integrity of the '
+                                                  'original PRG.DAT cannot be confirmed'}])
+            info['integrity_ok'] = None
+            return records, files, info
+        p = json.loads(proj.read_text('utf-8'))
+        if p.get('redacted'):
+            raise GenerateError('this projection was written with --redact; users and passwords are missing')
+        src = p.get('source', {})
+        return records, files, recon_checks.summarize_source('decoded folder', src.get('sha256'), src.get('bytes'),
+                                                             p.get('problems', []))
     raw = path.read_bytes()
     if raw[:4] == b'PK\x03\x04':                     # an HST exported by Expert: the same runtime records
         src = hst_audit().load_source(raw)
-        return src['records'], dict(src['files'])
-    _, records, files = prg_decode.decode(raw)
-    return records, {k.upper(): v for k, v in files.items()}
+        return src['records'], dict(src['files']), recon_checks.summarize_source('hst', src['sha256'], src['bytes'],
+                                                                                 src['problems'])
+    proj, records, files = prg_decode.decode(raw)
+    return records, {k.upper(): v for k, v in files.items()}, recon_checks.summarize_source(
+        'prg', proj['source']['sha256'], proj['source']['bytes'], proj['problems'])
 
 
 def hst_audit():
@@ -113,33 +130,63 @@ class Objects:
         self.runtime = rt
         self.system = [f for f in hs3_source.records(system_body or base_body, '11001')
                        if f[1].isdigit() and int(f[1]) < 1000 and f[2].startswith('System\\')]
+        slots = next((l for l in (system_body or base_body) if l.startswith('10002|')), '')
+        self.src_roles = set(slots.split('|')[2:]) - {'', '0'}
+        self.rt_roles = set(next((l for l in records if l.startswith('4005|')), '').split('|')[1:]) - {'', '0'}
         self.quad_names = quad_names
         self.src_of_rt = {}
         self.kind_of_src = {}
         self.lines = []
 
-    def build(self, preferred_ids):
-        """preferred_ids: runtime ID -> source ID the QuadClient registers use (tags)."""
-        n_sys = 0
+    def build(self, preferred_ids, reserved=()):
+        """preferred_ids: runtime ID -> source ID the QuadClient registers use (tags). reserved: IDs the QuadClient
+        project links to; a newly allocated ID never takes one, so a link cannot silently reach another object."""
+        # A template system object stands for the runtime object at the same position only if datatype, value
+        # fields and status-slot role agree (recon_checks.system_object_mismatch); the first mismatch ends them.
+        n_sys, why = 0, None
         for sysrec, rt in zip(self.system, self.runtime):
-            if rt[2] != '2' or SOURCE_TO_RUNTIME_TYPE.get(int(sysrec[3])) != int(rt[3]):
+            why = recon_checks.system_object_mismatch(sysrec, rt, self.src_roles, self.rt_roles, SOURCE_TO_RUNTIME_TYPE)
+            if why:
                 break
             n_sys += 1
+        self.report['system_objects'] = {'template': len(self.system), 'matched': n_sys,
+                                         'first_mismatch': None if n_sys == len(self.system) else
+                                         {'template_id': self.system[n_sys][1], 'reason': why or 'fewer runtime objects'}}
         if n_sys < len(self.system):
-            self.report['problems'].append('only %d of %d template system objects match the first runtime objects'
-                                           % (n_sys, len(self.system)))
+            self.report['problems'].append('only %d of %d template system objects match the first runtime objects '
+                                           '(template object %s: %s); the rest are rebuilt as ordinary objects'
+                                           % (n_sys, len(self.system), self.system[n_sys][1], why or 'no runtime object'))
         taken = set()
         for sysrec, rt in zip(self.system[:n_sys], self.runtime):
             self.src_of_rt[rt[1]] = sysrec[1]
             self.kind_of_src[sysrec[1]] = '11001'
             taken.add(int(sysrec[1]))
             self.lines.append('|'.join(sysrec))
-        for rid, sid in preferred_ids.items():
+        # A preferred ID (QuadClient tag) is used only when it is unique and not a system object's ID; otherwise
+        # the object gets a free ID and the QuadClient link to it is reported as broken.
+        self.collisions = []
+        system_ids = set(taken)
+        seen = {}
+        for rid, sid in sorted(preferred_ids.items(), key=lambda kv: int(kv[0])):
+            if rid in self.src_of_rt:
+                continue
+            if int(sid) in system_ids or sid in seen:
+                self.collisions.append({'runtime_object': rid, 'preferred_id': sid,
+                                        'conflict': 'system object' if int(sid) in system_ids else
+                                        'runtime object %s' % seen[sid]})
+                continue
+            seen[sid] = rid
             taken.add(int(sid))
+        taken.update(int(t) for t in reserved if str(t).isdigit())
+        usable = {rid: sid for sid, rid in seen.items()}
+        if self.collisions:
+            self.report['problems'].append('%d QuadClient tag ID(s) collide with another object; those objects got '
+                                           'a free ID and their QuadClient link is not restored: %s'
+                                           % (len(self.collisions), self.collisions[:10]))
         next_free = [20000]
 
         def allocate(rid):
-            pref = preferred_ids.get(rid)
+            pref = usable.get(rid)
             if pref:
                 return pref
             cand = 20000 + int(rid)
@@ -483,6 +530,8 @@ def apply_settings(body, records, objects, report, expert_root):
             report['problems'].append('network: internet access mode %s has no known source value; "no access" kept' % r[1])
         else:
             vals[4] = str(inet)
+            report.setdefault('assumptions', []).append('network: internet access mode %s written as source value %d (one observed '
+                                         'compilation, not a controlled test)' % (r[1], inet))
         p = one('4047')
         if p:
             vals.update({23: unq(p[1]), 24: unq(p[2])})
@@ -624,7 +673,10 @@ def placeholder_lines(missing, client_xml, object_lines, objects):
             if t in stype:
                 slot_type.setdefault((tpl, c.get('slot')), stype[t])
     out = []
+    existing = {l.split('|')[1] for l in object_lines}
     for tag in missing:
+        if tag in existing or tag in objects.kind_of_src:
+            raise GenerateError('placeholder for QuadClient tag %s would duplicate an existing object ID' % tag)
         typ = slot_type.get(tag_slot.get(tag), '0')
         rtype = SOURCE_TO_RUNTIME_TYPE[int(typ)]
         lo, hi, step = {1: ('0', '1', '0'), 2: ('0', '100', '0'), 4: ('-671088', '670760', '0'),
@@ -829,12 +881,75 @@ def find_templates(expert_root):
     return None
 
 
-def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=None, blank_hs3=None):
-    report = {'tool': TOOL, 'tool_version': TOOL_VERSION, 'problems': [], 'left_out_record_types': {},
-              'reconstructed': {}, 'quadclient': None}
+PLACEHOLDER_POLICIES = ('create', 'omit')
+
+
+def check_version(records, files, report, allow_unverified):
+    """The Expert version that compiled the input. Mappings are measured on Expert 4.4 (firmware 145) only: an input
+    with another firmware or record layout is refused unless allow_unverified, and then reported."""
+    import versions
+    det = versions.detect(records, files)
+    verified = sorted(v for v, p in versions.PROFILES.items() if p.get('verified'))
+    fw_ok = det['firmware'] is None or any(versions.PROFILES[v].get('firmware') == det['firmware'] for v in verified)
+    # A record type absent from the verified layout is not proof of another version (the reference projects do not
+    # use every type); a field-count difference is. Unknown types are reported and left out as usual.
+    count_diff = {v: [d for d in det['layout'].get(v, []) if isinstance(d['expected'], list)] for v in verified}
+    layout_ok = any(not count_diff[v] for v in verified)
+    unseen = sorted({d['record'] for v in verified for d in det['layout'].get(v, []) if not isinstance(d['expected'], list)},
+                    key=lambda c: int(c) if c.isdigit() else 0)
+    if unseen:
+        report['assumptions'].append('record type(s) %s do not occur in the verified Expert 4.4 reference projects; '
+                                     'their layout is unverified' % ', '.join(unseen))
+    # A firmware build named by the input (VERSION.DAT) outranks the layout: a verified build with a field-count
+    # difference is reported (the reference layout may be incomplete), not refused.
+    det['verified_profile'] = fw_ok and (layout_ok or det['firmware'] is not None)
+    report['version'] = det
+    if fw_ok and det['firmware'] is not None and not layout_ok:
+        report['problems'].append('firmware %s is verified, but record field counts differ from the verified layout: '
+                                  '%s' % (det['firmware'], [d for v in verified for d in count_diff[v]]))
+    if det['firmware'] is None:
+        report['assumptions'].append('the input names no firmware version (no VERSION.DAT); Expert 4.4 is assumed '
+                                     'from the record layout' if layout_ok else 'the input names no firmware version')
+    if det['verified_profile']:
+        return
+    why = []
+    if not fw_ok:
+        why.append('firmware %s' % det['firmware'])
+    if not layout_ok:
+        why.append('record layout differs from Expert %s' % ', '.join(verified))
+    msg = ('input compiled by an unverified Expert version (%s); the record mappings were measured on Expert %s'
+           % ('; '.join(why), ', '.join(verified)))
+    if not allow_unverified:
+        raise GenerateError(msg + '. Use --allow-unverified-version to generate anyway (results unverified)')
+    report['problems'].append(msg + '; generated anyway (--allow-unverified-version)')
+
+
+def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=None, blank_hs3=None,
+             allow_damaged_input=False, allow_unverified_version=False, placeholders='create'):
+    report = {'tool': TOOL, 'tool_version': TOOL_VERSION, 'problems': [], 'assumptions': [],
+              'left_out_record_types': {}, 'reconstructed': {}, 'quadclient': None,
+              'stages': recon_checks.new_stages()}
     if not re.match(r'^[A-Za-z0-9_-]{1,40}$', name):
         raise GenerateError('project name: letters, digits, - and _ only')
-    records, files = load_input(source)
+    if placeholders not in PLACEHOLDER_POLICIES:
+        raise GenerateError('placeholder policy: one of %s' % ', '.join(PLACEHOLDER_POLICIES))
+    records, files, source_info = load_source(source)
+    report['source'] = source_info
+    if source_info['integrity_ok'] is False:
+        msg = 'the input fails its integrity checks (%s)' % ', '.join(p['kind'] for p in source_info['integrity_problems'])
+        if not allow_damaged_input:
+            raise GenerateError(msg + '; it may be damaged or from another firmware. Use --allow-damaged-input to '
+                                      'generate anyway')
+        report['problems'].append(msg + '; generated anyway (--allow-damaged-input)')
+    elif source_info['integrity_ok'] is None:
+        report['problems'].append('the integrity of the input cannot be confirmed (no projection.json)')
+    if source_info['diagnostics']:
+        kinds = {}
+        for p in source_info['diagnostics']:
+            kinds[p.get('kind')] = kinds.get(p.get('kind'), 0) + 1
+        report['problems'].append('the decoder reported %d diagnostic(s) for the input (%s); see source.diagnostics'
+                                  % (len(source_info['diagnostics']), ', '.join('%s: %d' % kv for kv in sorted(kinds.items()))))
+    check_version(records, files, report, allow_unverified_version)
     base_hs3 = pathlib.Path(base_hs3)
     base_dir = base_hs3.with_suffix('')
     header, base_body = hs3_source.read(base_hs3.read_bytes())
@@ -864,19 +979,36 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
         report['problems'].append('no blank Expert 4.4 project given (--blank): the system objects come from the '
                                   'sample template, which lacks those added in later Expert versions')
     objects = Objects(base_body, records, labels, report, system_body)
-    object_lines = objects.build(preferred)
+    reserved = set()
+    if qin:
+        reserved = set(quad_project.build(qin['client'], qin['plugin_xml'], qin['plugins'], qin['users'], {},
+                                          qin['designs'], templates)[2])
+    object_lines = objects.build(preferred, reserved)
+    recovered_objects = len(object_lines)
     aliases = alias_lines(records, objects, report)
+    # Placeholder policy: QuadClient links to objects the compiled program never contained (they did not work in the
+    # original either). 'create' adds neutral internal objects so QuadConfig accepts the project; 'omit' adds none
+    # (QuadConfig then reports the slots). Either way they are listed apart from the recovered objects.
+    report['placeholders'] = {'policy': placeholders, 'tags': [], 'created': 0}
     if qin:
         _, _, links = quad_project.build(qin['client'], qin['plugin_xml'], qin['plugins'], qin['users'],
                                          objects.kind_of_src, qin['designs'], templates)
-        placeholders = placeholder_lines([t for t in links if t not in objects.kind_of_src], qin['client'],
-                                         object_lines, objects)
-        if placeholders:
+        missing = [t for t in links if t not in objects.kind_of_src]
+        report['placeholders']['tags'] = missing
+        if missing and placeholders == 'create':
+            ph = placeholder_lines(missing, qin['client'], object_lines, objects)
+            report['placeholders']['created'] = len(ph)
             report['problems'].append(
                 'the QuadClient project refers to %d object(s) that are not in the compiled program (they did not '
                 'work in the original either); neutral internal placeholder objects were added at the end of the '
-                'object list so QuadConfig accepts the project: %s' % (len(placeholders), [p.split('|')[1] for p in placeholders]))
-            object_lines = object_lines + placeholders
+                'object list so QuadConfig accepts the project (placeholders, not recovered functions): %s'
+                % (len(ph), missing))
+            object_lines = object_lines + ph
+        elif missing:
+            report['problems'].append(
+                'the QuadClient project refers to %d object(s) that are not in the compiled program; no placeholders '
+                'created (--placeholders omit): QuadConfig will report these slots as not connected: %s'
+                % (len(missing), missing))
 
     used = [int(l.split('|')[1]) for l in object_lines + base_body if l.split('|')[1].isdigit()]
     logic = Logic(records, objects, report, (max(used) // 10000 + 1) * 10000)
@@ -916,7 +1048,11 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
                                                      (max(used) // 10000 + 4) * 10000, objects)
     handled_settings |= handled_design
     body = hs3_source.rename_body(body, name + '.hs3')
-    report['reconstructed'].update({'objects': len(object_lines), 'aliases': len(aliases)})
+    report['reconstructed'].update({'objects': recovered_objects, 'aliases': len(aliases)})
+    report['id_check'] = recon_checks.validate_ids(body, hs3_source.split_fields)
+    if report['id_check']:
+        raise GenerateError('the generated project has %d ID problem(s), nothing written: %s'
+                            % (len(report['id_check']), report['id_check'][:5]))
 
     handled = {'4000', '4002', '4005', '4010', '4011', '8005', '8006', '8013', '6001', '6003', '6004', '6005', '8130', '8131', '8132'} | handled_settings
     if qin:
@@ -956,6 +1092,10 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_bytes(data)
         report['quadclient'] = qreport
+        if qreport.get('access_defaults'):
+            report['problems'].append('%d QuadClient element(s) name no user group in the compiled project; visible to '
+                                      'all groups (QuadConfig default). Compare the object rights after compiling: '
+                                      'recon_checks.py rights ORIGINAL EXPORT' % len(qreport['access_defaults']))
     else:
         # No QuadClient in the input: drop the template's sample QuadClient project (it would refer to objects
         # that do not exist) and use the blank project's empty one.
@@ -999,16 +1139,154 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
                     continue
                 hsl.mkdir(exist_ok=True)
                 (hsl / ('%s_Recovered_%s.hsl' % (m, m))).write_bytes(logic_library.hsl_from_runtime(m, defs[m]))
-                report.setdefault('recovered_logic_modules', []).append(m)
-                report['problems'].append('logic module %s is not installed: rebuilt from the input as hs_logic/%s_'
-                                          'Recovered_%s.hsl (its name and input/output names are not in the input)'
+                report.setdefault('recovered_logic_modules', []).append(
+                    {'module': m, 'file': 'hs_logic/%s_Recovered_%s.hsl' % (m, m), 'status': 'candidate',
+                     'note': 'rebuilt from the compiled definition; not yet confirmed by a controlled recompilation'})
+                report['problems'].append('logic module %s is not installed: a candidate rebuilt from the input as '
+                                          'hs_logic/%s_Recovered_%s.hsl (its name and input/output names are not in '
+                                          'the input; unconfirmed until Expert compiles it back to the same rows)'
                                           % (m, m, m))
     for pkg in quad_project.repair_packages(target_dir):
         report['problems'].append('QuadConfig package %s: unescaped "&" in its XML escaped (Expert 4.4 ships it '
                                   'so; QuadConfig on Windows would otherwise ask to import it on every transfer)'
                                   % pkg)
+    # QuadClient object rights (USER_KO): compiled by QuadConfig from the rebuilt project, so they are compared
+    # after compilation (recon_checks.py rights ORIGINAL EXPORT); recorded here as the reference.
+    report['quadclient_rights'] = recon_checks.rights_summary(recon_checks.object_rights(files))
+    report['assets'] = asset_inventory(files, base_dir, target_dir, report)
     target_hs3.write_bytes(hs3_source.write(header, body, name + '.hs3'))
+    recon_checks.set_stage(report, 'generated', 'passed', '%s written; %d problem(s) reported'
+                           % (target_hs3.name, len(report['problems'])))
     return report
+
+
+def asset_inventory(files, base_dir, target_dir, report):
+    """Companion files of the new project: kept from the template, written by the generator, and files of the
+    input that the project does not contain (original assets that are not reconstructed)."""
+    base = {p.relative_to(base_dir).as_posix() for p in base_dir.rglob('*') if p.is_file()} if base_dir.is_dir() else set()
+    target = {p.relative_to(target_dir).as_posix() for p in target_dir.rglob('*') if p.is_file()}
+    template = sorted(base & target)
+    written = sorted(target - base)
+    lower = {t.lower() for t in target}
+    lower_names = {t.rsplit('/', 1)[-1].lower() for t in target}
+    # Input files Expert writes on every export: the QuadClient runtime (from the QuadConfig project), its own
+    # runtime visualisations (OPT/HS?V-*) and the compiled files at the root (pages, settings, VERSION.DAT).
+    # The audit stage (hst_audit.py) confirms that the export holds them again.
+    on_export = sorted(f for f in files if f.startswith('OPT/QUAD/') or re.match(r'OPT/HS[A-Z]V-', f) or '/' not in f)
+    missing = sorted(f for f in files if f not in on_export and f.lower() not in lower
+                     and f.rsplit('/', 1)[-1].lower() not in lower_names)
+    if missing:
+        report['problems'].append('%d file(s) of the input are not in the project (original assets not '
+                                  'reconstructed); see assets.input_not_in_project' % len(missing))
+    return {'template_kept': len(template), 'written_or_replaced': len(written), 'input_files': len(files),
+            'written_by_expert_on_export': len(on_export),
+            'written': written[:200], 'input_not_in_project': missing}
+
+
+# --------------------------------------------------------------------------- self-test
+
+def _rt_object(i, kind, typ, ga='', init='0', lo='0', hi='1'):
+    return '|'.join(['4000', str(i), kind, str(typ), '"%s"' % ga, '"%s"' % init, '"%s"' % lo, '"%s"' % hi, '"0"', '""',
+                     '0', '0', '0', '1', '""', '""', '""', '""', '0', '0', '1', '1'])
+
+
+def run_self_test():
+    """Synthetic fixtures only (no installation data, no Expert): the regression tests of the maintenance pass."""
+    import tempfile
+    checks = []
+    sysrows = ['10002|0|5|6', '11001|5|System\\Start|0|0|0|1|0||A|A|||1||0|0|0|0|0|0|0|0',
+               '11001|6|System\\Size|8|0|0|2147483647|0||B|B|||1||0|0|0|0|0|0|0|0']
+    slots = '4005|1|2' + '|0' * 40
+    good = [_rt_object(1, '2', 1), _rt_object(2, '2', 14, hi='2147483647'), _rt_object(3, '1', 1, '1/1/1'), slots]
+
+    # system objects by datatype, value fields and role
+    rep = {'problems': []}
+    o = Objects(sysrows, [_rt_object(1, '2', 1), _rt_object(2, '2', 14, lo='5', hi='9'), slots], {}, rep, sysrows)
+    o.build({})
+    checks.append(('system object with other value fields is not taken as the template one',
+                   o.src_of_rt.get('2') != '6' and rep['system_objects']['matched'] == 1))
+    rep = {'problems': []}
+    o = Objects(sysrows, good, {}, rep, sysrows)
+    lines = o.build({'3': '5'}, reserved={'20003'})
+    ids = [l.split('|')[1] for l in lines]
+    checks += [('system objects with equal fields and role matched', rep['system_objects']['matched'] == 2),
+               ('preferred ID equal to a system ID: no duplicate, reported', len(ids) == len(set(ids)) and o.collisions),
+               ('an ID linked by the QuadClient is never allocated to another object', '20003' not in ids)]
+    try:
+        placeholder_lines([ids[-1]], b'<project><devices/></project>', lines, o)
+        checks.append(('placeholder colliding with an object refused', False))
+    except GenerateError:
+        checks.append(('placeholder colliding with an object refused', True))
+
+    tmp = pathlib.Path(tempfile.mkdtemp(prefix='prg_to_hs3_test_'))
+    try:
+        header = ['# FILENAME: base.hs3', '# SIGN:     x', '<@HEADER 1>', 'x', '<@START>']
+        (tmp / 'base').mkdir()
+        (tmp / 'base.hs3').write_bytes(hs3_source.write(header, ['1001|x'] + sysrows + ['99999|base.hs3'], 'base.hs3'))
+        records = ['1005|"20151001"'] + good + ['4002|9|"1/1/9"']          # an alias whose owner does not exist
+        prg = prg_decode.build_prg(records, {'D1024V/ICON.PNG': b'\x89PNG'})
+        (tmp / 'in.dat').write_bytes(prg)
+        rep = generate(tmp / 'in.dat', tmp / 'base.hs3', tmp / 'out', 'ok')
+        written = (tmp / 'out' / 'ok.hs3').read_bytes()
+        checks += [('source digest and integrity in the report', rep['source']['integrity_ok'] is True
+                    and rep['source']['sha256'] == prg_decode.sha256(prg)),
+                   ('decoder diagnostics carried into the report',
+                    any(d['kind'] == 'alias_owner_missing' for d in rep['source']['diagnostics'])
+                    and any('diagnostic' in p for p in rep['problems'])),
+                   ('stage generated passed, later stages not done', rep['stages']['generated']['status'] == 'passed'
+                    and all(rep['stages'][s]['status'] == 'not done' for s in recon_checks.STAGES[1:])),
+                   ('generated project passes the ID check', rep['id_check'] == []),
+                   ('written HS3 has a valid integrity value', hs3_source.verify(written)[0]),
+                   ('missing original assets inventoried', rep['assets']['input_not_in_project'] == ['D1024V/ICON.PNG']),
+                   ('version assumption stated', rep['version']['verified_profile'] and rep['assumptions'])]
+        damaged = bytearray(prg)
+        damaged[0] ^= 0xff
+        (tmp / 'bad.dat').write_bytes(bytes(damaged))
+        try:
+            generate(tmp / 'bad.dat', tmp / 'base.hs3', tmp / 'out', 'bad')
+            refused = False
+        except GenerateError:
+            refused = True
+        rep = generate(tmp / 'bad.dat', tmp / 'base.hs3', tmp / 'out', 'bad', allow_damaged_input=True)
+        checks.append(('damaged input refused, or generated with the damage reported',
+                       refused and not rep['source']['integrity_ok'] and any('integrity' in p for p in rep['problems'])))
+        (tmp / 'fw.dat').write_bytes(prg_decode.build_prg(records, {'VERSION.DAT': b'999'}))
+        try:
+            generate(tmp / 'fw.dat', tmp / 'base.hs3', tmp / 'out', 'fw')
+            refused = False
+        except GenerateError:
+            refused = True
+        rep = generate(tmp / 'fw.dat', tmp / 'base.hs3', tmp / 'out', 'fw', allow_unverified_version=True)
+        checks.append(('unverified firmware refused, or generated with it reported',
+                       refused and not rep['version']['verified_profile'] and any('unverified' in p for p in rep['problems'])))
+        lay = [r if not r.startswith('4005|') else '4005|1|2' for r in records]
+        (tmp / 'lay.dat').write_bytes(prg_decode.build_prg(lay))
+        try:
+            generate(tmp / 'lay.dat', tmp / 'base.hs3', tmp / 'out', 'lay')
+            checks.append(('other record layout refused', False))
+        except GenerateError as exc:
+            checks.append(('other record layout refused', 'layout' in str(exc)))
+        # a module that this "installation" does not have is rebuilt as a candidate, never as recovered fact
+        expert = tmp / 'expert'
+        (expert / 'dat').mkdir(parents=True)
+        (expert / 'dat' / 'logik.dat').write_bytes(b'')
+        logic = ['5001|9001|1|1|0|0|0', '5002|9001|1|0', '5004|9001|1|0|1|1', '5012|9001|0|""|"EN[1]"|""|1|0|0|0',
+                 '6001|1|9001|1|0', '6003|1|1|0|2|1', '6004|1|1|3']
+        (tmp / 'lg.dat').write_bytes(prg_decode.build_prg(records + logic))
+        rep = generate(tmp / 'lg.dat', tmp / 'base.hs3', tmp / 'out', 'lg', expert_root=expert)
+        rec = rep.get('recovered_logic_modules') or [{}]
+        checks.append(('rebuilt logic module marked as candidate', rec[0].get('module') == '9001'
+                       and rec[0].get('status') == 'candidate' and rep['logic_module_check']['missing'] == ['9001']))
+        try:
+            generate(tmp / 'in.dat', tmp / 'base.hs3', tmp / 'out', 'ph', placeholders='invent')
+            checks.append(('unknown placeholder policy refused', False))
+        except GenerateError:
+            checks.append(('unknown placeholder policy refused', True))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    for name, ok in checks:
+        print('%s %s' % ('ok  ' if ok else 'FAIL', name))
+    return 0 if all(ok for _, ok in checks) else 1
 
 
 def main(argv=None):
@@ -1021,9 +1299,20 @@ def main(argv=None):
     ap.add_argument('--expert', help='Expert program folder (for tz.dat, the logic library and QuadConfig templates)')
     ap.add_argument('--templates', help='QuadConfig template folder (quad/templates/data), if not found via --expert')
     ap.add_argument('--blank', help='HS3 of an empty project created by Expert 4.4 (source of the system objects)')
+    ap.add_argument('--placeholders', choices=PLACEHOLDER_POLICIES, default='create',
+                    help='objects for QuadClient links the program never contained: create neutral placeholders '
+                         '(default; QuadConfig needs them) or omit them')
+    ap.add_argument('--allow-damaged-input', action='store_true',
+                    help='generate even if the input fails its integrity checks (reported)')
+    ap.add_argument('--allow-unverified-version', action='store_true',
+                    help='generate even if the input was compiled by an unverified Expert version (reported)')
+    ap.add_argument('--self-test', action='store_true', help='run the synthetic regression tests')
+    if argv is None and '--self-test' in sys.argv[1:] or argv and '--self-test' in argv:
+        return run_self_test()
     args = ap.parse_args(argv)
     try:
-        report = generate(args.source, args.base, args.out, args.name, args.expert, args.templates, args.blank)
+        report = generate(args.source, args.base, args.out, args.name, args.expert, args.templates, args.blank,
+                          args.allow_damaged_input, args.allow_unverified_version, args.placeholders)
     except (GenerateError, prg_decode.DecodeError, hs3_source.SourceError, quad_project.QuadError, OSError) as exc:
         print('ERROR:', exc, file=sys.stderr)
         return 1

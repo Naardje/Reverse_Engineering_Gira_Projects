@@ -2,7 +2,7 @@
 
 [Back to project overview](../README.md)
 
-**Status: v0.1.0, experimental. A compile environment, a generator from decoded runtime records to an Expert project and a PRG.DAT → HST packager are available. The per-type mappings are hand-checked on one Expert 4.4 installation and three test projects; a generic, rule-driven translator (rules derived with Expert as an oracle) is in progress. See the limits below.**
+**Status: v0.2.0, experimental. A compile environment, a generator from decoded runtime records to an Expert project and a PRG.DAT → HST packager are available. The per-type mappings are hand-checked on one Expert 4.4 installation and three test projects; a generic, rule-driven translator (rules derived with Expert as an oracle) is in progress. See the limits below and the [maintenance record](../docs/maintenance-tool03-v0.2.0.md).**
 
 **Private result.** One HomeServer 4.4 installation was reconstructed with private, installation-specific tooling:
 - Expert compiled the editable project;
@@ -28,6 +28,8 @@ python3 expert_env.py export PROJECT.hs3 OUT.hst   # "Übertragen" → "In Datei
 - wine-mono provides the .NET runtime for QuadConfig. Without it Expert silently exports an HST without QuadClient files; with it the export contains them.
 - The UI is driven with xdotool on a virtual display at fixed positions. It is tested only with the German Expert 4.4.0 and a 1280×1024 display.
 - Verified: two independently set-up environments exported the same sample project; [hst_audit.py](../04-validation/hst_audit.py) found the logic isomorphic and only one archive member different.
+- An export counts only when the written HST passes a structural check (complete ZIP, info.dat hashes, nested stamm.dat); otherwise it is renamed `*.incomplete`. Expert is stopped after every command, also after an error.
+- Wine maps the host file system as drive `Z:`, so Expert can read files outside its prefix. Run the environment as a user, or in a container, without access to unrelated private data.
 
 ## Generator (experimental): [prg_to_hs3.py](prg_to_hs3.py)
 
@@ -40,6 +42,7 @@ python3 prg_to_hs3.py DECODED/ --base TEMPLATE.hs3 --blank BLANK.hs3 --expert "<
 python3 expert_env.py check PROJECTS/NAME.hs3       # Expert's own project check (0 errors expected)
 python3 expert_env.py export PROJECTS/NAME.hs3 NAME.hst
 python3 ../04-validation/hst_audit.py NAME.hst PRG.DAT
+python3 prg_to_hs3.py --self-test                  # synthetic regression tests (also recon_checks.py, expert_env.py)
 ```
 
 What is rebuilt from the runtime:
@@ -54,9 +57,39 @@ Not yet rebuilt:
 
 Everything left out, and every assumption made, is listed in the JSON report. Names that are not compiled (object, page and archive names) are replaced by neutral names.
 
-Validation:
-- On a real PRG.DAT, Expert's check reports no errors and the export is logic-isomorphic to the original.
-- The vendor sample project, converted from its HST and exported again, matches its original in objects, lists, logic, archives and settings.
+Validation, kept apart by what it shows:
+- **Private result (one installation).** On its real PRG.DAT, Expert's check reports no errors and the export is logic-isomorphic to the original. This holds for that installation only.
+- **Measured on reference inputs.** The vendor sample project, converted from its HST and exported again, matches its original in objects, lists, logic, archives and settings.
+- **Not claimed.** Compatibility with other installations, other Expert versions or functions the reference inputs do not use. An input from an unverified firmware or record layout is refused unless `--allow-unverified-version` is given.
+
+### Checks, report and stages: [recon_checks.py](recon_checks.py)
+
+The generator reports instead of guessing. Its JSON report holds:
+
+| Key | Content |
+| --- | --- |
+| `source` | SHA-256, size, integrity checks and every decoder diagnostic of the input (steps 02 and 04). A failed integrity check stops the generator unless `--allow-damaged-input` |
+| `version` | firmware, compile date, record layout against the verified Expert 4.4 profile |
+| `assumptions` | mappings used that rest on an assumption, for example a value seen in one compilation only |
+| `system_objects` | how many template system objects stand for runtime objects (datatype, value fields and status-slot role checked) and why the first other one does not |
+| `id_check` | duplicate IDs and unresolved references in the written project; nothing is written when it is not empty |
+| `placeholders` | policy (`--placeholders create` or `omit`) and the QuadClient links to objects the program never contained. Placeholders are not counted as recovered objects |
+| `logic_module_check`, `recovered_logic_modules` | module definitions against the installation; a rebuilt module is a `candidate` |
+| `quadclient`, `quadclient_rights` | QuadClient conversion notes, elements without a user group (`access_defaults`) and the original object rights |
+| `assets` | template files kept, files written, input files Expert writes again on export, original files not in the project |
+| `stages` | generated → expert_checked → compiled → audited → functionally_verified |
+
+A stage passes only after the earlier ones; a failed stage resets the later ones. The generator sets `generated`; the others are recorded with their evidence, and `functionally_verified` only after the owner has tested the installation:
+
+```
+python3 recon_checks.py stage report.json expert_checked passed --evidence "expert_env check: 0 errors"
+python3 recon_checks.py verify-hst NAME.hst                 # structure of the export (also done by expert_env export)
+python3 recon_checks.py stage report.json compiled passed --evidence "verify-hst: structure ok"
+python3 recon_checks.py rights PRG.DAT NAME.hst              # QuadClient object rights: changed or widened
+python3 recon_checks.py stage report.json audited passed --evidence "hst_audit: findings reviewed"
+```
+
+`learn_mapping.py` fits mapping rules to one project and its export. Its output is a list of hypotheses (`status: hypothesis`) until a controlled recompilation confirms each rule. The generator does not use it.
 
 ### What the tools automate from a manual reconstruction
 
@@ -121,7 +154,7 @@ python3 logic_library.py --self-test
 | built-in / installed | same definition as this Expert installation | nothing |
 | generated | used only by logic QuadConfig generates itself (runtime IDs from 1,000,000,000) | nothing: QuadConfig writes it again on every compile |
 | differs | same module ID, other definition: typically another Expert version | reports it; Expert would compile its own version. Use the version `versions.py` names |
-| missing | a custom module that is not installed | rebuilds `hs_logic/<id>_Recovered_<id>.hsl` from the definition (module name and input/output names are not in a program download) |
+| missing | a custom module that is not installed | rebuilds `hs_logic/<id>_Recovered_<id>.hsl` from the definition (module name and input/output names are not in a program download); reported as a `candidate` until a controlled recompilation confirms it |
 
 The index holds vendor content: it is built from the user's own installation at run time and the optional cache stays local; it is never part of this repository.
 

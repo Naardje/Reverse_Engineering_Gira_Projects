@@ -142,7 +142,16 @@ def build(client_project, quad_plugin=None, plugin_files=None, users_text=None, 
     templates (from load_templates) lets slots hidden by template parameters be written as "-", as QuadConfig
     does; without it, QuadConfig's converter reports such slots as "not connected" and refuses the project.
     """
-    report = {'neutral_values': [], 'warnings': []}
+    report = {'neutral_values': [], 'warnings': [], 'access_defaults': []}
+
+    def grp(el):
+        """User groups of an element. The compiled project names them; when it does not, every group is assumed
+        (QuadConfig's own default) and the element is listed in report['access_defaults']."""
+        g = el.get('group')
+        if g is None:
+            report['access_defaults'].append('%s %s' % (el.tag, el.get('id') or el.get('uid') or el.get('txt1') or '?'))
+            return ALL_GROUPS
+        return g
     root = _parse(client_project, 'client_project.xml')
     if root.tag != 'project':
         raise QuadError('client_project.xml: root element is not <project>')
@@ -236,7 +245,7 @@ def build(client_project, quad_plugin=None, plugin_files=None, users_text=None, 
                     ftext.setdefault(rid, pending)
                 pending = None
             a = [('id', alloc()), ('caption', e.get('text')), ('deviceid', e.get('id')),
-                 ('usergrps', e.get('group', ALL_GROUPS))] + vis(e)
+                 ('usergrps', grp(e))] + vis(e)
             if e.get('visible_slot'):
                 a.append(('coVisible', e.get('visible_slot')))
                 link(e.get('visible_slot'))
@@ -250,7 +259,7 @@ def build(client_project, quad_plugin=None, plugin_files=None, users_text=None, 
         if el.tag == 'floor':
             visible = _b(el.get('visible'), 'True')
             rooms.append(_el('floor', [('id', el.get('uid')), ('floorid', el.get('parent')), ('caption', el.get('txt')),
-                                       ('usergrps', el.get('group', ALL_GROUPS)), ('visible', visible)] + vis(el)))
+                                       ('usergrps', grp(el)), ('visible', visible)] + vis(el)))
         elif el.tag == 'room':
             rid = el.get('id') or el.get('uid')
             g = groups.get(rid)
@@ -259,13 +268,13 @@ def build(client_project, quad_plugin=None, plugin_files=None, users_text=None, 
             rdevs = []
             for dev in (g.findall('device') if g is not None else []):
                 a = [('id', alloc()), ('caption', dev.get('text')), ('deviceid', dev.get('id')),
-                     ('usergrps', dev.get('group', ALL_GROUPS))] + vis(dev)
+                     ('usergrps', grp(dev))] + vis(dev)
                 if dev.get('visible_slot'):
                     a.append(('coVisible', dev.get('visible_slot')))
                     link(dev.get('visible_slot'))
                 rdevs.append(_el('roomdevice', a))
             rooms.append(_el('room', [('id', rid), ('floorid', el.get('parent')), ('caption', el.get('txt')),
-                                      ('usergrps', el.get('group', ALL_GROUPS)),
+                                      ('usergrps', grp(el)),
                                       ('visible', _b(el.get('visible'), 'True'))] + vis(el) +
                              [('ftext', ftext.get(rid, el.get('txt'))), ('bg', g.get('bg_img', '') if g is not None else '')],
                              rdevs))
@@ -274,7 +283,7 @@ def build(client_project, quad_plugin=None, plugin_files=None, users_text=None, 
     menus = []
     menu_el = root.find('menu')
     for item in (menu_el.findall('mnu_item') if menu_el is not None else []):
-        a = {'line1': item.get('txt1'), 'line2': item.get('txt2', ''), 'usergrps': item.get('group', ALL_GROUPS),
+        a = {'line1': item.get('txt1'), 'line2': item.get('txt2', ''), 'usergrps': grp(item),
              'img': item.get('ico', '')}
         a.update(dict(vis(item)))
         a.update({'list': '0', 'room': '0', 'function': '0', 'floor': '0', 'hierarchic': 'True',
@@ -347,7 +356,7 @@ def build(client_project, quad_plugin=None, plugin_files=None, users_text=None, 
         for inst in proot.findall('./instances/plugin_instance'):
             plugins.append(_el('plugin', [('id', inst.get('id')), ('caption', inst.get('title')), ('parent', inst.get('class')),
                                           ('quad_2_pos', inst.get('quad_2', '0')), ('quad_3_pos', inst.get('quad_3', '0')),
-                                          ('usergrps', inst.get('group', ALL_GROUPS))] + vis(inst) +
+                                          ('usergrps', grp(inst))] + vis(inst) +
                                [('coCallPlugIn', inst.get('coCallPlugIn', '0'))]))
     out_plugins = {}
     for name, data in (plugin_files or {}).items():
