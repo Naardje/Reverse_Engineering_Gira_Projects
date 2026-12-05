@@ -27,14 +27,17 @@ import visu_design  # noqa: E402
 import quad_project  # noqa: E402
 import logic_library  # noqa: E402
 import recon_checks  # noqa: E402
+import mapping_profiles  # noqa: E402
 import prg_decode  # noqa: E402
 
 TOOL = 'prg_to_hs3'
 TOOL_VERSION = '0.2.0'
 GENERATED_MIN = 1000000000          # runtime IDs from QuadConfig template logic; regenerated, never written
 
-# Source datatype code -> runtime datatype code (controlled compilations, see FORMAT-NOTES.md).
-SOURCE_TO_RUNTIME_TYPE = {0: 1, 1: 2, 3: 4, 4: 10, 8: 14, 10: 22, 13: 16}
+# Version-specific tables and rules live in mapping_profiles.py; the generator is given the profile selected by
+# the version detection. These names are the Expert 4.4 defaults, kept for the other tools and the tests.
+DEFAULT_TABLES = mapping_profiles.get('4.4')['tables']
+SOURCE_TO_RUNTIME_TYPE = DEFAULT_TABLES['object_datatype']
 RUNTIME_TO_SOURCE_TYPE = {v: k for k, v in SOURCE_TO_RUNTIME_TYPE.items()}
 
 # Base-template record families that hold sample content and are replaced or dropped.
@@ -46,6 +49,15 @@ SAMPLE_CONTENT = ('11001', '11002', '11003', '11004', '12001', '12101', '13001',
 
 class GenerateError(RuntimeError):
     pass
+
+
+class ResearchCase(GenerateError):
+    """The input needs mappings no verified profile has. research holds what is known about it (version evidence,
+    record families, layout differences), for a report instead of a project."""
+
+    def __init__(self, message, research):
+        super().__init__(message)
+        self.research = research
 
 
 # --------------------------------------------------------------------------- input
@@ -119,8 +131,11 @@ def unq(value):
 # --------------------------------------------------------------------------- objects
 
 class Objects:
-    def __init__(self, base_body, records, quad_names, report, system_body=None):
+    def __init__(self, base_body, records, quad_names, report, system_body=None, tables=None):
         self.report = report
+        self.tables = tables or DEFAULT_TABLES
+        self.type_to_rt = self.tables['object_datatype']
+        self.type_to_src = {v: k for k, v in self.type_to_rt.items()}
         rt = [fields(l) for l in records if l.startswith('4000|')]
         rt = [f for f in rt if int(f[1]) < GENERATED_MIN]
         rt.sort(key=lambda f: int(f[1]))
@@ -145,7 +160,7 @@ class Objects:
         # fields and status-slot role agree (recon_checks.system_object_mismatch); the first mismatch ends them.
         n_sys, why = 0, None
         for sysrec, rt in zip(self.system, self.runtime):
-            why = recon_checks.system_object_mismatch(sysrec, rt, self.src_roles, self.rt_roles, SOURCE_TO_RUNTIME_TYPE)
+            why = recon_checks.system_object_mismatch(sysrec, rt, self.src_roles, self.rt_roles, self.type_to_rt)
             if why:
                 break
             n_sys += 1
@@ -204,7 +219,7 @@ class Objects:
             external = rt[2] == '1'
             ga = unq(rt[4])
             rtype = int(rt[3])
-            stype = RUNTIME_TO_SOURCE_TYPE.get(rtype)
+            stype = self.type_to_src.get(rtype)
             if stype is None:
                 unknown_types.setdefault(rtype, []).append(int(rid))
                 continue
@@ -231,9 +246,6 @@ class Objects:
         return self.lines
 
 
-# Runtime 8005 field -> source 13001 field, from controlled compiles (one source field changed at a time).
-USER_FIELDS = {5: 6, 6: 7, 7: 8, 8: 9, 9: 10, 10: 11, 11: 12, 12: 13, 13: 14, 14: 15, 15: 16,
-               16: 23, 17: 24, 19: 26, 20: 27, 21: 28, 22: 29, 23: 22}
 
 
 def start_page(base_body):
@@ -249,7 +261,7 @@ def start_page(base_body):
     return None, None
 
 
-def user_lines(records, page_id, first_id, report):
+def user_lines(records, page_id, first_id, report, tables=None):
     """HomeServer users (runtime 8005) -> source 13001, with the template's start page.
 
     Names, password, PIN and the permission flags are restored. Two runtime flags (8005 last field and 8013
@@ -271,7 +283,7 @@ def user_lines(records, page_id, first_id, report):
             continue
         f = ['13001', str(first_id + n), login, login, name, password] + ['0'] * 31
         f[17] = f[18] = '.'
-        for rt, src in USER_FIELDS.items():
+        for rt, src in (tables or DEFAULT_TABLES)['user_fields'].items():
             f[src] = r[rt]
         f[25] = pin
         f[30] = '2'                                       # start point: visu page
@@ -357,21 +369,18 @@ class Logic:
             self.report['problems'].append('logic: %s refers to object %s, which is not reconstructed' % (what, rid))
         return sid
 
-    # Runtime 6005 command kind (field 4) -> source 20200 (operation, entry type). Pairs taken from
-    # the vendor sample project: 1 = set a fixed value, 2 = copy the value of another object,
-    # 4/5 = value-less operations (entry type 4).
-    COMMANDS = {'1': ('0', '2'), '2': ('1', '2'), '4': ('3', '4'), '5': ('4', '4')}
 
     def command_line(self, entry, c, block):
         """One runtime command record -> a 20200 line, or None (reported)."""
         text = '|'.join(c)
-        if len(c) < 6 or c[3] != '1' or c[4] not in self.COMMANDS:
+        commands = self.objects.tables['command_kind']    # runtime 6005 kind -> 20200 (operation, entry type)
+        if len(c) < 6 or c[3] != '1' or c[4] not in commands:
             self.report['problems'].append('logic: command %s has an unknown form' % text)
             return None
         sid = self.obj(c[5], 'command of block %s' % block)
         if sid is None:
             return None
-        op, kind = self.COMMANDS[c[4]]
+        op, kind = commands[c[4]]
         if kind == '4':
             value = ''
         elif len(c) < 7:
@@ -452,7 +461,6 @@ class Logic:
 
 # --------------------------------------------------------------------------- project settings
 
-INTERNET_RUNTIME_TO_SOURCE = {3: 6}      # only "router, permanent connection" observed so far
 
 
 def _set(body, code, values, report, what):
@@ -486,32 +494,15 @@ def tz_key(posix, expert_root):
     return None
 
 
-# Settings that compile to a copy of fields of one source record: runtime code -> [(source code, first source
-# field, first runtime field, number of fields)]. Offsets measured on the vendor sample project.
-SETTING_COPIES = {
-    '4044': [('10009', 2, 1, 4)],                   # language / display settings
-    '4120': [('10016', 2, 1, 10)],                  # message archive column titles
-    '8023': [('10020', 2, 1, 2)],
-    '8053': [('10014', 2, 1, 1), ('10019', 2, 2, 18)],  # login list: length, column titles
-    '8054': [('10015', 2, 1, 4)],
-    '8055': [('10017', 2, 1, 3)],
-    '8061': [('10018', 2, 1, 23)],                  # bus monitor titles, part 1
-    '8068': [('10018', 25, 1, 11)],                 # bus monitor titles, part 2
-    '8080': [('10027', 2, 1, 6)],                   # list retrieval page texts
-    '8081': [('10026', 2, 1, 7)],                   # login page texts
-    '8118': [('10037', 5, 1, 2)],                   # geographic coordinates
-    '8121': [('10035', 5, 1, 3)],
-}
-
-
 def apply_settings(body, records, objects, report, expert_root):
     """Confirmed runtime -> source settings (see FORMAT-NOTES.md). Returns the set of runtime codes handled."""
+    tables = objects.tables
     rec = {}
     for l in records:
         rec.setdefault(l.split('|', 1)[0], []).append(fields(l))
     done = set()
     one = lambda c: rec[c][0] if len(rec.get(c, [])) == 1 else None
-    for code, copies in SETTING_COPIES.items():
+    for code, copies in tables['setting_copies'].items():
         r = one(code)
         if r is None:
             continue
@@ -523,7 +514,7 @@ def apply_settings(body, records, objects, report, expert_root):
             done.add(code)
     r = one('8007')
     if r:
-        inet = INTERNET_RUNTIME_TO_SOURCE.get(int(r[1]))
+        inet = tables['internet_access'].get(int(r[1]))
         vals = {2: unq(r[2]), 3: unq(r[3]), 5: unq(r[4]), 6: unq(r[5]), 7: unq(r[6]), 20: unq(r[4]),
                 21: unq(r[5]), 22: unq(r[6]), 32: unq(r[7]), 33: unq(r[8])}
         if inet is None:
@@ -575,10 +566,7 @@ def apply_settings(body, records, objects, report, expert_root):
 
 # --------------------------------------------------------------------------- network requests
 
-SEGMENT_TYPE = {('8131', '1'): '2', ('8132', '1'): '2', ('8132', '2'): '0'}   # runtime -> source segment type
-
-
-def network_lines(records, report, next_id):
+def network_lines(records, report, next_id, tables=None):
     """IP requests: runtime 8130 (endpoint) with 8131 (send) / 8132 (receive) segments -> 22700 / 22701."""
     ends, segs = [], {}
     for l in records:
@@ -598,7 +586,7 @@ def network_lines(records, report, next_id):
         host, port = unq(e[2]), unq(e[3])
         out.append('22700|%s|0|0|Recovered request %s|%s|%s|0||http://%s:%s/||0|||0|0||0|0' % (rid, e[1], host, port, host, port))
         for code, f in segs.get(e[1], []):
-            typ = SEGMENT_TYPE.get((code, f[2]))
+            typ = (tables or DEFAULT_TABLES)['ip_segment_type'].get((code, f[2]))
             tail = f[4:]
             if typ is None or any(t != '0' for t in tail):
                 report['problems'].append('IP request %s: segment %r not supported; left out' % (e[1], '|'.join(f)[:60]))
@@ -678,7 +666,7 @@ def placeholder_lines(missing, client_xml, object_lines, objects):
         if tag in existing or tag in objects.kind_of_src:
             raise GenerateError('placeholder for QuadClient tag %s would duplicate an existing object ID' % tag)
         typ = slot_type.get(tag_slot.get(tag), '0')
-        rtype = SOURCE_TO_RUNTIME_TYPE[int(typ)]
+        rtype = objects.type_to_rt[int(typ)]
         lo, hi, step = {1: ('0', '1', '0'), 2: ('0', '100', '0'), 4: ('-671088', '670760', '0'),
                         10: ('0', '255', '0'), 14: ('0', '2147483647', '0'), 16: ('0', '15', '0')}.get(rtype, ('0', '1', '0'))
         out.append('|'.join(['11001', tag, 'Recovered internal\\Placeholder for QuadClient tag %s' % tag, typ,
@@ -911,7 +899,7 @@ def check_version(records, files, report, allow_unverified):
         report['assumptions'].append('the input names no firmware version (no VERSION.DAT); Expert 4.4 is assumed '
                                      'from the record layout' if layout_ok else 'the input names no firmware version')
     if det['verified_profile']:
-        return
+        return mapping_profiles.select(det)
     why = []
     if not fw_ok:
         why.append('firmware %s' % det['firmware'])
@@ -919,9 +907,26 @@ def check_version(records, files, report, allow_unverified):
         why.append('record layout differs from Expert %s' % ', '.join(verified))
     msg = ('input compiled by an unverified Expert version (%s); the record mappings were measured on Expert %s'
            % ('; '.join(why), ', '.join(verified)))
+    families = {}
+    for l in records:
+        c = l.split('|', 1)[0]
+        families[c] = families.get(c, 0) + 1
+    research = {'reason': msg, 'version': det, 'record_families': families,
+                'next_steps': ['install the Expert version that compiled the input (versions.py names it)',
+                               'compile the synthetic experiment projects with it (experiments.py) to measure its '
+                               'mappings, one property at a time',
+                               'add a profile for it to mapping_profiles.py with that evidence']}
     if not allow_unverified:
-        raise GenerateError(msg + '. Use --allow-unverified-version to generate anyway (results unverified)')
-    report['problems'].append(msg + '; generated anyway (--allow-unverified-version)')
+        raise ResearchCase(msg + '. This is a research case: no project is generated. Use '
+                           '--allow-unverified-version to apply the Expert 4.4 rules anyway (every rule then counts '
+                           'as a hypothesis)', research)
+    report['research_case'] = research
+    report['problems'].append(msg + '; generated anyway with the Expert 4.4 rules (--allow-unverified-version): '
+                              'every mapping is a hypothesis for this input')
+    profile = dict(mapping_profiles.get('4.4'))
+    profile['rules'] = [dict(r, status='hypothesis', notes=(r['notes'] + '; ' if r['notes'] else '') +
+                             'applied to an unverified version') for r in profile['rules']]
+    return profile
 
 
 def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=None, blank_hs3=None,
@@ -949,7 +954,9 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
             kinds[p.get('kind')] = kinds.get(p.get('kind'), 0) + 1
         report['problems'].append('the decoder reported %d diagnostic(s) for the input (%s); see source.diagnostics'
                                   % (len(source_info['diagnostics']), ', '.join('%s: %d' % kv for kv in sorted(kinds.items()))))
-    check_version(records, files, report, allow_unverified_version)
+    profile = check_version(records, files, report, allow_unverified_version)
+    report['profile'] = {'version': profile['version'], 'verified': profile['verified'] and 'research_case' not in report}
+    tables = profile['tables']
     base_hs3 = pathlib.Path(base_hs3)
     base_dir = base_hs3.with_suffix('')
     header, base_body = hs3_source.read(base_hs3.read_bytes())
@@ -978,7 +985,7 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
     else:
         report['problems'].append('no blank Expert 4.4 project given (--blank): the system objects come from the '
                                   'sample template, which lacks those added in later Expert versions')
-    objects = Objects(base_body, records, labels, report, system_body)
+    objects = Objects(base_body, records, labels, report, system_body, tables)
     reserved = set()
     if qin:
         reserved = set(quad_project.build(qin['client'], qin['plugin_xml'], qin['plugins'], qin['users'], {},
@@ -1018,12 +1025,12 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
     modules = sorted({f[2] for f in logic.inst.values()}, key=int)
     report['logic_modules_used'] = modules
 
-    net = network_lines(records, report, logic.next_id + 10000)
+    net = network_lines(records, report, logic.next_id + 10000, tables)
     report['reconstructed']['ip_requests'] = sum(1 for l in net if l.startswith('22700|'))
 
     kept = [l for l in base_body if l.split('|', 1)[0] not in SAMPLE_CONTENT]
     page, background = start_page(base_body)
-    users = user_lines(records, page.split('|')[1] if page else None, net_next_id(net, logic), report)
+    users = user_lines(records, page.split('|')[1] if page else None, net_next_id(net, logic), report, tables)
     if users:
         kept += [page, background] + users
     used = [int(l.split('|')[1]) for l in object_lines + logic_lines + net + users if l.split('|')[1].isdigit()]
@@ -1154,10 +1161,81 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
     # after compilation (recon_checks.py rights ORIGINAL EXPORT); recorded here as the reference.
     report['quadclient_rights'] = recon_checks.rights_summary(recon_checks.object_rights(files))
     report['assets'] = asset_inventory(files, base_dir, target_dir, report)
+    report['coverage'] = coverage(records, handled, report, profile)
+    report['unknown_records'] = unknown_records(records, counts, objects, profile)
     target_hs3.write_bytes(hs3_source.write(header, body, name + '.hs3'))
     recon_checks.set_stage(report, 'generated', 'passed', '%s written; %d problem(s) reported'
                            % (target_hs3.name, len(report['problems'])))
     return report
+
+
+MODULE_RECORDS = ('5001', '5002', '5003', '5004', '5012')
+
+
+def coverage(records, handled, report, profile):
+    """Per runtime record family: records, what happened to them, the rules used and the weakest evidence among
+    them. 'regenerated': written again by Expert or QuadConfig (logic module definitions, generated logic)."""
+    counts = {}
+    for l in records:
+        c = l.split('|', 1)[0]
+        counts[c] = counts.get(c, 0) + 1
+    states = report.get('logic_module_check') or {}
+    out = {}
+    for c in sorted(counts, key=lambda x: int(x) if x.isdigit() else 0):
+        rules = mapping_profiles.rules_for(profile, c)
+        if c in handled:
+            state = 'reconstructed'
+        elif c in MODULE_RECORDS and states and not states.get('missing') and not states.get('differs'):
+            state = 'regenerated'
+        elif c in MODULE_RECORDS and states:
+            state = 'partly regenerated'
+        else:
+            state = 'left out'
+        if state == 'left out':
+            rules = []
+        elif state == 'regenerated':
+            rules = [r for r in rules if r['id'] == 'logic.modules.installed']
+        elif state != 'reconstructed':
+            rules = [r for r in rules if r['id'].startswith('logic.modules')]
+        out[c] = {'records': counts[c], 'state': state, 'rules': [r['id'] for r in rules],
+                  'confidence': mapping_profiles.weakest([r['status'] for r in rules])}
+    total = sum(counts.values())
+    done = sum(v['records'] for v in out.values() if v['state'] != 'left out')
+    by_conf = {}
+    for v in out.values():
+        if v['state'] != 'left out':
+            by_conf[v['confidence']] = by_conf.get(v['confidence'], 0) + v['records']
+    out['_summary'] = {'records': total, 'reconstructed_or_regenerated': done, 'left_out': total - done,
+                       'records_by_confidence': by_conf}
+    return out
+
+
+def unknown_records(records, left_out, objects, profile):
+    """Runtime families the project does not contain, kept with their raw records, a description and impact from
+    the profile's catalogue, and candidate object references: field positions with at least three distinct
+    non-zero values, every one the ID of a runtime object and one above 50 (to skip small enumerations), that do
+    not just number the records. The references are candidates, not a confirmed meaning."""
+    by = {}
+    for l in records:
+        c = l.split('|', 1)[0]
+        if c in left_out and c not in MODULE_RECORDS:
+            by.setdefault(c, []).append(l)
+    known = {f[1] for f in objects.runtime}
+    out = {}
+    for c, lines in sorted(by.items(), key=lambda x: int(x[0]) if x[0].isdigit() else 0):
+        rows = [fields(l) for l in lines]
+        refs = []
+        for k in range(1, max(len(r) for r in rows)):
+            vals = [r[k].strip('"') for r in rows if len(r) > k and r[k].strip('"') not in ('', '0')]
+            if len(set(vals)) < 3 or not all(v in known for v in vals) or not any(int(v) > 50 for v in vals):
+                continue
+            numbering = len(vals) == len(rows) and [int(v) for v in vals] == sorted(set(int(v) for v in vals))
+            if not numbering:
+                refs.append({'field': k, 'objects': sorted(set(vals), key=int)[:50]})
+        what, impact = profile.get('catalogue', {}).get(c, ('not catalogued', 'unknown'))
+        out[c] = {'records': len(lines), 'meaning': what, 'impact': impact,
+                  'candidate_object_references': refs, 'lines': lines}
+    return out
 
 
 def asset_inventory(files, base_dir, target_dir, report):
@@ -1238,7 +1316,14 @@ def run_self_test():
                    ('generated project passes the ID check', rep['id_check'] == []),
                    ('written HS3 has a valid integrity value', hs3_source.verify(written)[0]),
                    ('missing original assets inventoried', rep['assets']['input_not_in_project'] == ['D1024V/ICON.PNG']),
-                   ('version assumption stated', rep['version']['verified_profile'] and rep['assumptions'])]
+                   ('version assumption stated', rep['version']['verified_profile'] and rep['assumptions']),
+                   ('profile selected by the version detection', rep['profile'] == {'version': '4.4', 'verified': True}),
+                   ('coverage per record family', rep['coverage']['4000']['state'] == 'reconstructed'
+                    and rep['coverage']['4000']['confidence'] == 'round_trip_confirmed'
+                    and rep['coverage']['1005']['state'] == 'left out'
+                    and rep['coverage']['_summary']['records'] == len(records)),
+                   ('unknown records kept with meaning and impact', rep['unknown_records']['1005']['lines'] == [records[0]]
+                    and rep['unknown_records']['1005']['impact'] == 'none')]
         damaged = bytearray(prg)
         damaged[0] ^= 0xff
         (tmp / 'bad.dat').write_bytes(bytes(damaged))
@@ -1256,9 +1341,18 @@ def run_self_test():
             refused = False
         except GenerateError:
             refused = True
+        try:
+            generate(tmp / 'fw.dat', tmp / 'base.hs3', tmp / 'out', 'fw2')
+        except ResearchCase as exc:
+            research = exc.research
         rep = generate(tmp / 'fw.dat', tmp / 'base.hs3', tmp / 'out', 'fw', allow_unverified_version=True)
         checks.append(('unverified firmware refused, or generated with it reported',
                        refused and not rep['version']['verified_profile'] and any('unverified' in p for p in rep['problems'])))
+        checks.append(('unsupported version is a research case with its evidence',
+                       research['version']['firmware'] == '999' and research['record_families'].get('4000') == 3))
+        conf = {v['confidence'] for c, v in rep['coverage'].items() if c != '_summary' and v['state'] != 'left out'}
+        checks.append(('rules applied to an unverified version count as hypotheses',
+                       rep['profile']['verified'] is False and conf == {'hypothesis'}))
         lay = [r if not r.startswith('4005|') else '4005|1|2' for r in records]
         (tmp / 'lay.dat').write_bytes(prg_decode.build_prg(lay))
         try:
@@ -1284,8 +1378,14 @@ def run_self_test():
             checks.append(('unknown placeholder policy refused', True))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+    names = {'prg_to_hs3: ' + n for n, _ in checks}
+    missing = [t for r in mapping_profiles.get('4.4')['rules'] for t in r['tests'] if t.startswith('prg_to_hs3: ')
+               and t not in names]
+    checks.append(('every test named by a mapping rule exists', not missing))
     for name, ok in checks:
         print('%s %s' % ('ok  ' if ok else 'FAIL', name))
+    if missing:
+        print('     missing:', missing)
     return 0 if all(ok for _, ok in checks) else 1
 
 
@@ -1313,6 +1413,14 @@ def main(argv=None):
     try:
         report = generate(args.source, args.base, args.out, args.name, args.expert, args.templates, args.blank,
                           args.allow_damaged_input, args.allow_unverified_version, args.placeholders)
+    except ResearchCase as exc:
+        print('RESEARCH CASE:', exc, file=sys.stderr)
+        if args.report:
+            with open(args.report, 'x', encoding='utf-8') as fh:
+                fh.write(json.dumps({'tool': TOOL, 'tool_version': TOOL_VERSION, 'research_case': exc.research},
+                                    indent=1, ensure_ascii=False) + '\n')
+            print('research report written to', args.report, file=sys.stderr)
+        return 3
     except (GenerateError, prg_decode.DecodeError, hs3_source.SourceError, quad_project.QuadError, OSError) as exc:
         print('ERROR:', exc, file=sys.stderr)
         return 1
