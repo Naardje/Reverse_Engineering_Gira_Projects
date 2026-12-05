@@ -55,6 +55,9 @@ def use_folder(folder):
     PROJECTS_WIN = 'C:\\users\\{user}\\Documents\\Gira\\' + FOLDER + '\\Projekte'
 
 
+_HOME = [None]
+
+
 def load_folder(home):
     marker = home / 'expert-folder.txt'
     if marker.exists():
@@ -250,6 +253,14 @@ def find(pattern):
     return [w for w in windows() if re.search(pattern, w['title'])]
 
 
+def trace(*what):
+    """Step log for diagnosing GUI automation: set GIRA_EXPERT_TRACE to a file name."""
+    path = os.environ.get('GIRA_EXPERT_TRACE')
+    if path:
+        with open(path, 'a') as f:
+            f.write('%s %s\n' % (time.strftime('%H:%M:%S'), ' '.join(str(w) for w in what)))
+
+
 def wait_for(pattern, timeout=60):
     end = time.time() + timeout
     while time.time() < end:
@@ -290,24 +301,38 @@ def addon_dialog():
     return [w for w in windows() if re.search(r'(?i)addon', w['title'])]
 
 
-def dismiss(messages, limit=1):
-    """Press the default (bottom centre) button of message boxes, recording their titles."""
+BOX_BUTTONS = {
+    # "Your settings make the HomeServer connect to the internet permanently": a notice about the project's own
+    # internet setting; "Übertragen" continues the transfer to the file. This box only appears after "Starten",
+    # which export_hst presses only with the file page confirmed shown.
+    'Achtung': ('Übertragen',),
+    # "Save the project before transferring?"
+    'Bestätigung': ('Ja',),
+}
+
+
+def dismiss(messages, limit=1, home=None):
+    """Answer message boxes with a button chosen by caption (BOX_BUTTONS, else OK / Ja / Schließen), recording
+    their title and text. Without home (older callers) the boxes are found by window size and the bottom centre
+    is clicked."""
     if addon_dialog():
         raise EnvError(ADDON_HELP)
-    for w in message_boxes()[:limit]:
-        messages.append(w['title'])
-        if w['title'] == 'Achtung':
-            # "Your settings make the HomeServer connect to the internet permanently": a notice about the
-            # project's own internet setting. Return does not reliably reach the box (the transfer then stays
-            # cancelled), so its "Übertragen" button (left of "Abbrechen", bottom right) is clicked. This box only
-            # appears after "Starten", which export_hst presses only with the file tab confirmed.
-            click(w['x'] + w['w'] - 127, w['y'] + w['h'] - 20)
-        elif w['title'] == 'Bestätigung':
-            # "Save the project before transferring?": the default button is "Ja" (yes)
-            click(w['x'] + 20, w['y'] + 8)
-            _x('xdotool', 'key', 'Return')
-        else:
+    home = home or _HOME[0]
+    if home is None:
+        for w in message_boxes()[:limit]:
+            messages.append(w['title'])
             click(w['x'] + w['w'] // 2, w['y'] + w['h'] - 28)
+            time.sleep(1.5)
+        return
+    rc, lines = ui(home, 'boxes')
+    for line in [l for l in lines if l.startswith('BOX\t')][:limit]:
+        _, cls, title, text, buttons = (line.split('\t') + ['', '', '', ''])[:5]
+        messages.append(title if not text else '%s: %s' % (title, text))
+        for caption in BOX_BUTTONS.get(title, ('OK', 'Ja', 'Schließen')):
+            if caption in buttons.split(',') and ui(home, 'boxpress', title, caption)[0] == 0:
+                break
+        else:
+            raise EnvError('message box %r (%s) has no known button: %s' % (title, text, buttons))
         time.sleep(1.5)
 
 
@@ -319,6 +344,7 @@ def stop_expert(home):
 
 def start_expert(home, *args):
     stop_expert(home)
+    _HOME[0] = home                                    # message boxes are answered through this environment
     ensure_display()
     return wine(home, 'experte.exe', *args, cwd=home / 'prefix' / PROGRAM, wait=False, log=home / 'experte.log')
 
@@ -390,6 +416,30 @@ def check_tool(home):
     return exe
 
 
+def ui(home, *args):
+    """Run a window-message command of expert_check.exe: (exit code, output lines). Controls are found by class
+    and caption and driven with window messages, so a moved or covered window does not change what is done."""
+    r = subprocess.run(['wine', str(check_tool(home))] + [str(a) for a in args], env=wine_env(home),
+                       capture_output=True, timeout=120)
+    lines = [l.rstrip('\r') for l in r.stdout.decode('utf-8', 'replace').splitlines() if l.strip()]
+    trace('ui', *args, '->', r.returncode, lines[:3])
+    return r.returncode, lines
+
+
+def dialog_messages(home):
+    """Lines of the transfer dialog's "Meldungen" list, or None without a dialog."""
+    rc, lines = ui(home, 'messages')
+    if rc:
+        return None
+    return [l.split('\t', 1)[1] for l in lines if l.startswith('MSG\t')]
+
+
+def file_tab_shown(home):
+    rc, lines = ui(home, 'controls')
+    return any(l.split('\t')[1:4:2] == ['TTabSheet', '1'] and l.split('\t')[2].startswith('In Datei') for l in lines
+               if l.startswith('CTL\t'))
+
+
 def transfer_tabs(home):
     """Tabs of the open "Projekt übertragen" dialog: [{'index', 'selected', 'text', 'x', 'y', 'w', 'h'}]."""
     r = subprocess.run(['wine', str(check_tool(home)), 'tabs'], env=wine_env(home), capture_output=True)
@@ -402,29 +452,18 @@ def transfer_tabs(home):
     return tabs
 
 
-def select_file_tab(home, dialog):
-    """Select the "In Datei speichern" (save to file) tab and confirm it is selected.
+def select_file_tab(home, dialog=None):
+    """Select the "In Datei speichern" (save to file) tab and confirm that its page is the one shown.
 
     The dialog's tabs depend on the project (a project with users also offers "Über Netzwerk", which would
-    address a real HomeServer), so the tab is found by its text, and nothing is started unless the file tab
-    is confirmed selected."""
-    right = dialog['x'] + dialog['w']
-    for _ in range(4):
-        tabs = transfer_tabs(home)
-        target = [t for t in tabs if t['text'].replace('&', '').startswith('In Datei')]
-        if not target:
-            raise EnvError('transfer dialog has no "In Datei speichern" tab (tabs: %r)' % [t['text'] for t in tabs])
-        t = target[0]
-        if t['selected']:
+    address a real HomeServer), so the tab is found by its text, and nothing is started unless the file page is
+    confirmed shown."""
+    for _ in range(3):
+        rc, lines = ui(home, 'selecttab', 'In Datei')
+        if rc == 0 and file_tab_shown(home):
             return
-        x = min(t['x'] + 12, right - 60)                # the tab strip may be scrolled: click its visible part
-        if t['x'] + 4 >= right - 50:
-            click(dialog['x'] + 292, dialog['y'] + 16)    # strip arrow ">" scrolls the tabs into view
-            time.sleep(1)
-            continue
-        click(x, t['y'] + t['h'] // 2)
-        time.sleep(1.5)
-    raise EnvError('could not select the "In Datei speichern" tab; nothing was started')
+        time.sleep(1)
+    raise EnvError('could not select the "In Datei speichern" tab (%s); nothing was started' % lines)
 
 
 def check_errors(home):
@@ -447,8 +486,9 @@ def check_errors(home):
 
 def run_check(home, timeout=300):
     """Press "Prüfen" and wait for the result; returns check_errors()."""
-    click(72, 36); time.sleep(1.5)                     # menu "HomeServer"
-    click(88, 56)                                      # "Projekt prüfen" (the toolbar button may only focus)
+    rc, lines = ui(home, 'toolbar', 'Prüfen')          # mouse messages to the toolbar window, not a screen click
+    if rc:
+        raise EnvError('toolbar button "Prüfen" not available: %s' % lines)
     end = time.time() + timeout
     while time.time() < end:
         time.sleep(3)
@@ -506,31 +546,6 @@ def check_project(home, hs3):
     return count, rows
 
 
-def transfer_started(x, y, messages, out, timeout=30):
-    """True once the transfer dialog's message list shows text (or the file exists). An empty file name makes
-    "Starten" do nothing, which is otherwise only noticed when the export times out."""
-    end = time.time() + timeout
-    first = True
-    while first or time.time() < end:
-        first = False
-        dismiss(messages)
-        if out.exists():
-            return True
-        png = pathlib.Path('/tmp') / ('expert-msg-%d.png' % os.getpid())
-        try:
-            _x('import', '-window', 'root', '-crop', '240x175+%d+%d' % (x + 315, y + 158), str(png))
-            from PIL import Image
-            px = Image.open(png).convert('L').getdata()
-            if sum(1 for v in px if v < 128) > 20:     # dark pixels: text in the white message list
-                return True
-        except Exception:
-            return True                                # cannot tell: assume started, the 900 s wait still applies
-        finally:
-            png.unlink(missing_ok=True)
-        time.sleep(2)
-    return False
-
-
 def wait_complete(out, timeout=600, settle=3):
     """Wait until the file size stops changing; then the archive must pass recon_checks.verify_hst."""
     end = time.time() + timeout
@@ -562,15 +577,18 @@ def export_hst(home, hs3, hst):
     hst_win = unix_to_win(home, out)
     started = time.time()
     try:
+        trace('open', hs3)
         hs3_win, messages = open_project(home, hs3)
+        trace('opened', messages)
         time.sleep(2)
         for _ in range(6):
-            click(338, 64)                                 # toolbar "Übertragen"
-            try:
-                w = wait_for('Projekt übertragen', 15)
-                break
-            except EnvError:
-                dismiss(messages)
+            if ui(home, 'toolbar', 'Übertragen')[0] == 0:
+                end = time.time() + 15
+                while time.time() < end and dialog_messages(home) is None:
+                    time.sleep(1)
+                if dialog_messages(home) is not None:
+                    break
+            dismiss(messages, home=home)
         else:
             detail = quad_status(home, hs3_win, started)
             try:
@@ -579,32 +597,30 @@ def export_hst(home, hs3, hst):
             except EnvError as exc:
                 detail += '\n(project check result not readable: %s)' % exc
             raise EnvError('transfer dialog did not open; messages: %r%s' % (messages, detail))
-        x, y = w['x'], w['y']
-        select_file_tab(home, w)
-        for attempt in range(3):
-            time.sleep(2)                                  # the dialog ignores input right after it opens
-            click(x + 187, y + 46)
-            _x('xdotool', 'key', 'ctrl+a', 'BackSpace')    # a triple click does not select the whole path
-            type_text(hst_win); time.sleep(0.5)
-            if not [t for t in transfer_tabs(home) if t['selected'] and t['text'].replace('&', '').startswith('In Datei')]:
-                raise EnvError('the "In Datei speichern" tab is no longer selected; nothing was started')
-            click(x + 523, y + 365)                        # "Starten"
-            if not transfer_started(x, y, messages, out):
-                continue
-            # A short-lived message box can look like a started transfer. If no file appears and the message
-            # list is still empty after a minute, the start is tried again instead of waiting the full time.
-            end = time.time() + 900
-            while time.time() < end and not out.exists():
-                dismiss(messages)
+        select_file_tab(home)
+        rc, lines = ui(home, 'setfile', hst_win)
+        if rc:
+            raise EnvError('file name not set in the transfer dialog (%s); nothing was started' % lines)
+        if not file_tab_shown(home):
+            raise EnvError('the "In Datei speichern" page is no longer shown; nothing was started')
+        if ui(home, 'press', 'Starten')[0]:
+            raise EnvError('"Starten" could not be pressed; nothing was started')
+        # The dialog's message list says when the file is saved ("Datei erfolgreich gespeichert").
+        end = time.time() + 900
+        done = False
+        while time.time() < end and not done:
+            dismiss(messages, home=home)
+            log = dialog_messages(home) or []
+            done = any('erfolgreich gespeichert' in l for l in log) and out.exists()
+            if not done and any('Fehler' in l or 'abgebrochen' in l for l in log):
+                raise EnvError('the transfer reports: %s' % ' / '.join(log[-5:]))
+            if not done:
                 time.sleep(2)
-                if time.time() > end - 840 and not out.exists() and not transfer_started(x, y, messages, out, 0):
-                    break
-            if out.exists():
-                break
-        else:
-            raise EnvError('the transfer did not start or wrote no HST (file name not accepted); messages: %r'
-                           % messages)
+        if not out.exists():
+            raise EnvError('no HST written; messages: %r; dialog: %r' % (messages, dialog_messages(home)))
+        trace('file appeared')
         problems = wait_complete(out)
+        trace('complete', problems)
     finally:
         stop_expert(home)
     if problems:
@@ -618,46 +634,69 @@ def export_hst(home, hs3, hst):
 def run_self_test():
     """Offline: no Wine, no display. The UI calls are replaced by stubs to test the failure handling."""
     import tempfile
-    names = ('open_project', 'click', 'wait_for', 'select_file_tab', '_x', 'type_text', 'transfer_tabs',
-             'transfer_started', 'dismiss', 'stop_expert', 'quad_status', 'run_check', 'wait_complete')
+    names = ('open_project', 'ui', 'dialog_messages', 'file_tab_shown', 'dismiss', 'stop_expert', 'quad_status',
+             'run_check', 'wait_complete', 'select_file_tab')
     saved = {n: globals()[n] for n in names}
-    stops = []
+    stops, calls = [], []
     checks = []
     tmp = pathlib.Path(tempfile.mkdtemp(prefix='expert_env_test_'))
+
+    def fake_ui(write=None, tab_ok=True, set_ok=True):
+        def f(home, *args):
+            calls.append(args)
+            if args[0] == 'press' and args[1] == 'Starten' and write is not None:
+                write()
+            if args[0] == 'setfile':
+                return (0 if set_ok else 1), []
+            return 0, []
+        return f
     try:
         g = globals()
-        g.update(open_project=lambda home, hs3: ('C:\\x.hs3', []), click=lambda *a, **k: None,
-                 wait_for=lambda *a, **k: {'x': 0, 'y': 0}, select_file_tab=lambda *a: None, _x=lambda *a: '',
-                 type_text=lambda *a: None, dismiss=lambda *a, **k: None,
-                 transfer_tabs=lambda home: [{'selected': True, 'text': 'In Datei speichern'}],
-                 stop_expert=lambda home: stops.append(1), quad_status=lambda *a: '', run_check=lambda *a, **k: (0, []))
-        g['transfer_started'] = lambda *a, **k: False
+        g.update(open_project=lambda home, hs3: ('C:\\x.hs3', []), dismiss=lambda *a, **k: None,
+                 stop_expert=lambda home: stops.append(1), quad_status=lambda *a: '', run_check=lambda *a, **k: (0, []),
+                 select_file_tab=lambda home, dialog=None: None, file_tab_shown=lambda home: True)
+        g['ui'] = fake_ui(set_ok=False)
+        g['dialog_messages'] = lambda home: []
         try:
             export_hst(tmp, tmp / 'a.hs3', tmp / 'a.hst')
+            refused = False
+        except EnvError:
+            refused = True
+        checks.append(('file name not confirmed: "Starten" not pressed, Expert stopped',
+                       refused and stops == [1] and ('press', 'Starten') not in calls))
+        g['file_tab_shown'] = lambda home: False
+        g['ui'] = fake_ui()
+        calls.clear()
+        try:
+            export_hst(tmp, tmp / 'a.hs3', tmp / 'a2.hst')
         except EnvError:
             pass
-        checks.append(('Expert stopped when the transfer does not start', stops == [1]))
-
-        def writes(data):
-            def started(x, y, messages, out, timeout=30):
-                out.write_bytes(data)
-                return True
-            return started
+        checks.append(('file page not shown: nothing started', ('press', 'Starten') not in calls and len(stops) == 2))
+        g['file_tab_shown'] = lambda home: True
         g['wait_complete'] = lambda out, timeout=600, settle=3: verify_hst(out.read_bytes())
-        g['transfer_started'] = writes(b'PK\x03\x04 truncated')
+        g['ui'] = fake_ui(write=lambda: (tmp / 'b.hst').write_bytes(b'PK\x03\x04 truncated'))
+        g['dialog_messages'] = lambda home: ['Datei erfolgreich gespeichert.']
         try:
             export_hst(tmp, tmp / 'a.hs3', tmp / 'b.hst')
             refused = False
         except EnvError:
             refused = True
         checks.append(('truncated HST refused, renamed .incomplete, Expert stopped',
-                       refused and (tmp / 'b.hst.incomplete').exists() and not (tmp / 'b.hst').exists() and len(stops) == 2))
+                       refused and (tmp / 'b.hst.incomplete').exists() and not (tmp / 'b.hst').exists() and len(stops) == 3))
+        g['ui'] = fake_ui()
+        g['dialog_messages'] = lambda home: ['Fehler beim Packen']
+        try:
+            export_hst(tmp, tmp / 'a.hs3', tmp / 'e.hst')
+            refused = False
+        except EnvError as exc:
+            refused = 'Fehler beim Packen' in str(exc)
+        checks.append(('an error in the dialog\'s message list ends the export at once', refused and len(stops) == 4))
         g['open_project'] = lambda home, hs3: (_ for _ in ()).throw(KeyboardInterrupt())
         try:
             export_hst(tmp, tmp / 'a.hs3', tmp / 'c.hst')
         except KeyboardInterrupt:
             pass
-        checks.append(('Expert stopped after an interruption', len(stops) == 3))
+        checks.append(('Expert stopped after an interruption', len(stops) == 5))
     finally:
         globals().update(saved)
         shutil.rmtree(tmp, ignore_errors=True)
