@@ -56,7 +56,7 @@ See [benchmark results](#measured) below. Results that come from the vendor samp
 
 | Corpus | Reference | Level | Generated | Expert check | Compiled | Audit (step 04) |
 | --- | --- | --- | --- | --- | --- | --- |
-| Vendor sample project (German, Expert 4.4) | compiled | **L1 reconstructed** | passed | 0 errors | passed, structure verified | 27 open findings |
+| Vendor sample project (German, Expert 4.4) | compiled | **L1 reconstructed** | passed | 0 errors | passed, structure verified | 24 open findings |
 
 Third-party demonstration projects: none in the corpus yet. The Gira partner downloads need a Mein Gira login, and the forum download host is not reachable from the test environment. Each user can add them locally with `benchmark.py add`.
 
@@ -66,6 +66,7 @@ Third-party demonstration projects: none in the corpus yet. The Gira partner dow
 2. **Sequence and archive IDs.** QuadConfig refused the conversion (`kfseqnf`): a QuadClient function named a sequence by its original source ID, which the generator had renumbered. Sequences and archives now keep the source ID that the QuadClient registers name.
 3. **Logic commands on archives.** Logic commands that target a data archive or a message archive are rebuilt (source 20200 target class 3; confirmed by `experiments.py logic_archive_commands`).
 4. **QuadClient files in the HST.** The archive and message registers, the MyTouch buttons, the browser entries and four design images now match the reference. Plug-in archive links are written to `plugins/links.xml`. The audit compares QuadClient registers as sets of lines and ignores the compile time stamp in `PUTEMERG.DAT`.
+5. **Single settings.** The status slots (10002 from 4005, by a measured slot table), the source 14020 records (runtime 1072), the design title (8012, from the project's own `client.hsc`) and the file order of the status list (16400, 16403, 16401) now match the reference. Controlled experiments: `experiments.py system_roles`, `calendar_14020`.
 
 **Open for L2** (step 04 against `reference.hst`):
 
@@ -77,8 +78,7 @@ Third-party demonstration projects: none in the corpus yet. The Gira partner dow
 | Cameras and camera archives | 1040, 8024, `TRANS_CAMARCH` | Not rebuilt; 2 logic commands that target a camera are reported, not rebuilt (6005: 107 in the reference, 105 in the export) |
 | Diagrams | 8090–8094 | Not rebuilt |
 | Logic | 6005 | 1 instance without an equivalent (its camera commands) |
-| Archive members | — | 42 visualisation images only in the reference (see visualisation); the camera registers and `PUTEMERG.DAT` (settings) differ |
-| Settings | 1072, 4005, 8012 | Single records not rebuilt or with a different order |
+| Archive members | — | 42 visualisation images only in the reference (see visualisation); the camera registers differ |
 | Source problems | — | `malformed_binding` read in both files (25 in the reference, 23 in the export); probably an audit artefact, still to be checked |
 
 The independent comparison with the original HS3 shows the same picture: objects, datatypes, logic modules, lists, archives and settings are rebuilt, while the source families of the HomeServer menu visualisation (12001, 12101), cameras (16100), diagrams and image elements (18002, 18004) are not.

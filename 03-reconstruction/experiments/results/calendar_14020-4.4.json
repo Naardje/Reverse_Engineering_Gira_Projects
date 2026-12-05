@@ -1,0 +1,70 @@
+{
+ "experiment": "calendar_14020",
+ "description": "a source 14020 record (name and one number, e.g. a holiday period); runtime 1072",
+ "expert_version": "4.4",
+ "rules": [
+  "settings.calendar_14020"
+ ],
+ "records": [
+  "14020|20100|Experiment|258"
+ ],
+ "base_ok": true,
+ "variants": {
+  "value": {
+   "ops": [
+    [
+     "set",
+     "14020",
+     -1,
+     3,
+     "5"
+    ]
+   ],
+   "verdict": "confirmed",
+   "changes": [
+    {
+     "code": "1072",
+     "row": 0,
+     "rows": 1,
+     "field": 2,
+     "base": "258",
+     "variant": "5"
+    }
+   ]
+  },
+  "rename": {
+   "ops": [
+    [
+     "set",
+     "14020",
+     -1,
+     2,
+     "Other"
+    ]
+   ],
+   "verdict": "confirmed",
+   "changes": []
+  },
+  "second": {
+   "ops": [
+    [
+     "add",
+     "14020|20101|Second|7"
+    ]
+   ],
+   "verdict": "confirmed",
+   "changes": [
+    {
+     "code": "1072",
+     "rows_base": 1,
+     "rows_variant": 2,
+     "only_base": [],
+     "only_variant": [
+      "1072|2|7"
+     ]
+    }
+   ]
+  }
+ },
+ "seconds": 85
+}

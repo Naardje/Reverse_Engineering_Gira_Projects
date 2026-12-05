@@ -57,7 +57,57 @@
      "variant": "2"
     }
    ]
+  },
+  "late_slots": {
+   "ops": [
+    [
+     "set",
+     "10002",
+     0,
+     42,
+     "49"
+    ],
+    [
+     "set",
+     "10002",
+     0,
+     43,
+     "48"
+    ]
+   ],
+   "verdict": "confirmed",
+   "changes": [
+    {
+     "code": "4005",
+     "row": 0,
+     "rows": 1,
+     "field": 40,
+     "base": "44",
+     "variant": "45"
+    },
+    {
+     "code": "4005",
+     "row": 0,
+     "rows": 1,
+     "field": 41,
+     "base": "45",
+     "variant": "44"
+    }
+   ]
+  },
+  "slot_27": {
+   "ops": [
+    [
+     "set",
+     "10002",
+     0,
+     29,
+     "0"
+    ]
+   ],
+   "verdict": "confirmed",
+   "changes": []
   }
  },
- "seconds": 72
+ "seconds": 106
 }

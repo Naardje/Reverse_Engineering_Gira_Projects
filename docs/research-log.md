@@ -330,3 +330,12 @@ The blind benchmark on the vendor sample project went from 42 to 27 open audit f
 - **Design selection.** A design counts as selected only when its `CLIENT_DESIGN.XML` is present; design 0 always holds the shared XAML files.
 - **Design images.** Expert copies design images byte for byte. When the installed version differs from the version in the input, the input's version is used.
 - **Audit.** QuadClient registers are compared as sets of lines (QuadConfig writes them in its own order). The compile time stamp in `PUTEMERG.DAT` is ignored.
+
+### Single settings records
+
+- **Status slots.** Source 10002 is now rebuilt from runtime 4005 by a measured table: 42 runtime positions map to 10002 slots in a fixed order, and slot 27 is not compiled. Measured on the blank 4.4 project with every slot filled; confirmed by `experiments.py system_roles` (`swap_order`, `late_slots`, `slot_27`). Before, the generator kept the template's order.
+- **Source 14020 → runtime 1072.** Each 14020 record (a name and one number) compiles to one 1072 record, numbered in order. The name is not compiled. Confirmed by `experiments.py calendar_14020`.
+- **Design title.** Expert compiles 8012 from the project's own `client.hsc`, not from the installed design; the compiled title is written back into the copy.
+- **File order of the status list.** Expert compiles 16400, 16403 and 16401 in file order (4110, 4070, 4111). The rebuilt status entries now follow their header.
+- Vendor sample benchmark: 24 open findings. All settings and archive-member differences are solved, except the camera registers (cameras step) and the visualisation images (visualisation steps).
+

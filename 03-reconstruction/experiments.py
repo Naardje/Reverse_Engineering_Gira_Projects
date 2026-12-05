@@ -104,7 +104,20 @@ LIBRARY = {
         # a name is not compiled; a role follows the position in 10002 (4005 lists the slots in that order)
         'variants': {'rename': {'ops': [('set', '11001', 1, 2, 'System\\Renamed')], 'expect': []},
                      'swap_order': {'ops': [('set', '10002', 0, 3, '7'), ('set', '10002', 0, 4, '6')],
-                                    'expect': [('4005', 0, 2, '3'), ('4005', 0, 3, '2')]}},
+                                    'expect': [('4005', 0, 2, '3'), ('4005', 0, 3, '2')]},
+                     # the last slots follow the table STATUS_SLOT_OF_4005 (4005 field 40/41 <- 10002 field 42/43)
+                     'late_slots': {'ops': [('set', '10002', 0, 42, '49'), ('set', '10002', 0, 43, '48')],
+                                    'expect': [('4005', 0, 40, '45'), ('4005', 0, 41, '44')]},
+                     # slot 27 (10002 field 29) is not compiled into 4005
+                     'slot_27': {'ops': [('set', '10002', 0, 29, '0')], 'expect': []}},
+    },
+    'calendar_14020': {
+        'description': 'a source 14020 record (name and one number, e.g. a holiday period); runtime 1072',
+        'rules': ['settings.calendar_14020'],
+        'records': ['14020|20100|Experiment|258'],
+        'variants': {'value': {'ops': [('set', '14020', -1, 3, '5')], 'expect': [('1072', 0, 2, '5')]},
+                     'rename': {'ops': [('set', '14020', -1, 2, 'Other')], 'expect': []},
+                     'second': {'ops': [('add', '14020|20101|Second|7')], 'expect': [('1072', 1, 2, '7')]}},
     },
     'logic_commands': {
         'description': 'one built-in block (module 9001: 1 input, 2 outputs) fed by an object; output 1 drives a '

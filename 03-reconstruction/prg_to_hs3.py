@@ -533,6 +533,22 @@ def tz_key(posix, expert_root):
     return None
 
 
+def place_status_entries(body, entries):
+    """Status list entries (16401) go right after their list header (16400) and its other records (16403), where
+    a project keeps them: Expert compiles 16400, 16403 and 16401 in file order (4110, 4070, 4111)."""
+    if not entries:
+        return body
+    lid = entries[0].split('|')[2]
+    at = next((i for i, l in enumerate(body) if l.startswith('16400|%s|' % lid)), None)
+    if at is None:
+        insert_by_code(body, entries)
+        return body
+    at += 1
+    while at < len(body) and body[at].startswith('16403|') and body[at].split('|')[2] == lid:
+        at += 1
+    return body[:at] + entries + body[at:]
+
+
 def apply_settings(body, records, objects, report, expert_root):
     """Confirmed runtime -> source settings (see FORMAT-NOTES.md). Returns the set of runtime codes handled."""
     tables = objects.tables
@@ -600,6 +616,18 @@ def apply_settings(body, records, objects, report, expert_root):
                 at = next((i for i, l in enumerate(body) if l.startswith('10047|')), None)
                 body.insert(at if at is not None else len(body), line)
             done.add('8210')
+    # 14020 (name, one number) -> 1072 (running number, the number); the name is not compiled
+    # (experiments.py calendar_14020). The template's own 14020 records are replaced.
+    if '1072' in rec:
+        body[:] = [l for l in body if not l.startswith('14020|')]
+        nxt = max([int(l.split('|')[1]) for l in body if hs3_source.is_record(l) and l.split('|')[1].isdigit()] + [0]) + 1
+        new = []
+        for n, r in enumerate(sorted(rec['1072'], key=lambda r: int(r[1]) if r[1].isdigit() else 0), 1):
+            new.append('14020|%d|Recovered entry %s|%s' % (nxt + n - 1, r[1], unq(r[2])))
+        insert_by_code(body, new)
+        report['reconstructed']['calendar_14020'] = len(new)
+        report.setdefault('assumptions', []).append('14020: names are not compiled; neutral names written')
+        done.add('1072')
     return done
 
 
@@ -887,6 +915,19 @@ def text_settings(body, records, report):
     return done
 
 
+def design_title(hsc, design, title):
+    """client.hsc bytes with the title of the design's header line ("1|<design>|<title>|...") set to title."""
+    enc = title.encode('cp1252', 'replace')
+    out = []
+    for line in hsc.split(b'\r\n'):
+        f = line.split(b'|')
+        if len(f) > 2 and f[0] == b'1' and f[1].decode('cp1252', 'replace') == design:
+            f[2] = enc
+            line = b'|'.join(f)
+        out.append(line)
+    return b'\r\n'.join(out)
+
+
 def design_images(used, files, ico, report):
     """Images of the design that the generated project folder needs: {file name: bytes}."""
     # images come from the input when the installed design lacks them or holds another version: Expert copies a
@@ -909,6 +950,38 @@ def design_images(used, files, ico, report):
     if replaced:
         report['reconstructed']['design_images_from_input'] = replaced
     return extra
+
+
+# Runtime 4005 position -> slot index in source 10002 (fields after "10002|0|"), Expert 4.4. Measured on the blank
+# 4.4 project's own system objects (every slot filled) and on the vendor sample pair; slot 27 is not compiled.
+STATUS_SLOT_OF_4005 = [0, 1, 2, 3, 4, 6, 5, 8, 7, 10, 9, 12, 11, 14, 13, 16, 15, 18, 22, 24, 26, 17, 21, 23, 25, 20, 19,
+                       28, 29, 30, 32, 31, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42]
+
+
+def status_slot_line(template, slots, src_of_rt, existing, report):
+    """Source 10002 (status slots of "Status/Steuerung") from runtime 4005: the template's line with every compiled
+    slot set to the source ID of the runtime object 4005 names. An empty slot (0) keeps the template's value when
+    that names no generated object (it compiles to 0 as well), else it becomes 0; trailing empty slots are left out
+    as Expert does."""
+    f = template.split('|')
+    head, v = f[:2], f[2:]
+    v += [''] * (len(STATUS_SLOT_OF_4005) + 1 - len(v))
+    filled = set()
+    for p, rt in enumerate(slots[:len(STATUS_SLOT_OF_4005)]):
+        k = STATUS_SLOT_OF_4005[p]
+        if rt not in ('', '0'):
+            if rt in src_of_rt:
+                v[k] = src_of_rt[rt]
+                filled.add(k)
+            else:
+                report['problems'].append('status slot %d names runtime object %s, which was not rebuilt' % (p + 1, rt))
+        elif v[k] in existing:
+            v[k] = '0'
+    compiled = set(STATUS_SLOT_OF_4005)
+    while v and len(v) - 1 not in filled and (v[-1] in ('', '0') or (v[-1] not in existing and len(v) - 1 in compiled)):
+        v.pop()
+    report['reconstructed']['status_slots'] = sum(1 for x in slots if x not in ('', '0'))
+    return '|'.join(head + [x if x != '' else '0' for x in v])
 
 
 def apply_design(body, records, files, report, expert_root, first_id, objects):
@@ -937,6 +1010,13 @@ def apply_design(body, records, files, report, expert_root, first_id, objects):
     _set(body, '10009', {6: lang_name}, report, 'project language')
     report['reconstructed']['design'] = {'name': design, 'language': lang}
     extra = design_images(used, files, pathlib.Path(hsc).parent / 'ico', report)
+    # Expert compiles the design title (8012) from the project's own client.hsc, which may be older than the
+    # installed one; the compiled title is written back into the copy
+    hsc_bytes = pathlib.Path(hsc).read_bytes()
+    patched = design_title(hsc_bytes, design, title)
+    if patched != hsc_bytes:
+        extra['client.hsc'] = patched
+        report['reconstructed']['design_title_from_input'] = True
     for code, path in backgrounds.items():
         data = next((v for k, v in files.items() if k.upper() == path.upper()), None)
         if data is None:
@@ -1188,6 +1268,12 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
     order = next((l for l in (system_body or []) if l.startswith('10002|')), None)
     if order:
         body = [order if l.startswith('10002|') else l for l in body]
+    if model.get('status_slots'):
+        tmpl = next((l for l in body if l.startswith('10002|')), None)
+        if tmpl:
+            line = status_slot_line(tmpl, model['status_slots'], objects.src_of_rt,
+                                    {l.split('|')[1] for l in object_lines}, report)
+            body = [line if l.startswith('10002|') else l for l in body]
     handled_settings = apply_settings(body, records, objects, report, expert_root)
     arch_refs = {}
     arch, handled_arch = archive_lines(model, objects, report, (max(used) // 10000 + 3) * 10000, base_body, taken,
@@ -1195,7 +1281,8 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
     body = resolve_archive_refs(body, arch_refs, report)
     if '4111' in handled_arch:
         body = [l for l in body if not l.startswith('16401|')]
-    insert_by_code(body, arch)
+    body = place_status_entries(body, [l for l in arch if l.startswith('16401|')])
+    insert_by_code(body, [l for l in arch if not l.startswith('16401|')])
     handled_settings |= handled_arch
     handled_settings |= text_settings(body, records, report)
     body, handled_design, design_copy = apply_design(body, records, files, report, expert_root,
@@ -1232,7 +1319,7 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
             shutil.rmtree(old)          # the template's design folders
         shutil.copytree(folder, target_dir / design)
         for fname, data in extra.items():
-            p = target_dir / design / (fname if '/' in fname else 'ico/' + fname)
+            p = target_dir / design / (fname if '/' in fname or fname == 'client.hsc' else 'ico/' + fname)
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_bytes(data)
     if qin:
@@ -1633,6 +1720,28 @@ def run_self_test():
         checks.append(('design images: another version and missing ones from the input, absent ones reported',
                        got == {'XA.gif': b'new', 'XC.GIF': b'c'} and drep['reconstructed']['design_images_from_input'] == 1
                        and len(drep['problems']) == 1 and 'XD.GIF' in drep['problems'][0]))
+        # status slots: 4005 position -> 10002 slot by the measured table; swapped pair, a new object, trailing empty
+        srep = {'problems': [], 'reconstructed': {}}
+        sl = status_slot_line('10002|0|5|6|7|9|90', ['1', '2', '3'] + ['0'] * 30 + ['44', '9'],
+                              {'1': '5', '2': '6', '3': '7', '44': '500'}, {'5', '6', '7', '9'}, srep)
+        checks.append(('status slots rebuilt from 4005: table order, new object, empty slot 0, trailing left out',
+                       sl.startswith('10002|0|5|6|7|0|90|') and sl.split('|')[2 + 34] == '500'
+                       and len(sl.split('|')) == 2 + 35 and len(srep['problems']) == 1))
+        hsc = b'!HSCLIENT\r\n\r\n0|1.2\r\n1|DX|New title|999|1\r\n2|1|1|1\r\n'
+        checks.append(('design title written back into the copied client.hsc, nothing else changed',
+                       design_title(hsc, 'DX', 'Old title') == hsc.replace(b'New title', b'Old title')
+                       and design_title(hsc, 'DY', 'Old') == hsc))
+        # 14020 from 1072 (experiments.py calendar_14020); the template's own 14020 records are replaced
+        cbody = ['10000|1|x', '14020|7|Template|1', '14030|9|List']
+        crep = {'problems': [], 'reconstructed': {}}
+        cdone = apply_settings(cbody, ['1072|2|9', '1072|1|258'], type('O', (), {'tables': DEFAULT_TABLES})(), crep, None)
+        checks.append(('14020 rebuilt from 1072 in runtime order, template entry replaced, before 14030',
+                       '1072' in cdone and cbody == ['10000|1|x', '14020|10|Recovered entry 1|258',
+                                                     '14020|11|Recovered entry 2|9', '14030|9|List']))
+        checks.append(('status list entries placed after their header and its 16403 records',
+                       place_status_entries(['16400|82|S', '16403|83|82|x', '16600|1', '11001|5'],
+                                            ['16401|0|82|a', '16401|0|82|b'])
+                       == ['16400|82|S', '16403|83|82|x', '16401|0|82|a', '16401|0|82|b', '16600|1', '11001|5']))
         # sequences and archives keep the source ID their QuadClient register names, unless it is taken
         reg = quad_source_ids({QC + 'SYSTEM/TRANS_SEQUENZ.TXT': b'1280|7\r\n900|8\r\n'}, 'TRANS_SEQUENZ')
         ids = SourceIds(60000, {900}, reg)

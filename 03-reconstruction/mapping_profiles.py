@@ -65,10 +65,15 @@ RULES_44 = [
     rule('objects.remanent_key', ['4000'], ['11001', '11002'], 'compiler_confirmed',
          'V5: source column 19 enables, column 20 is the key in runtime field 19; 17 keys restored (%s, V4-V6)' % FN),
     rule('objects.system_roles', ['4000', '4005'], ['11001', '10002'], 'round_trip_confirmed',
-         'V5: native system objects reused instead of 10 duplicates; status-slot order from a blank Expert 4.4 '
-         'project; identity checked by datatype, value fields and role (recon_checks)',
+         'V5: native system objects reused instead of 10 duplicates; identity checked by datatype, value fields and '
+         'role (recon_checks). Status slots: 10002 rebuilt from 4005 by the table STATUS_SLOT_OF_4005, measured on '
+         'the blank 4.4 project (every slot filled) and the vendor sample pair; experiments.py system_roles '
+         '(swap_order, late_slots, slot_27: slot 27 is not compiled)',
          tests=['prg_to_hs3: system objects with equal fields and role matched',
                 'prg_to_hs3: system object with other value fields is not taken as the template one']),
+    rule('settings.calendar_14020', ['1072'], ['14020'], 'compiler_confirmed',
+         'experiments.py calendar_14020: field 3 -> 1072 field 2, one 1072 record per 14020 record numbered in order; '
+         'the name is not compiled', notes='meaning of the number (e.g. a holiday period) not known; neutral names'),
     rule('objects.ids', ['4000'], ['11001', '11002'], 'round_trip_confirmed',
          'Expert numbers objects in source file order; QuadClient tags reused as source IDs (TRANS_KO)',
          tests=['prg_to_hs3: preferred ID equal to a system ID: no duplicate, reported',
@@ -192,7 +197,6 @@ CATALOGUE_44 = {
     '8301': ('setting (one flag)', 'setting'),
     '1040': ('cameras', 'function'),
     '8024': ('camera archives', 'function'),
-    '1072': ('unknown (seen once, in the vendor sample project)', 'unknown'),
     '8014': ('HomeServer menu visualisation', 'function'),
     '8017': ('HomeServer menu visualisation', 'function'),
     '8020': ('HomeServer menu visualisation: element commands', 'function'),
