@@ -87,7 +87,7 @@ python3 prg_to_hs3.py --self-test                  # synthetic regression tests 
 
 What is rebuilt from the runtime:
 - objects (with value lists), lists, logic (blocks, connections, constants, commands), command lists;
-- archives, message archives, the status list, network and settings records, IP requests and HomeServer users;
+- archives, message archives, the status list, cameras and camera archives, network and settings records, IP requests and HomeServer users;
 - the visualisation design (language detected from the design texts) and the QuadClient visualisation pages;
 - the QuadConfig project, including users and templates.
 
@@ -97,7 +97,7 @@ The QuadConfig project also gets the MyTouch button groups, the browser entries 
 
 Not yet rebuilt:
 - HomeServer menu visualisation (8014/8017/8020), image elements on visu pages (8037) and element actions other than "go to page";
-- cameras (1040), diagrams (8090–8094) and a few single settings records.
+- diagrams (8090–8094).
 
 Everything left out, and every assumption made, is listed in the JSON report.
 

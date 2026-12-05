@@ -42,7 +42,8 @@ COMMANDS_44 = {'1': 'set_value', '2': 'copy_object', '4': 'valueless_4', '5': 'v
 ARCHIVE_COMMANDS_44 = {'1': 'data_archive', '2': 'message_archive', '3': 'camera_archive'}
 
 MODELLED_44 = ('4000', '4002', '4005', '4010', '4011', '4100', '4101', '4110', '4111', '4121', '4122',
-               '6001', '6003', '6004', '6005', '8005', '8115', '8116', '8117', '8130', '8131', '8132')
+               '6001', '6003', '6004', '6005', '8005', '8115', '8116', '8117', '8130', '8131', '8132',
+               '1040', '8024')
 
 
 def fields(line):
@@ -89,7 +90,8 @@ def read_44(records):
     m = {'schema': SCHEMA, 'schema_version': SCHEMA_VERSION, 'read_with': 'expert-4.4',
          'objects': [], 'generated_objects': 0, 'status_slots': [], 'aliases': [], 'lists': [],
          'logic': {'instances': [], 'generated_instances': 0}, 'archives': [], 'message_archives': [],
-         'status_lists': [], 'ip_requests': [], 'hs_users': [], 'command_lists': [], 'diagnostics': diag}
+         'status_lists': [], 'ip_requests': [], 'hs_users': [], 'command_lists': [], 'cameras': [], 'camera_archives': [],
+         'diagnostics': diag}
 
     # --- communication objects
     rows = [fields(l) for l in rec.get('4000', [])]
@@ -187,6 +189,23 @@ def read_44(records):
     for cl in m['command_lists']:
         cl['entries'] = [cl['entries'][k] for k in sorted(cl['entries'], key=int)]
 
+    # --- cameras (1040) and camera archives (8024; field 5 = the camera's runtime number); experiments.py cameras
+    for l in rec.get('1040', []):
+        f = fields(l)
+        if len(f) < 14:
+            diag.append('camera: %s has an unknown form' % l)
+            continue
+        m['cameras'].append({'id': f[1], 'key': unq(f[2]), 'host': unq(f[3]), 'path': unq(f[4]), 'mode': f[5],
+                             'flag': f[6], 'parameter': f[7], 'width': f[8], 'height': f[9], 'quality': f[10],
+                             'interval': f[11], 'user': unq(f[12]), 'password': unq(f[13])})
+    for l in rec.get('8024', []):
+        f = fields(l)
+        if len(f) < 10:
+            diag.append('camera archive: %s has an unknown form' % l)
+            continue
+        m['camera_archives'].append({'id': f[1], 'keys': [unq(f[2]), unq(f[3]), unq(f[4])], 'camera': f[5],
+                                     'number': f[6], 'parameters': [f[7], f[8]], 'size': f[9]})
+
     # --- archives
     rows = {c: [fields(l) for l in rec.get(c, [])] for c in ('4100', '4101', '4110', '4111', '4121', '4122')}
     arch = {}
@@ -272,6 +291,7 @@ def run_self_test():
                '6004|10|1|1', '6005|10|1|1|1|2|4', '6005|10|1|1|2|2|1', '6005|10|1|1|7|2', '6005|10|1|1|1|2|"Hi"', '6005|10|1|5|1|3',
                '6005|10|1|5|2|1|4', '6005|10|1|5|3|2', '6001|1000000005|9|0|0',
                '8130|1|"h"|"80"|500000', '8131|1|1|"GET"|0', '8005|3|"u"|"n"|"p"' + '|0' * 13 + '|"1234"' + '|0' * 7,
+               '1040|1|"CAM5"|"h.invalid"|"/a.jpg"|1|0|200|640|480|80|3|""|""', '8024|1|"K"|"K"|""|1|110|48|20|512000',
                '8115|1|259|0', '8116|1|1|"A"', '8117|1|1|1|1|2|1', '8117|1|2|1|2|2|1', '8115|1000000007|1000000007|0',
                '8999|1|2']
     m = read(records)
@@ -280,6 +300,8 @@ def run_self_test():
     cmds = i10['commands']['1']
     cl = m['command_lists']
     checks = [
+        ('cameras and camera archives', m['cameras'][0]['key'] == 'CAM5' and m['cameras'][0]['host'] == 'h.invalid'
+         and m['camera_archives'][0]['camera'] == '1' and m['camera_archives'][0]['size'] == '512000'),
         ('command lists: header, text, commands by position; QuadConfig lists left out',
          len(cl) == 1 and cl[0]['setting'] == '259' and cl[0]['object'] is None
          and [(e['position'], e['text'], [c['action'] for c in e['commands']]) for e in cl[0]['entries']]

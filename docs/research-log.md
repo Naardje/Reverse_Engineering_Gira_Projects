@@ -349,3 +349,13 @@ Controlled experiment `experiments.py command_list`: a list with two texts and t
 - Lists from 1,000,000,000 are QuadConfig's own; QuadConfig generates them again.
 - Vendor sample benchmark: 21 open findings.
 
+### Cameras
+
+Controlled experiment `experiments.py cameras`: a camera, a camera archive on it, and a logic block, with 11 variants.
+
+- **15000 → 1040.** The key, host, path, width, height, quality and interval are copied. Trailing spaces in the path are trimmed. The mode is stored one higher. Source field 8 is not compiled (runtime field 7 stayed 200). User name and password are compiled when field 13 is 1; Expert refuses field 13 = 1 without them. The name is not compiled.
+- **16100 → 8024.** Keys, number, parameters and size are copied. The camera becomes its runtime number. The name is not compiled.
+- **Logic.** `20200|…|0|2|<16100>` stores an image in the camera archive (runtime 6005 class 5, kind 3).
+- **IDs.** Cameras keep the source ID that their key `CAM<ID>` names; camera archives keep the one that `TRANS_CAMARCH` or their key `CAMA<ID>` names.
+- Vendor sample benchmark: 17 open findings. Logic, settings, lists and QuadClient registers equal the reference; what remains are the diagrams, the visualisation images, the HomeServer menu visualisation and the `malformed_binding` count read from both files.
+

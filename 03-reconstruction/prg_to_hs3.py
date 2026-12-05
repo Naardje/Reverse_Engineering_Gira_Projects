@@ -391,9 +391,8 @@ class Logic:
             ref = ARCHIVE_REF % (c['action'], c.get('archive'), c.get('message') or '')
             return '20200|%s|0|3|%s' % (entry, ref)
         if c['action'] == 'camera_archive':
-            self.report['problems'].append('logic: command %s stores a camera image; cameras are not reconstructed, '
-                                           'so the command is left out' % text)
-            return None
+            # source target class 2 names the camera archive (experiments.py cameras, camera_command)
+            return '20200|%s|0|2|%s' % (entry, ARCHIVE_REF % (c['action'], c.get('camera'), ''))
         commands = self.objects.tables['model_command']    # model action -> 20200 (operation, entry type)
         if c['action'] not in commands:
             self.report['problems'].append('logic: command %s has an unknown form' % text)
@@ -893,6 +892,37 @@ def archive_lines(model, objects, report, first_id, base_body, taken=None, files
         refs['messages'][(aid, m.get('number'))] = mid
         lines.append('16301|%s|%s|%s|%s|%s|%s|%s' % ((mid, ids[aid]) + tuple(m['texts']) + tuple(m['parameters'])))
     done |= {'4100', '4101', '4121', '4122'}
+    # cameras 15000 -> 1040, camera archives 16100 -> 8024 (experiments.py cameras): names are not compiled; the
+    # camera mode is stored one higher; source field 8 is not compiled (runtime field 7 is written there as found);
+    # user data are compiled when field 13 is 1. A camera keeps the source ID its key "CAM<ID>" names, a camera
+    # archive the one TRANS_CAMARCH or its key "CAMA<ID>" names, when free.
+    def key_ids(pairs, prefix):
+        return {rid: k.group(1) for rid, key in pairs for k in [re.match(prefix + r'(\d+)$', key)] if k}
+    calloc = SourceIds(malloc.next_id, taken, key_ids(((c['id'], c['key']) for c in model.get('cameras', [])), 'CAM'))
+    refs['cameras'], refs['camera_archives'] = {}, {}
+    for c in model.get('cameras', []):
+        if not c['mode'].isdigit() or int(c['mode']) < 1:
+            report['problems'].append('camera %s: mode %s has no known source value; left out' % (c['id'], c['mode']))
+            continue
+        sid = refs['cameras'][c['id']] = calloc.get(c['id'])
+        auth = '1' if c['user'] or c['password'] else '0'
+        lines.append('15000|%s|Recovered camera %s|%s|%s|%d|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s' % (
+            sid, c['id'], c['host'], c['path'], int(c['mode']) - 1, c['flag'], c['key'], c['parameter'],
+            c['width'], c['height'], c['quality'], c['interval'], auth, c['user'], c['password']))
+    pref = key_ids(((a['id'], a['keys'][0]) for a in model.get('camera_archives', [])), 'CAMA')
+    pref.update(quad_source_ids(files, 'TRANS_CAMARCH'))
+    aalloc = SourceIds(calloc.next_id, taken, pref)
+    for a in model.get('camera_archives', []):
+        cam = refs['cameras'].get(a['camera'])
+        if cam is None:
+            report['problems'].append('camera archive %s refers to camera %s, which is not reconstructed; left out'
+                                      % (a['id'], a['camera']))
+            continue
+        sid = refs['camera_archives'][a['id']] = aalloc.get(a['id'])
+        lines.append('16100|%s|Recovered camera archive %s|%s|%s|%s|%s|%s|%s|%s|%s' % (
+            (sid, a['id'], cam) + tuple(a['parameters']) + tuple(a['keys']) + (a['number'], a['size'])))
+    if model.get('cameras') or model.get('camera_archives'):
+        done |= {'1040', '8024'}
     lists = [f for f in hs3_source.records(base_body, '16400')]
     heads = model['status_lists']
     if heads and len(lists) == len(heads) == 1:
@@ -906,7 +936,8 @@ def archive_lines(model, objects, report, first_id, base_body, taken=None, files
         report['problems'].append('%d status lists in the input, %d in the template; status lists kept from the '
                                   'template' % (len(heads), len(lists)))
     report.setdefault('reconstructed', {}).setdefault('source_ids_kept', {}).update(
-        {'archives': alloc.kept, 'message_archives': malloc.kept})
+        {'archives': alloc.kept, 'message_archives': malloc.kept, 'cameras': calloc.kept,
+         'camera_archives': aalloc.kept})
     return lines, done
 
 
@@ -925,6 +956,8 @@ def resolve_archive_refs(lines, refs, report):
         action, rid, number = m.groups()
         if action == 'data_archive' and rid in refs['archives']:
             out.append(line.replace(m.group(0), '%s|0|0' % refs['archives'][rid]))
+        elif action == 'camera_archive' and rid in refs.get('camera_archives', {}):
+            out.append(line.replace(m.group(0), refs['camera_archives'][rid]))
         elif action == 'message_archive' and (rid, number) in refs['messages']:
             out.append(line.replace(m.group(0), '%s|1|%s' % (refs['message_archives'][rid], refs['messages'][(rid, number)])))
         else:
@@ -1809,6 +1842,22 @@ def run_self_test():
                               '14032|50002|0|0|900|1|901|1', '14030|50003|0|0|Recovered command list 2|5|1|901',
                               '14031|50004|50003|0||1|1']
                        and len(crep['problems']) == 2))
+        # cameras, camera archives and a camera command (experiments.py cameras)
+        cm = project_model.read(['1040|1|"CAM2700"|"h.invalid"|"/a.jpg"|1|0|200|640|480|80|3|"u"|"p"',
+                                 '1040|2|"X"|"g.invalid"|"/b.jpg"|2|1|200|575|324|80|10|""|""',
+                                 '8024|1|"CAMA900"|"CAMA900"|""|2|110|48|20|512000', '8024|2|"K"|"K"|""|7|111|1|2|3'])
+        crep = {'problems': [], 'reconstructed': {}}
+        crefs = {}
+        cl, cdone = archive_lines(cm, type('O', (), {'src_of_rt': {}})(), crep, 60000, [], set(), {}, crefs)
+        cam_lines = [l for l in cl if l.startswith(('15000|', '16100|'))]
+        cmd = resolve_archive_refs(['20200|7|0|2|' + ARCHIVE_REF % ('camera_archive', '1', '')], crefs, crep)
+        checks.append(('cameras and camera archives rebuilt; IDs from the keys; mode one lower; user data flag; '
+                       'camera command resolved; archive on an unknown camera reported',
+                       cam_lines == ['15000|2700|Recovered camera 1|h.invalid|/a.jpg|0|0|CAM2700|200|640|480|80|3|1|u|p',
+                                     '15000|60000|Recovered camera 2|g.invalid|/b.jpg|1|1|X|200|575|324|80|10|0||',
+                                     '16100|900|Recovered camera archive 1|60000|48|20|CAMA900|CAMA900||110|512000']
+                       and cmd == ['20200|7|0|2|900'] and {'1040', '8024'} <= cdone
+                       and any('camera 7' in p for p in crep['problems'])))
         # sequences and archives keep the source ID their QuadClient register names, unless it is taken
         reg = quad_source_ids({QC + 'SYSTEM/TRANS_SEQUENZ.TXT': b'1280|7\r\n900|8\r\n'}, 'TRANS_SEQUENZ')
         ids = SourceIds(60000, {900}, reg)

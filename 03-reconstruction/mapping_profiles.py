@@ -81,6 +81,12 @@ RULES_44 = [
          tests=['prg_to_hs3: command lists: 14030 with mode/object, texts by position, set and copy commands; '
                 'unconfirmed kind reported'],
          notes='lists from 1,000,000,000 are QuadConfig\'s own; other command kinds (valueless, text) are reported'),
+    rule('cameras', ['1040', '8024'], ['15000', '16100'], 'compiler_confirmed',
+         'experiments.py cameras: 15000 key, host, path (trimmed), width, height, quality, interval copied; mode + 1; '
+         'flag copied; field 8 not compiled; user and password compiled when field 13 is 1; 16100 keys, number, '
+         'parameters and size copied, camera -> its runtime number; names not compiled',
+         tests=['prg_to_hs3: cameras and camera archives rebuilt; IDs from the keys; mode one lower; user data flag; '
+                'camera command resolved; archive on an unknown camera reported']),
     rule('objects.ids', ['4000'], ['11001', '11002'], 'round_trip_confirmed',
          'Expert numbers objects in source file order; QuadClient tags reused as source IDs (TRANS_KO)',
          tests=['prg_to_hs3: preferred ID equal to a system ID: no duplicate, reported',
@@ -102,9 +108,9 @@ RULES_44 = [
          'text value (set_text) has source entry type 11; entry type 2 for a text is refused by the Expert check; '
          'archive targets (source target class 3 -> runtime 6005 class 5: \'<16200>|0|0\' kind 1 with the data '
          'archive number, \'<16300>|1|<16301>\' kind 2 with message archive and message number) by '
-         'experiments.py logic_archive_commands and the vendor sample project',
-         notes='camera targets (source target class 2 -> runtime class 5 kind 3 with the camera number) are reported, '
-               'not rebuilt, as long as cameras are not reconstructed; other command kinds are reported, not guessed'),
+         'experiments.py logic_archive_commands and the vendor sample project; camera targets (source target class '
+         '2 \'<16100>\' -> runtime class 5 kind 3 with the camera archive number) by experiments.py cameras',
+         notes='other command kinds are reported, not guessed'),
     rule('logic.modules.installed', ['5001', '5002', '5003', '5004', '5012'], [], 'round_trip_confirmed',
          'logik.dat rows copied verbatim, HSL rows with the module ID inserted; equal on both reference projects '
          '(logic_library.check)'),
@@ -202,8 +208,6 @@ CATALOGUE_44 = {
     '8120': ('setting', 'setting'),
     '8160': ('setting (three texts)', 'setting'),
     '8301': ('setting (one flag)', 'setting'),
-    '1040': ('cameras', 'function'),
-    '8024': ('camera archives', 'function'),
     '8014': ('HomeServer menu visualisation', 'function'),
     '8017': ('HomeServer menu visualisation', 'function'),
     '8020': ('HomeServer menu visualisation: element commands', 'function'),

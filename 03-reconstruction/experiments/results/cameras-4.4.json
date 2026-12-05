@@ -1,0 +1,498 @@
+{
+ "experiment": "cameras",
+ "description": "a camera (15000) and a camera archive (16100) on it, and the logic_commands block; variants change camera and archive fields and point the command at the camera archive (class 2)",
+ "expert_version": "4.4",
+ "rules": [
+  "cameras",
+  "logic.commands"
+ ],
+ "records": [
+  "11001|20001|Experiment\\Object 20001|0|0|0|1|0||X20001|X20001|||1||0|0|0|1|0|0|0|0",
+  "11001|20002|Experiment\\Object 20002|4|0|0|255|0||X20002|X20002|||1||0|0|0|1|0|0|0|0",
+  "15000|20100|Cam|cam.invalid|/a.jpg|0|0|CAM20100|200|640|480|80|3|0||",
+  "16100|20200|Arch|20100|48|20|CAMA20200|CAMA20200||110|512000",
+  "20100|20300|0|0|Experiment\\Sheet|1600|1131",
+  "20101|20301|20300|0|Block|500|100|9001|0|0|0|0",
+  "20107|20302|20300|0|KO inputs|30|100|1|0",
+  "20108|0|20300|20302||1|2|20001",
+  "20105|0|20300|0|20301|0|20302|0|0",
+  "20109|20303|20300|0|KO outputs|1050|100|1|0",
+  "20110|20304|20300|20303|Commands|1|1|0|1",
+  "20105|0|20300|0|20303|0|20301|0|0",
+  "20200|20304|0|0|20002|0|5|2"
+ ],
+ "base_ok": true,
+ "variants": {
+  "cam_copy": {
+   "ops": [
+    [
+     "set",
+     "15000",
+     0,
+     3,
+     "other.invalid"
+    ],
+    [
+     "set",
+     "15000",
+     0,
+     4,
+     "/b.jpg "
+    ],
+    [
+     "set",
+     "15000",
+     0,
+     7,
+     "CAMX"
+    ],
+    [
+     "set",
+     "15000",
+     0,
+     8,
+     "300"
+    ],
+    [
+     "set",
+     "15000",
+     0,
+     9,
+     "641"
+    ],
+    [
+     "set",
+     "15000",
+     0,
+     10,
+     "481"
+    ],
+    [
+     "set",
+     "15000",
+     0,
+     11,
+     "81"
+    ],
+    [
+     "set",
+     "15000",
+     0,
+     12,
+     "5"
+    ]
+   ],
+   "verdict": "contradicted",
+   "changes": [
+    {
+     "code": "1040",
+     "row": 0,
+     "rows": 1,
+     "field": 2,
+     "base": "\"CAM20100\"",
+     "variant": "\"CAMX\""
+    },
+    {
+     "code": "1040",
+     "row": 0,
+     "rows": 1,
+     "field": 3,
+     "base": "\"cam.invalid\"",
+     "variant": "\"other.invalid\""
+    },
+    {
+     "code": "1040",
+     "row": 0,
+     "rows": 1,
+     "field": 4,
+     "base": "\"/a.jpg\"",
+     "variant": "\"/b.jpg\""
+    },
+    {
+     "code": "1040",
+     "row": 0,
+     "rows": 1,
+     "field": 8,
+     "base": "640",
+     "variant": "641"
+    },
+    {
+     "code": "1040",
+     "row": 0,
+     "rows": 1,
+     "field": 9,
+     "base": "480",
+     "variant": "481"
+    },
+    {
+     "code": "1040",
+     "row": 0,
+     "rows": 1,
+     "field": 10,
+     "base": "80",
+     "variant": "81"
+    },
+    {
+     "code": "1040",
+     "row": 0,
+     "rows": 1,
+     "field": 11,
+     "base": "3",
+     "variant": "5"
+    }
+   ],
+   "misses": [
+    {
+     "code": "1040",
+     "row": 0,
+     "field": 7,
+     "expected": "300",
+     "found": "200"
+    }
+   ]
+  },
+  "cam_name": {
+   "ops": [
+    [
+     "set",
+     "15000",
+     0,
+     2,
+     "Other"
+    ]
+   ],
+   "verdict": "confirmed",
+   "changes": []
+  },
+  "cam_5": {
+   "ops": [
+    [
+     "set",
+     "15000",
+     0,
+     5,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "1040",
+     "row": 0,
+     "rows": 1,
+     "field": 5,
+     "base": "1",
+     "variant": "2"
+    }
+   ]
+  },
+  "cam_6": {
+   "ops": [
+    [
+     "set",
+     "15000",
+     0,
+     6,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "1040",
+     "row": 0,
+     "rows": 1,
+     "field": 6,
+     "base": "0",
+     "variant": "1"
+    }
+   ]
+  },
+  "cam_13": {
+   "ops": [
+    [
+     "set",
+     "15000",
+     0,
+     13,
+     "1"
+    ]
+   ],
+   "verdict": "not compiled",
+   "error": "transfer dialog did not open; messages: []\nExpert project check: 2 error(s)\n  - Ungültige Benutzerdaten eingegeben.  [Cam]\n  - Ungültige Benutzerdaten eingegeben.  [Cam]"
+  },
+  "cam_14_15": {
+   "ops": [
+    [
+     "set",
+     "15000",
+     0,
+     14,
+     "u"
+    ],
+    [
+     "set",
+     "15000",
+     0,
+     15,
+     "p"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": []
+  },
+  "arch_copy": {
+   "ops": [
+    [
+     "set",
+     "16100",
+     0,
+     4,
+     "12"
+    ],
+    [
+     "set",
+     "16100",
+     0,
+     5,
+     "7"
+    ],
+    [
+     "set",
+     "16100",
+     0,
+     6,
+     "K1"
+    ],
+    [
+     "set",
+     "16100",
+     0,
+     7,
+     "K2"
+    ],
+    [
+     "set",
+     "16100",
+     0,
+     8,
+     "K3"
+    ],
+    [
+     "set",
+     "16100",
+     0,
+     9,
+     "99"
+    ],
+    [
+     "set",
+     "16100",
+     0,
+     10,
+     "1000"
+    ]
+   ],
+   "verdict": "confirmed",
+   "changes": [
+    {
+     "code": "8024",
+     "row": 0,
+     "rows": 1,
+     "field": 2,
+     "base": "\"CAMA20200\"",
+     "variant": "\"K1\""
+    },
+    {
+     "code": "8024",
+     "row": 0,
+     "rows": 1,
+     "field": 3,
+     "base": "\"CAMA20200\"",
+     "variant": "\"K2\""
+    },
+    {
+     "code": "8024",
+     "row": 0,
+     "rows": 1,
+     "field": 4,
+     "base": "\"\"",
+     "variant": "\"K3\""
+    },
+    {
+     "code": "8024",
+     "row": 0,
+     "rows": 1,
+     "field": 6,
+     "base": "110",
+     "variant": "99"
+    },
+    {
+     "code": "8024",
+     "row": 0,
+     "rows": 1,
+     "field": 7,
+     "base": "48",
+     "variant": "12"
+    },
+    {
+     "code": "8024",
+     "row": 0,
+     "rows": 1,
+     "field": 8,
+     "base": "20",
+     "variant": "7"
+    },
+    {
+     "code": "8024",
+     "row": 0,
+     "rows": 1,
+     "field": 9,
+     "base": "512000",
+     "variant": "1000"
+    }
+   ]
+  },
+  "arch_name": {
+   "ops": [
+    [
+     "set",
+     "16100",
+     0,
+     2,
+     "Other"
+    ]
+   ],
+   "verdict": "confirmed",
+   "changes": []
+  },
+  "arch_camera_2": {
+   "ops": [
+    [
+     "add",
+     "15000|20101|Cam2|cam2.invalid|/c.jpg|0|0|CAM20101|200|640|480|80|3|0||"
+    ],
+    [
+     "set",
+     "16100",
+     0,
+     3,
+     "20101"
+    ]
+   ],
+   "verdict": "confirmed",
+   "changes": [
+    {
+     "code": "1040",
+     "rows_base": 1,
+     "rows_variant": 2,
+     "only_base": [],
+     "only_variant": [
+      "1040|2|\"CAM20101\"|\"cam2.invalid\"|\"/c.jpg\"|1|0|200|640|480|80|3|\"\"|\"\""
+     ]
+    },
+    {
+     "code": "8024",
+     "row": 0,
+     "rows": 1,
+     "field": 5,
+     "base": "1",
+     "variant": "2"
+    }
+   ]
+  },
+  "camera_command": {
+   "ops": [
+    [
+     "remove",
+     "20200",
+     -1
+    ],
+    [
+     "add",
+     "20200|20304|0|2|20200"
+    ]
+   ],
+   "verdict": "confirmed",
+   "changes": [
+    {
+     "code": "6005",
+     "row": 0,
+     "rows": 1,
+     "field": 3,
+     "base": "1",
+     "variant": "5"
+    },
+    {
+     "code": "6005",
+     "row": 0,
+     "rows": 1,
+     "field": 4,
+     "base": "1",
+     "variant": "3"
+    },
+    {
+     "code": "6005",
+     "row": 0,
+     "rows": 1,
+     "field": 5,
+     "base": "48",
+     "variant": "1"
+    },
+    {
+     "code": "6005",
+     "row": 0,
+     "rows": 1,
+     "field": 6,
+     "base": "5",
+     "variant": null
+    }
+   ]
+  },
+  "cam_auth": {
+   "ops": [
+    [
+     "set",
+     "15000",
+     0,
+     13,
+     "1"
+    ],
+    [
+     "set",
+     "15000",
+     0,
+     14,
+     "u"
+    ],
+    [
+     "set",
+     "15000",
+     0,
+     15,
+     "p"
+    ]
+   ],
+   "verdict": "confirmed",
+   "changes": [
+    {
+     "code": "1040",
+     "row": 0,
+     "rows": 1,
+     "field": 12,
+     "base": "\"\"",
+     "variant": "\"u\""
+    },
+    {
+     "code": "1040",
+     "row": 0,
+     "rows": 1,
+     "field": 13,
+     "base": "\"\"",
+     "variant": "\"p\""
+    }
+   ]
+  }
+ },
+ "seconds": 261
+}
