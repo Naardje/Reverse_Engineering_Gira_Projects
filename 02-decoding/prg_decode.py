@@ -438,15 +438,26 @@ def decode_records(records, problems):
             inst['inputs'].append(entry)
         elif code == '6004' and len(f) >= 4:
             inst['outputs'].append({'output': as_int(f[2]), 'object_id': as_int(f[3]), 'fields': f[2:]})
-        elif code == '6005' and len(f) >= 7:
-            # fields 3 and 4 are not yet interpreted; kept verbatim in 'fields'
-            inst['commands'].append({'output': as_int(f[2]), 'object_id': as_int(f[5]), 'send_flag': as_int(f[6]), 'fields': f[2:]})
+        elif code == '6005' and len(f) >= 6:
+            # field 3 target class (1 object, 5 archive or camera), field 4 kind, field 5 target, field 6 value
+            # (absent for valueless kinds and most archive and camera commands); see 03-reconstruction/project_model.py
+            cmd = {'output': as_int(f[2]), 'target_class': as_int(f[3]), 'kind': as_int(f[4]), 'fields': f[2:]}
+            if f[3].strip() == '1':
+                cmd['object_id'] = as_int(f[5])
+                if f[4].strip() == '2' and len(f) >= 7:
+                    cmd['value_object_id'] = as_int(f[6])
+            else:
+                cmd['target_id'] = as_int(f[5])
+            if len(f) >= 7:
+                cmd['value'] = unquote(f[6])
+            inst['commands'].append(cmd)
         else:
             problems.append({'kind': 'malformed_binding', 'record': code, 'line': line_no})
     for inst in instances.values():
         if inst['module_id'] not in modules:
             problems.append({'kind': 'instance_module_missing', 'instance': inst['id'], 'module_id': inst['module_id']})
-        refs = [x.get('object_id') for x in inst['inputs'] + inst['outputs'] + inst['commands'] if x.get('object_id') is not None]
+        refs = [x.get(k) for x in inst['inputs'] + inst['outputs'] + inst['commands'] for k in ('object_id', 'value_object_id')
+                if x.get(k) is not None]
         for r in refs:
             if r not in objects:
                 problems.append({'kind': 'logic_object_missing', 'instance': inst['id'], 'object_id': r})
@@ -1043,7 +1054,7 @@ SAMPLE_RECORDS = [
     '6003|1|1|0|2|1',
     '6003|1|2|0|1|"5"',
     '6004|1|1|3',
-    '6005|1|1|1|1|2|0',
+    '6005|1|1|1|1|2|0', '6005|1|1|1|4|2', '6005|1|1|5|1|7', '6005|1|1|5|3|1',
     '8999|unknown|record',
 ]
 SAMPLE_PROJECT = b'''<?xml version="1.0" encoding="utf-8"?>
@@ -1101,6 +1112,10 @@ def run_self_test():
             self.assertEqual(inst['inputs'][1]['value'], '5')
             self.assertEqual(inst['outputs'][0]['object_id'], 3)
             self.assertEqual(inst['commands'][0]['object_id'], 2)
+            # valueless commands and archive or camera commands (6 fields) are not malformed; an archive number is
+            # not an object reference
+            self.assertEqual([(c['target_class'], c['kind'], c.get('object_id'), c.get('target_id'))
+                              for c in inst['commands']], [(1, 1, 2, None), (1, 4, 2, None), (5, 1, None, 7), (5, 3, None, 1)])
             self.assertEqual(p['logic']['modules'][0]['formulas'][0][2], '"EN[1]<>0"')
             self.assertEqual(p['problems'], [])
 

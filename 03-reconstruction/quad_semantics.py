@@ -819,6 +819,8 @@ def _logic(m, rt, modules):
             m.relate(lnode, 'writes', 'object:%s' % _int(f[3]), 'observed', ['6004'], output=n,
                      output_name=port('outputs', n))
         for f in rt['commands'].get(iid, []):
+            if f[3] != '1':                 # an archive or camera command (target class 5) names no object
+                continue
             m.relate(lnode, 'commands', 'object:%s' % _int(f[5]), 'observed', ['6005'], output=_int(f[2]))
             if f[4] == '2' and len(f) > 6:
                 m.relate('object:%s' % _int(f[6]), 'value_source_of_command', lnode, 'observed', ['6005'])
@@ -852,7 +854,7 @@ def _logic_groups(rt, generated):
 
 def _instance_objects(rt, iid):
     ins = [_int(f[5]) for f in rt['inputs'].get(iid, []) if f[4] == '2']
-    outs = [_int(f[3]) for f in rt['outputs'].get(iid, [])] + [_int(f[5]) for f in rt['commands'].get(iid, [])]
+    outs = [_int(f[3]) for f in rt['outputs'].get(iid, [])] + [_int(f[5]) for f in rt['commands'].get(iid, []) if f[3] == '1']
     return ins, outs
 
 
