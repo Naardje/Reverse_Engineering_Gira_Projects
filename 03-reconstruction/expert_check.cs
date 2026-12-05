@@ -19,10 +19,16 @@ class C {
   [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, EP f, IntPtr l);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
-  [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  // Every message to Expert's windows goes through SendMessageTimeout: a window that is busy (loading a project,
+  // compiling) or hung must never block this tool. 3 s per message; SMTO_ABORTIFHUNG | SMTO_BLOCK.
+  const uint SMTO=0x0003, SMTO_MS=3000;
+  [DllImport("user32.dll", EntryPoint="SendMessageTimeoutW")] static extern IntPtr SMT(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r);
+  [DllImport("user32.dll", EntryPoint="SendMessageTimeoutW", CharSet=CharSet.Unicode)] static extern IntPtr SMT(IntPtr h, uint m, IntPtr w, string l, uint f, uint t, out IntPtr r);
+  [DllImport("user32.dll", EntryPoint="SendMessageTimeoutW", CharSet=CharSet.Unicode)] static extern IntPtr SMT(IntPtr h, uint m, IntPtr w, StringBuilder l, uint f, uint t, out IntPtr r);
+  static IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l){ IntPtr r; SMT(h,m,w,l,SMTO,SMTO_MS,out r); return r; }
+  static IntPtr SendMessage(IntPtr h, uint m, IntPtr w, string l){ IntPtr r; SMT(h,m,w,l,SMTO,SMTO_MS,out r); return r; }
+  static IntPtr SendMessage(IntPtr h, uint m, IntPtr w, StringBuilder l){ IntPtr r; SMT(h,m,w,l,SMTO,SMTO_MS,out r); return r; }
   [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr h);
-  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, string l);
-  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, StringBuilder l);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] static extern IntPtr GetMenu(IntPtr h);
   [DllImport("user32.dll")] static extern int GetMenuItemCount(IntPtr m);

@@ -57,6 +57,62 @@ def use_folder(folder):
 
 _HOME = [None]
 
+# One Expert operation (open + check, or open + export, or new project) takes about 20 s. Anything longer means a
+# window waits for input that the automation does not recognise: the operation stops with a diagnosis instead of
+# waiting. GIRA_EXPERT_STEP_LIMIT overrides it (seconds).
+STEP_LIMIT = int(os.environ.get('GIRA_EXPERT_STEP_LIMIT', '120'))
+UI_LIMIT = 20                     # one expert_check.exe command; each window message in it is limited to 3 s
+_DEADLINE = [None]
+
+
+class Stuck(Exception):
+    pass
+
+
+class operation:
+    """Context for one Expert operation: every wait inside it ends at the shared deadline."""
+
+    def __init__(self, what, limit=None):
+        self.what, self.limit = what, limit
+
+    def __enter__(self):
+        self.outer = _DEADLINE[0]
+        self.started = time.time()
+        self.limit = self.limit or STEP_LIMIT          # read when entered, so tests and callers can change it
+        _DEADLINE[0] = self.started + self.limit if self.outer is None else min(self.outer, self.started + self.limit)
+        return self
+
+    def __exit__(self, *exc):
+        _DEADLINE[0] = self.outer
+        trace('%s took %.1f s' % (self.what, time.time() - self.started))
+        return False
+
+
+def until(seconds):
+    """End time of a wait: its own timeout, but never past the operation's deadline."""
+    end = time.time() + seconds
+    return min(end, _DEADLINE[0]) if _DEADLINE[0] is not None else end
+
+
+def overdue():
+    return _DEADLINE[0] is not None and time.time() >= _DEADLINE[0]
+
+
+def stuck(home, what):
+    """The operation ran out of time: describe what is on the screen (windows, message boxes) and stop."""
+    detail = []
+    try:
+        if home is not None:
+            detail += [l.replace('\t', ' | ') for l in ui(home, 'windows')[1] if l.strip()][:15]
+            detail += [l.replace('\t', ' | ') for l in ui(home, 'boxes')[1] if l.startswith('BOX')][:5]
+            path = pathlib.Path(home) / ('stuck-%s.png' % time.strftime('%Y%m%d-%H%M%S'))
+            shot(path)
+            detail.append('screenshot: %s' % path)
+    except Exception as exc:                          # the diagnosis must not hide the timeout
+        detail.append('(diagnosis incomplete: %s)' % exc)
+    return EnvError('%s: Expert operation exceeded %d s (it normally takes about 20 s); a window probably waits '
+                    'for input the automation does not know.\n  %s' % (what, STEP_LIMIT, '\n  '.join(detail)))
+
 
 def load_folder(home):
     marker = home / 'expert-folder.txt'
@@ -262,7 +318,7 @@ def trace(*what):
 
 
 def wait_for(pattern, timeout=60):
-    end = time.time() + timeout
+    end = until(timeout)
     while time.time() < end:
         hit = find(pattern)
         if hit:
@@ -363,8 +419,13 @@ def first_run_dialog():
 def new_project(home, name, template='blank'):
     if not re.match(r'^[A-Za-z0-9_-]{1,40}$', name):
         raise EnvError('project name: letters, digits, - and _ only')
+    with operation('new project'):
+        return _new_project(home, name, template)
+
+
+def _new_project(home, name, template):
     start_expert(home)
-    end = time.time() + 120
+    end = until(120)
     while time.time() < end and not find('Neues Projekt'):
         if not first_run_dialog() and find('^HS Experte'):
             click(38, 64)                              # toolbar "Neu"
@@ -378,12 +439,14 @@ def new_project(home, name, template='blank'):
     click(x + 294, y + 211); type_text(name); time.sleep(0.5)
     click(x + 375, y + 269)                            # Ok
     messages = []
-    end = time.time() + 180
+    end = until(180)
     while time.time() < end:
         if find('^HS Experte.*' + re.escape(name)) and not message_boxes():
             break
         dismiss(messages)
         time.sleep(1)
+    else:
+        raise stuck(home, 'the new project did not open')
     path = PROJECTS_WIN.format(user=win_user(home)) + '\\%s\\%s.hs3' % (name, name)
     print('created', path, 'messages:', messages)
     return path
@@ -421,11 +484,30 @@ def check_tool(home):
 def ui(home, *args):
     """Run a window-message command of expert_check.exe: (exit code, output lines). Controls are found by class
     and caption and driven with window messages, so a moved or covered window does not change what is done."""
-    r = subprocess.run(['wine', str(check_tool(home))] + [str(a) for a in args], env=wine_env(home),
-                       capture_output=True, timeout=120)
+    try:
+        r = subprocess.run(['wine', str(check_tool(home))] + [str(a) for a in args], env=wine_env(home),
+                           capture_output=True, timeout=UI_LIMIT)
+    except subprocess.TimeoutExpired:
+        trace('ui', *args, '-> no answer within %d s' % UI_LIMIT)
+        return 124, ['no answer within %d s' % UI_LIMIT]
     lines = [l.rstrip('\r') for l in r.stdout.decode('utf-8', 'replace').splitlines() if l.strip()]
     trace('ui', *args, '->', r.returncode, lines[:3])
     return r.returncode, lines
+
+
+def box_shown(home):
+    return any(l.startswith('BOX\t') for l in ui(home, 'boxes')[1])
+
+
+def tool_output(home, *args):
+    """stdout of an expert_check.exe command; empty when it does not answer within UI_LIMIT."""
+    try:
+        r = subprocess.run(['wine', str(check_tool(home))] + list(args), env=wine_env(home), capture_output=True,
+                           timeout=UI_LIMIT)
+    except subprocess.TimeoutExpired:
+        trace('tool', *args, '-> no answer within %d s' % UI_LIMIT)
+        return ''
+    return r.stdout.decode('utf-8', 'replace')
 
 
 def dialog_messages(home):
@@ -444,9 +526,8 @@ def file_tab_shown(home):
 
 def transfer_tabs(home):
     """Tabs of the open "Projekt übertragen" dialog: [{'index', 'selected', 'text', 'x', 'y', 'w', 'h'}]."""
-    r = subprocess.run(['wine', str(check_tool(home)), 'tabs'], env=wine_env(home), capture_output=True)
     tabs = []
-    for line in r.stdout.decode('utf-8', 'replace').splitlines():
+    for line in tool_output(home, 'tabs').splitlines():
         part = line.rstrip('\r').split('\t')
         if part[0] == 'TAB' and len(part) == 8:
             tabs.append({'index': int(part[1]), 'selected': part[2] == '1', 'text': part[3],
@@ -470,9 +551,8 @@ def select_file_tab(home, dialog=None):
 
 def check_errors(home):
     """(error count or None, [(message, detail), ...]) from the open Expert window ("Meldungen" tab, status bar)."""
-    r = subprocess.run(['wine', str(check_tool(home))], env=wine_env(home), capture_output=True)
     count, rows = None, []
-    for line in r.stdout.decode('utf-8', 'replace').splitlines():
+    for line in tool_output(home).splitlines():
         part = line.rstrip('\r').split('\t')
         if part[0] == 'STATUS':
             text = part[1] if len(part) > 1 else ''
@@ -491,13 +571,13 @@ def run_check(home, timeout=300):
     rc, lines = ui(home, 'toolbar', 'Prüfen')          # mouse messages to the toolbar window, not a screen click
     if rc:
         raise EnvError('toolbar button "Prüfen" not available: %s' % lines)
-    end = time.time() + timeout
+    end = until(timeout)
     while time.time() < end:
-        time.sleep(3)
+        time.sleep(1)
         count, rows = check_errors(home)
         if count is not None:
             return count, rows
-    raise EnvError('project check did not finish')
+    raise stuck(home, 'project check did not finish') if overdue() else EnvError('project check did not finish')
 
 
 def format_check(count, rows, limit=40):
@@ -513,7 +593,7 @@ def open_project(home, hs3):
     hs3_win = hs3 if re.match(r'^[A-Za-z]:\\', hs3) else unix_to_win(home, hs3)
     start_expert(home, hs3_win)
     messages = []
-    end = time.time() + 240
+    end = until(240)
     while time.time() < end:
         first_run_dialog()
         if find('Neues Projekt'):
@@ -534,14 +614,15 @@ def open_project(home, hs3):
                            'changed' % shot_path)
         dismiss(messages)
         time.sleep(1)
-    raise EnvError('Expert did not finish loading the project')
+    raise stuck(home, 'Expert did not finish loading the project')
 
 
 def check_project(home, hs3):
     try:
-        open_project(home, hs3)
-        time.sleep(2)
-        count, rows = run_check(home)
+        with operation('check'):
+            open_project(home, hs3)
+            time.sleep(1)
+            count, rows = run_check(home)
     finally:
         stop_expert(home)
     print(format_check(count, rows, limit=10000))
@@ -550,7 +631,7 @@ def check_project(home, hs3):
 
 def wait_complete(out, timeout=600, settle=3):
     """Wait until the file size stops changing; then the archive must pass recon_checks.verify_hst."""
-    end = time.time() + timeout
+    end = until(timeout)
     size = -1
     while time.time() < end:
         now = out.stat().st_size
@@ -559,7 +640,7 @@ def wait_complete(out, timeout=600, settle=3):
         size = now
         time.sleep(settle)
     else:
-        return ['size still changing after %d s' % timeout]
+        return ['size still changing when the time limit was reached']
     return verify_hst(out.read_bytes())
 
 
@@ -579,22 +660,48 @@ def export_hst(home, hs3, hst):
     hst_win = unix_to_win(home, out)
     started = time.time()
     try:
+        with operation('export'):
+            problems, messages = _export(home, hs3, out, hst_win, started)
+    finally:
+        stop_expert(home)
+    if problems:
+        bad = out.with_name(out.name + '.incomplete')
+        out.replace(bad)
+        raise EnvError('the written HST is not complete (%s); kept as %s; messages: %r' % ('; '.join(problems), bad, messages))
+    print('exported', out, '(structure verified) messages:', messages)
+    return messages
+
+
+def _export(home, hs3, out, hst_win, started):
+    if True:
         trace('open', hs3)
         hs3_win, messages = open_project(home, hs3)
         trace('opened', messages)
-        time.sleep(2)
-        for _ in range(6):
-            if ui(home, 'toolbar', 'Übertragen')[0] == 0:
-                end = time.time() + 15
-                while time.time() < end and dialog_messages(home) is None:
-                    time.sleep(1)
-                if dialog_messages(home) is not None:
-                    break
-            dismiss(messages, home=home)
-        else:
+        time.sleep(1)
+        # "Übertragen" may first ask to save the project (answered by dismiss); while Expert saves, the toolbar
+        # is briefly unavailable. Only presses that open nothing count as attempts.
+        opened, attempts = False, 0
+        while attempts < 3 and not overdue():
+            if ui(home, 'toolbar', 'Übertragen')[0] != 0:
+                dismiss(messages, home=home)
+                time.sleep(0.5)
+                continue
+            end = until(10)
+            while time.time() < end and dialog_messages(home) is None and not box_shown(home):
+                time.sleep(0.5)
+            if dialog_messages(home) is not None:
+                opened = True
+                break
+            if box_shown(home):
+                dismiss(messages, home=home)
+                continue
+            attempts += 1
+        if not opened:
+            if overdue():
+                raise stuck(home, 'the transfer dialog did not open; ' + quad_status(home, hs3_win, started).strip())
             detail = quad_status(home, hs3_win, started)
             try:
-                count, rows = run_check(home, timeout=120)
+                count, rows = run_check(home, timeout=30)
                 detail += '\n' + format_check(count, rows)
             except EnvError as exc:
                 detail += '\n(project check result not readable: %s)' % exc
@@ -608,7 +715,7 @@ def export_hst(home, hs3, hst):
         if ui(home, 'press', 'Starten')[0]:
             raise EnvError('"Starten" could not be pressed; nothing was started')
         # The dialog's message list says when the file is saved ("Datei erfolgreich gespeichert").
-        end = time.time() + 900
+        end = until(900)
         done = False
         while time.time() < end and not done:
             dismiss(messages, home=home)
@@ -617,20 +724,15 @@ def export_hst(home, hs3, hst):
             if not done and any('Fehler' in l or 'abgebrochen' in l for l in log):
                 raise EnvError('the transfer reports: %s' % ' / '.join(log[-5:]))
             if not done:
-                time.sleep(2)
+                time.sleep(1)
+        if not done and overdue():
+            raise stuck(home, 'the export did not finish; dialog: %r' % (dialog_messages(home),))
         if not out.exists():
             raise EnvError('no HST written; messages: %r; dialog: %r' % (messages, dialog_messages(home)))
         trace('file appeared')
-        problems = wait_complete(out)
+        problems = wait_complete(out, settle=1)
         trace('complete', problems)
-    finally:
-        stop_expert(home)
-    if problems:
-        bad = out.with_name(out.name + '.incomplete')
-        out.replace(bad)
-        raise EnvError('the written HST is not complete (%s); kept as %s; messages: %r' % ('; '.join(problems), bad, messages))
-    print('exported', out, '(structure verified) messages:', messages)
-    return messages
+        return problems, messages
 
 
 def run_self_test():
@@ -639,6 +741,7 @@ def run_self_test():
     names = ('open_project', 'ui', 'dialog_messages', 'file_tab_shown', 'dismiss', 'stop_expert', 'quad_status',
              'run_check', 'wait_complete', 'select_file_tab')
     saved = {n: globals()[n] for n in names}
+    saved_limit = STEP_LIMIT
     stops, calls = [], []
     checks = []
     tmp = pathlib.Path(tempfile.mkdtemp(prefix='expert_env_test_'))
@@ -699,6 +802,21 @@ def run_self_test():
         except KeyboardInterrupt:
             pass
         checks.append(('Expert stopped after an interruption', len(stops) == 5))
+        # a window that waits for input: the export stops at the operation limit, with a diagnosis
+        g['open_project'] = lambda home, hs3: ('C:\\x.hs3', [])
+        g['ui'] = fake_ui()
+        g['dialog_messages'] = lambda home: ['Übertragung läuft']
+        g['STEP_LIMIT'] = 3
+        t0 = time.time()
+        try:
+            export_hst(tmp, tmp / 'a.hs3', tmp / 's.hst')
+            msg = ''
+        except EnvError as exc:
+            msg = str(exc)
+        took = time.time() - t0
+        g['STEP_LIMIT'] = saved_limit
+        checks.append(('a hanging export ends at the operation limit with a diagnosis, Expert stopped',
+                       'exceeded 3 s' in msg and took < 8 and len(stops) == 6 and _DEADLINE[0] is None))
     finally:
         globals().update(saved)
         shutil.rmtree(tmp, ignore_errors=True)
