@@ -651,6 +651,39 @@ def quad_tags(files):
     return out
 
 
+def quad_source_ids(files, register):
+    """runtime ID -> original source ID from a QuadClient translation register (TRANS_SEQUENZ, TRANS_ARCH,
+    TRANS_MSG: 'source ID|runtime ID'). The QuadClient configuration refers to sequences and archives by source ID,
+    so these IDs are kept where they are free."""
+    data = files.get(QC + 'SYSTEM/%s.TXT' % register)
+    out = {}
+    for line in (data or b'').decode('latin-1').splitlines():
+        parts = line.strip().split('|')
+        if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
+            out.setdefault(parts[1], parts[0])
+    return out
+
+
+class SourceIds:
+    """Source IDs for records of one family: the original ID when a register names it and it is free, else the
+    next free ID from a block of 10000."""
+
+    def __init__(self, first_id, taken, preferred=None):
+        self.next_id, self.taken, self.preferred = first_id, taken, preferred or {}
+        self.kept = 0
+
+    def get(self, runtime_id):
+        want = self.preferred.get(str(runtime_id))
+        if want and int(want) not in self.taken:
+            self.taken.add(int(want))
+            self.kept += 1
+            return want
+        while self.next_id in self.taken:
+            self.next_id += 1
+        self.taken.add(self.next_id)
+        return str(self.next_id)
+
+
 def quad_labels(client_xml):
     """tag -> 'device caption [slot]' for readable object names."""
     import xml.etree.ElementTree as ET
@@ -700,14 +733,14 @@ def placeholder_lines(missing, client_xml, object_lines, objects):
 
 # --------------------------------------------------------------------------- project
 
-def list_lines(model, objects, report, first_id):
-    """Lists of the model -> source 19001 (list) / 19002 (entry: object + value). The pairing is one to one in the
-    vendor sample project; the list names are not compiled, so neutral names are written."""
-    lines, next_id = [], first_id
+def list_lines(model, objects, report, ids):
+    """Lists (QuadClient: sequences) of the model -> source 19001 (list) / 19002 (entry: object + value). The pairing
+    is one to one in the vendor sample project; the list names are not compiled, so neutral names are written.
+    ids: SourceIds (original IDs from TRANS_SEQUENZ where free)."""
+    lines = []
     for lst in model['lists']:
-        lid = str(next_id)
-        lines.append('19001|%d|Recovered lists\\List %s|0' % (next_id, lst['id']))
-        next_id += 1
+        lid = ids.get(lst['id'])
+        lines.append('19001|%s|Recovered lists\\List %s|0' % (lid, lst['id']))
         lst['_source_id'] = lid
     entries = sorted(((lst, e) for lst in model['lists'] for e in lst['entries']), key=lambda le: le[1]['seq'])
     for lst, e in entries:
@@ -728,11 +761,11 @@ def decimals(fmt, report, what):
     return m.group(1)
 
 
-def archive_lines(model, objects, report, first_id, base_body):
+def archive_lines(model, objects, report, first_id, base_body, taken=None, files=None):
     """Archives of the model -> source records (pairs from the vendor sample project): data archives -> 16200 /
     16201, message archives -> 16300 / 16301, status list entries -> 16401 (in the template's status list 16400).
     Archive names are not compiled; neutral names are written. Returns (lines, handled runtime codes)."""
-    lines, done, next_id = [], set(), first_id
+    lines, done = [], set()
     obj = objects.src_of_rt
 
     def src_obj(rid, what):
@@ -741,11 +774,13 @@ def archive_lines(model, objects, report, first_id, base_body):
             report['problems'].append('%s refers to object %s, which is not reconstructed' % (what, rid))
         return sid
 
+    taken = taken if taken is not None else set()
+    files = files or {}
+    alloc = SourceIds(first_id, taken, quad_source_ids(files, 'TRANS_ARCH'))
     ids = {}
     for a in model['archives']:
-        ids[a['id']] = str(next_id)
-        lines.append('16200|%d|Recovered archive %s|%s|%s|1|%s|%s' % ((next_id, a['id']) + tuple(a['parameters'])))
-        next_id += 1
+        ids[a['id']] = alloc.get(a['id'])
+        lines.append('16200|%s|Recovered archive %s|%s|%s|1|%s|%s' % ((ids[a['id']], a['id']) + tuple(a['parameters'])))
     members = sorted(((a['id'], m) for a in model['archives'] for m in a['members']), key=lambda am: am[1]['seq'])
     for aid, m in members:
         sid = src_obj(m['object'], 'archive %s' % aid)
@@ -753,16 +788,16 @@ def archive_lines(model, objects, report, first_id, base_body):
             lines.append('16201|0|%s|%s|%s|%s|%s|%s' % (ids[aid], m['name'], sid,
                                                        decimals(m['format'], report, 'archive %s' % aid),
                                                        m['parameter'], m['flag']))
+    malloc = SourceIds(alloc.next_id, taken, quad_source_ids(files, 'TRANS_MSG'))
     ids = {}
     for a in model['message_archives']:
-        ids[a['id']] = str(next_id)
-        lines.append('16300|%d|Recovered message archive %s|%s|%s' % ((next_id, a['id']) + tuple(a['parameters'])))
-        next_id += 1
+        ids[a['id']] = malloc.get(a['id'])
+        lines.append('16300|%s|Recovered message archive %s|%s|%s' % ((ids[a['id']], a['id']) + tuple(a['parameters'])))
     messages = sorted(((a['id'], m) for a in model['message_archives'] for m in a['messages']),
                       key=lambda am: am[1]['seq'])
     for aid, m in messages:
-        lines.append('16301|%d|%s|%s|%s|%s|%s|%s' % ((next_id, ids[aid]) + tuple(m['texts']) + tuple(m['parameters'])))
-        next_id += 1
+        lines.append('16301|%s|%s|%s|%s|%s|%s|%s' % ((malloc.get(None), ids[aid]) + tuple(m['texts'])
+                                                       + tuple(m['parameters'])))
     done |= {'4100', '4101', '4121', '4122'}
     lists = [f for f in hs3_source.records(base_body, '16400')]
     heads = model['status_lists']
@@ -776,6 +811,8 @@ def archive_lines(model, objects, report, first_id, base_body):
     elif heads:
         report['problems'].append('%d status lists in the input, %d in the template; status lists kept from the '
                                   'template' % (len(heads), len(lists)))
+    report.setdefault('reconstructed', {}).setdefault('source_ids_kept', {}).update(
+        {'archives': alloc.kept, 'message_archives': malloc.kept})
     return lines, done
 
 
@@ -1085,7 +1122,11 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
     if users:
         kept += [page, background] + users
     used = [int(l.split('|')[1]) for l in object_lines + logic_lines + net + users if l.split('|')[1].isdigit()]
-    lists = list_lines(model, objects, report, (max(used) // 10000 + 2) * 10000)
+    # Source IDs in use; sequences and archives keep the original IDs the QuadClient registers name, if free.
+    taken = set(used) | {int(l.split('|')[1]) for l in kept if hs3_source.is_record(l) and l.split('|')[1].isdigit()}
+    seq_ids = SourceIds((max(used) // 10000 + 2) * 10000, taken, quad_source_ids(files, 'TRANS_SEQUENZ'))
+    lists = list_lines(model, objects, report, seq_ids)
+    report['reconstructed'].setdefault('source_ids_kept', {})['sequences'] = seq_ids.kept
     report['reconstructed']['lists'] = sum(1 for l in lists if l.startswith('19001|'))
     # Object records go where the template had its first object record, so runtime numbering is by file order.
     first = next((i for i, l in enumerate(kept) if l.split('|', 1)[0] > '11000'), len(kept))
@@ -1096,7 +1137,8 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
     if order:
         body = [order if l.startswith('10002|') else l for l in body]
     handled_settings = apply_settings(body, records, objects, report, expert_root)
-    arch, handled_arch = archive_lines(model, objects, report, (max(used) // 10000 + 3) * 10000, base_body)
+    arch, handled_arch = archive_lines(model, objects, report, (max(used) // 10000 + 3) * 10000, base_body, taken,
+                                       files)
     if '4111' in handled_arch:
         body = [l for l in body if not l.startswith('16401|')]
     insert_by_code(body, arch)
@@ -1504,6 +1546,12 @@ def run_self_test():
         checks.append(('diagram plug-in object link kept; archive reference reported',
                        b'<link plugin_id="248" id="14668" type="911001" />' in qf['plugins/links.xml']
                        and any('archives by source ID' in w for w in qrep['warnings'])))
+        # sequences and archives keep the source ID their QuadClient register names, unless it is taken
+        reg = quad_source_ids({QC + 'SYSTEM/TRANS_SEQUENZ.TXT': b'1280|7\r\n900|8\r\n'}, 'TRANS_SEQUENZ')
+        ids = SourceIds(60000, {900}, reg)
+        checks.append(('source IDs from the QuadClient registers kept when free, else new',
+                       reg == {'7': '1280', '8': '900'} and [ids.get('7'), ids.get('8'), ids.get('9')]
+                       == ['1280', '60000', '60001'] and ids.kept == 1))
         try:
             generate(tmp / 'in.dat', tmp / 'base.hs3', tmp / 'out', 'nx', names='guess')
             checks.append(('unknown naming policy refused', False))

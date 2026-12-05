@@ -52,6 +52,8 @@ What is rebuilt from the runtime:
 - the visualisation design (language detected from the design texts) and the QuadClient visualisation pages;
 - the QuadConfig project, including users and templates.
 
+Objects keep their original source IDs where `TRANS_KO` names them; sequences (lists), data archives and message archives keep theirs where `TRANS_SEQUENZ`, `TRANS_ARCH` and `TRANS_MSG` name them and the ID is free. The QuadClient configuration refers to these items by source ID.
+
 Not yet rebuilt:
 - HomeServer menu visualisation (8014/8017/8020), image elements on visu pages (8037) and element actions other than "go to page";
 - cameras (1040), diagrams (8090–8094) and a few single settings records.

@@ -377,9 +377,9 @@ def build(client_project, quad_plugin=None, plugin_files=None, users_text=None, 
         refs = [el for el in proot.iter() if el.get('archid') not in (None, '0')
                 or (el.tag.startswith('archiv_') and el.get('id') not in (None, '0'))]
         if refs:
-            report['warnings'].append('plug-in %s refers to archives by source ID (%d reference(s)); archives get new '
-                                      'IDs in the reconstruction, so these references are not restored'
-                                      % (name, len(refs)))
+            report['warnings'].append('plug-in %s refers to archives by source ID (%d reference(s)); they hold only '
+                                      'where the reconstruction keeps the original archive ID (TRANS_ARCH, TRANS_MSG; '
+                                      'see reconstructed.source_ids_kept)' % (name, len(refs)))
         for tag in tags:
             if tag != '0' and (m.group(2), tag) not in plugin_links:
                 plugin_links.append((m.group(2), tag))

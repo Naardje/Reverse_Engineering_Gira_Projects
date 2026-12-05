@@ -147,7 +147,7 @@ The English sample project of Expert 4.4 contains both the compiled QuadClient f
 
 The investigation also exposed a **generator gap**, now fixed. The diagram plug-in links its objects with `line@tag`, not `dpt`, and QuadConfig lists these as object links (type 911001) in `quadconfig/plugins/links.xml`. `quad_project.build` only scanned `dpt`, so such a link was missing from the rebuilt project. It now adds them (observed in the compiled plug-in file, which is identical to the source).
 
-Plug-ins also refer to archives by source ID (`archid`, `archiv_*@id`). The generator gives archives new IDs, so these references cannot be restored yet. They are reported (QuadClient warning) instead of silently dropped.
+Plug-ins also refer to archives by source ID (`archid`, `archiv_*@id`), and functions refer to sequences by source ID (`tpl_seq_val`). The generator now keeps the original source ID of a sequence, data archive or message archive whenever the QuadClient registers name it (`TRANS_SEQUENZ`, `TRANS_ARCH`, `TRANS_MSG`) and the ID is free. Where an ID is taken, a new one is given; the report counts the kept IDs (`reconstructed.source_ids_kept`), and plug-in archive references stay listed as a QuadClient warning. The blind benchmark found this gap: QuadConfig refused the conversion (`kfseqnf`) because a function named a sequence ID that the reconstruction had renumbered.
 
 ## Expert check of semantic names
 
@@ -170,4 +170,4 @@ The semantic model left 276 objects without a name and reported 3 unresolved ref
 - **Names above 167 characters.** Expert has accepted names up to 167 characters. The range up to the generator's limit of 200 is not measured.
 - **Template versions.** Template captions come from the installed version. A program download does not name the version that compiled it.
 - **Old project layouts.** The older `client_project.xml` layout (no `parent`, `uid` or `<tags>`) is read; its floor/room nesting is then inferred from document order.
-- **Archive IDs.** Preserving archive source IDs (`TRANS_ARCH`) would let plug-in archive references be restored.
+- **Camera archives.** `TRANS_CAMARCH` IDs are not kept yet: cameras and camera archives are not reconstructed.
