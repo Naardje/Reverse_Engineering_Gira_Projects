@@ -259,7 +259,9 @@ class Objects:
             key = rt['remanent_key']
             src = ['11002' if external else '11001', sid, name, str(stype),
                    rt['initial'], rt['minimum'], rt['maximum'], rt['step'], ','.join(rt['value_list']),
-                   'COBJ' + sid, 'COBJ' + sid, '', '', '1', ga if external else ''] + list(rt['flags']) + [
+                   # an internal object can carry a group address too (a Gira demo project: 4000 kind 2 with
+                   # "100/0/40" compiled from 11001 field 14); Expert refuses it when it is left out
+                   'COBJ' + sid, 'COBJ' + sid, '', '', '1', ga] + list(rt['flags']) + [
                    '1' if key not in ('0', '') else '0', key if key not in ('', '0') else '0'] + list(rt['gateway'])
             for i, v in sorted(rt['unmapped'].items(), key=lambda kv: int(kv[0])):
                 self.report['problems'].append('object %s: runtime field %s (%r) has no known source field' % (rid, i, v))
@@ -1729,6 +1731,11 @@ def run_self_test():
         (tmp / 'in.dat').write_bytes(prg)
         rep = generate(tmp / 'in.dat', tmp / 'base.hs3', tmp / 'out', 'ok')
         written = (tmp / 'out' / 'ok.hs3').read_bytes()
+        (tmp / 'iga.dat').write_bytes(prg_decode.build_prg(['1005|"20151001"'] + good[:3] + [_rt_object(4, '2', 1, '100/0/1')] + good[3:], {}))
+        generate(tmp / 'iga.dat', tmp / 'base.hs3', tmp / 'out', 'iga')
+        iga = hs3_source.read((tmp / 'out' / 'iga.hs3').read_bytes())[1]
+        checks.append(('an internal object keeps its group address',
+                       any(l.startswith('11001|') and l.split('|')[14] == '100/0/1' for l in iga)))
         checks += [('source digest and integrity in the report', rep['source']['integrity_ok'] is True
                     and rep['source']['sha256'] == prg_decode.sha256(prg)),
                    ('decoder diagnostics carried into the report',
