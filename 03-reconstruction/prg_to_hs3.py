@@ -25,6 +25,7 @@ sys.path.insert(0, str(HERE.parent / '02-decoding'))
 import hs3_source  # noqa: E402
 import visu_design  # noqa: E402
 import quad_project  # noqa: E402
+import logic_library  # noqa: E402
 import prg_decode  # noqa: E402
 
 TOOL = 'prg_to_hs3'
@@ -400,19 +401,6 @@ class Logic:
                                 lines.append(line)
         return lines
 
-
-def library_modules(expert_root):
-    """Logic module IDs available to Expert: built-in (dat/logik.dat) and installed HSL files."""
-    ids = set()
-    if expert_root is None:
-        return None
-    program = pathlib.Path(expert_root)
-    for p in [program / 'dat' / 'logik.dat']:
-        if p.exists():
-            for line in p.read_bytes().decode('latin-1').splitlines():
-                if line.startswith('5001|'):
-                    ids.add(line.split('|')[1])
-    return ids
 
 
 # --------------------------------------------------------------------------- project settings
@@ -985,6 +973,36 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
             if f.name.split('_', 1)[0] not in modules:
                 f.unlink()
                 report['problems'].append('template logic module %s left out (not used)' % f.name)
+    # Logic modules: every module the runtime uses is compared with the modules of this Expert installation.
+    #  * missing (custom module): its HSL file is rebuilt from the compiled definition, so Expert can compile it;
+    #  * differs (same ID, other definition, e.g. another Expert version): Expert would compile its own version,
+    #    which may behave differently; reported, the project is not silently changed.
+    if expert_root is not None:
+        library = logic_library.build(expert_root)
+        state = logic_library.check(records, library)
+        defs = logic_library.runtime_modules(records)
+        present = {f.name.split('_', 1)[0] for f in hsl.iterdir()} if hsl.is_dir() else set()
+        report['logic_module_check'] = {s: sorted((m for m, v in state.items() if v == s), key=int)
+                                        for s in ('built-in', 'installed', 'generated', 'differs', 'missing')}
+        for m in modules:
+            if m in present:
+                continue
+            if state.get(m) == 'differs':
+                report['problems'].append('logic module %s: the definition in the input differs from the one of this '
+                                          'Expert installation (%s); Expert will compile its own version. Use the '
+                                          'Expert version that compiled the input (versions.py) or check the module '
+                                          'behaviour' % (m, library[m]['source']))
+            elif m not in library:
+                if m not in defs:
+                    report['problems'].append('logic module %s is used but neither installed nor defined in the '
+                                              'input' % m)
+                    continue
+                hsl.mkdir(exist_ok=True)
+                (hsl / ('%s_Recovered_%s.hsl' % (m, m))).write_bytes(logic_library.hsl_from_runtime(m, defs[m]))
+                report.setdefault('recovered_logic_modules', []).append(m)
+                report['problems'].append('logic module %s is not installed: rebuilt from the input as hs_logic/%s_'
+                                          'Recovered_%s.hsl (its name and input/output names are not in the input)'
+                                          % (m, m, m))
     for pkg in quad_project.repair_packages(target_dir):
         report['problems'].append('QuadConfig package %s: unescaped "&" in its XML escaped (Expert 4.4 ships it '
                                   'so; QuadConfig on Windows would otherwise ask to import it on every transfer)'

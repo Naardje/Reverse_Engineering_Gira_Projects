@@ -24,3 +24,6 @@ HST-Audit-*/
 projection*.json
 records*.txt
 audit*.json
+
+# local index of the logic modules of an Expert installation (vendor content)
+*logic-library*.json

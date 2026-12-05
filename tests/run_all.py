@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run every offline test of tools 01, 02 and 04, plus a smoke test of logic_isomorphism_check.py.
+"""Run every offline test of tools 01 to 04, plus a smoke test of logic_isomorphism_check.py.
 
 Usage: python tests/run_all.py
 
@@ -16,6 +16,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SUITES = [
     ('01 extraction', os.path.join(ROOT, '01-extraction', 'hs_transfer_readonly.py')),
     ('02 decoding', os.path.join(ROOT, '02-decoding', 'prg_decode.py')),
+    ('03 reconstruction (HST container)', os.path.join(ROOT, '03-reconstruction', 'prg_to_hst.py')),
+    ('03 reconstruction (logic modules)', os.path.join(ROOT, '03-reconstruction', 'logic_library.py')),
     ('04 validation', os.path.join(ROOT, '04-validation', 'hst_audit.py')),
 ]
 

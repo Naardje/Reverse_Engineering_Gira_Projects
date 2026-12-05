@@ -102,6 +102,29 @@ Measured on a real PRG.DAT:
 - Expert's check of that HS3 reports 0 errors;
 - its export shows the same four known differences from the PRG.DAT as the direct route.
 
+### Logic modules and Expert versions: [logic_library.py](logic_library.py)
+
+Expert's logic is a node graph: module instances with linked inputs and outputs. The generator rebuilds the instances and their links generically; the modules themselves are text definitions that Expert copies into the program download (records 5001–5012) for every module a project uses:
+- built-in modules (`dat/logik.dat`) unchanged;
+- HSL modules (`logic/<id>_<name>.hsl`, or `hs_logic/` of a project) with the module ID inserted after the record code and comments removed;
+- every row re-emitted with a fixed number of fields (5001: 7, 5002: 4, 5003: 5, 5004: 6, 5012: 10, code and ID included).
+
+`logic_library.py` indexes the modules of the local Expert installation and compares every module definition in a program download with it:
+
+```
+python3 logic_library.py --expert "<Expert program folder>" --check DECODED/ [--cache FILE]
+python3 logic_library.py --self-test
+```
+
+| State | Meaning | What the generator does |
+|---|---|---|
+| built-in / installed | same definition as this Expert installation | nothing |
+| generated | used only by logic QuadConfig generates itself (runtime IDs from 1,000,000,000) | nothing: QuadConfig writes it again on every compile |
+| differs | same module ID, other definition: typically another Expert version | reports it; Expert would compile its own version. Use the version `versions.py` names |
+| missing | a custom module that is not installed | rebuilds `hs_logic/<id>_Recovered_<id>.hsl` from the definition (module name and input/output names are not in a program download) |
+
+The index holds vendor content: it is built from the user's own installation at run time and the optional cache stays local; it is never part of this repository.
+
 Only Expert 4.4 is verified. `versions.py` names the version a project needs. `expert_env.py setup --installer` installs another version from an installer you download from Gira yourself. Checks and record mappings for that version are unverified.
 
 Research: [editable format notes](FORMAT-NOTES.md) and [QuadConfig template metadata](QUADCONFIG-TEMPLATES.md).
