@@ -19,7 +19,7 @@
      "22701|2|20200|0||2|20001|0|0|0|0|0"
     ]
    ],
-   "verdict": "observed",
+   "verdict": "confirmed",
    "changes": [
     {
      "code": "8132",
@@ -39,7 +39,7 @@
      "22701|2|20200|0||0|OK|0|0|0|0|0"
     ]
    ],
-   "verdict": "observed",
+   "verdict": "confirmed",
    "changes": [
     {
      "code": "8132",
@@ -62,7 +62,7 @@
      "8080"
     ]
    ],
-   "verdict": "observed",
+   "verdict": "confirmed",
    "changes": [
     {
      "code": "8130",
@@ -75,5 +75,5 @@
    ]
   }
  },
- "seconds": 94
+ "seconds": 97
 }
