@@ -1,0 +1,37 @@
+{
+ "experiment": "value_list",
+ "description": "an internal object; the variant gives it a value list",
+ "expert_version": "4.4",
+ "rules": [
+  "objects.value_list"
+ ],
+ "records": [
+  "11001|20001|Experiment\\Object 20001|4|0|0|255|0||X20001|X20001|||1||0|0|0|1|0|0|0|0"
+ ],
+ "base_ok": true,
+ "variants": {
+  "list": {
+   "ops": [
+    [
+     "set",
+     "11001",
+     -1,
+     8,
+     "1,2,3"
+    ]
+   ],
+   "verdict": "confirmed",
+   "changes": [
+    {
+     "code": "4000",
+     "row": 46,
+     "rows": 47,
+     "field": 9,
+     "base": "\"\"",
+     "variant": "\"1_2_3\""
+    }
+   ]
+  }
+ },
+ "seconds": 58
+}
