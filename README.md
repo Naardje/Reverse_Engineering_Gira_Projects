@@ -25,7 +25,7 @@ HomeServer
 | --- | --- | --- |
 | 01 | [PRG.DAT extraction](01-extraction/) | Available — experimental v0.1.0 (with the v0.3.0 maintenance fixes); LAN hardware test pending |
 | 02 | [Project data decoding](02-decoding/) | Available — experimental v0.3.0 decoder (PRG.DAT → JSON); v0.1.0 verified on one 4.4 installation, later versions on synthetic fixtures |
-| 03 | [Editable project reconstruction](03-reconstruction/) | Available — experimental v0.2.0 generator (decoded PRG.DAT or HST → Expert 4.4 project with QuadConfig); verified on one 4.4 installation (private result) and the vendor sample project; refuses unverified versions and damaged inputs by default |
+| 03 | [Editable project reconstruction](03-reconstruction/) | Available — experimental v0.3.0 generator (decoded PRG.DAT or HST → Expert 4.4 project with QuadConfig; object, worksheet and block names from the QuadClient semantic model); verified on one 4.4 installation (private result) and the vendor sample project; refuses unverified versions and damaged inputs by default |
 | 04 | [Offline Expert validation](04-validation/) | Available — experimental v0.3.0 HST audit (HST vs PRG.DAT or HST); v0.1.0 verified on one 4.4 installation, later versions on synthetic fixtures |
 
 ### Result so far
@@ -48,6 +48,7 @@ This shows that the method works for that installation. That private result has 
 - [Offline round-trip validation](04-validation/ROUNDTRIP.md)
 - [Windows compiler validation and QuadConfig prerequisites](04-validation/WINDOWS-COMPILER.md)
 - [QuadConfig function-template metadata](03-reconstruction/QUADCONFIG-TEMPLATES.md)
+- [QuadClient as a semantic reconstruction source](03-reconstruction/SEMANTICS.md)
 - [QuadConfig addon diagnostics](04-validation/ADDON-DIAGNOSTICS.md)
 - [Auditing an HST export against a program download](04-validation/AUDIT.md)
 - [Tool reference: exit codes, output files, backup types, compatibility, troubleshooting](docs/reference.md)

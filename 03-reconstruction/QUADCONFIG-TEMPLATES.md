@@ -69,6 +69,23 @@ Confirmed by decompiling the managed QuadConfig components for interoperability 
 
 When a decoded original client_project.xml is available, take navigation, plug-in instances and their links from it and compare the regenerated file. Do not infer them.
 
+## Semantic metadata of a template
+
+Read from the installed Expert 4.4 template library (62 templates) for the [semantic model](SEMANTICS.md). The schema was inspected for interoperability; no vendor file is reproduced here.
+
+| Where | What it gives |
+| --- | --- |
+| `interface.xml` `<template function_key folder has_timer>` | Function family (light, shutter_jalousie, firing, window, …) and whether the function can have a timer |
+| `<slot id text help type required>` | Slot caption and help (text keys), slot type (`KO_NUM`, `KO_ALPHA`, `SCENE`, `SEQ`, `PLUGIN`, `NAVIGATION`), required flag (default true) |
+| `<internal id connect dtype>` | Slots filled by QuadConfig itself (generated objects, tags from 1,000,000,000) with their runtime datatype code |
+| `<parameter … type default>` with `<entry id name>` and `<dependency>` | Parameter caption, type, default, named choices of a SELECT, slots/parameters it hides |
+| `<subtemplates><subtemplate text>` | Names of the subtemplates; the index is the number after `_` in the compiled `template` attribute |
+| `<hslogic id co_min co_max><node logic slot>` | Generated logic ("cp") and the slot each logic node is joined to |
+| `version.xml` `header/id`, `version`, `name` | Template identifier, version and name key |
+| `config_lang.xml`, `language.xml` (template folder), `quad_config/config/language.xml` (program folder, shared `#tpl.*` keys) | `<text key default><lang id value>`: the texts behind the keys, per language |
+
+Elements whose name starts with `_` (`_slot`, `_parameter`, `_entry`, `_dependency`, `_node`) are disabled and are skipped. Built-in logic-module names and their input/output names are in the program folder's `dat/<language>/logstruc.txt`; HSL modules carry them in their `5000` header.
+
 ## Proposed reconstruction checks
 
 - Resolve each device's tpl attribute against locally installed template metadata; preserve the subtpl value.

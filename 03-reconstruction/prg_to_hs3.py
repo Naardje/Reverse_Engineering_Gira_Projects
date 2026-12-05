@@ -27,10 +27,11 @@ import visu_design  # noqa: E402
 import quad_project  # noqa: E402
 import logic_library  # noqa: E402
 import recon_checks  # noqa: E402
+import quad_semantics  # noqa: E402
 import prg_decode  # noqa: E402
 
 TOOL = 'prg_to_hs3'
-TOOL_VERSION = '0.2.0'
+TOOL_VERSION = '0.3.0'
 GENERATED_MIN = 1000000000          # runtime IDs from QuadConfig template logic; regenerated, never written
 
 # Source datatype code -> runtime datatype code (controlled compilations, see FORMAT-NOTES.md).
@@ -118,8 +119,29 @@ def unq(value):
 
 # --------------------------------------------------------------------------- objects
 
+NAME_POLICIES = ('observed', 'inferred', 'legacy')
+NAME_LIMIT = 200                    # proposed object names are shortened to this length (suffix kept)
+
+
+def _encodable(text):
+    """A name that HS3 (CP1252) can hold: unencodable characters become '?', separators are replaced."""
+    text = text.replace('|', '/').replace('\r', ' ').replace('\n', ' ')
+    return text.encode(hs3_source.ENCODING, 'replace').decode(hs3_source.ENCODING)
+
+
+def semantic_object_name(entry, rid, ga, external):
+    """Object name from a semantic-model name entry: 'Recovered\\<place>\\<function - slot> (KO n, ga)'.
+    Inferred names go under 'Recovered (inferred)' and say so, so they are never mistaken for observed ones."""
+    root = 'Recovered' if entry['evidence'] == 'observed' else 'Recovered (inferred)'
+    suffix = ' (KO %s%s)' % (rid, ', ' + ga if external and ga else '')
+    body = root + '\\' + entry['name']
+    if len(body) + len(suffix) > NAME_LIMIT:
+        body = body[:NAME_LIMIT - len(suffix) - 3].rstrip() + '...'
+    return _encodable(body + suffix)
+
+
 class Objects:
-    def __init__(self, base_body, records, quad_names, report, system_body=None):
+    def __init__(self, base_body, records, quad_names, report, system_body=None, semantic_names=None):
         self.report = report
         rt = [fields(l) for l in records if l.startswith('4000|')]
         rt = [f for f in rt if int(f[1]) < GENERATED_MIN]
@@ -134,6 +156,7 @@ class Objects:
         self.src_roles = set(slots.split('|')[2:]) - {'', '0'}
         self.rt_roles = set(next((l for l in records if l.startswith('4005|')), '').split('|')[1:]) - {'', '0'}
         self.quad_names = quad_names
+        self.semantic_names = semantic_names           # runtime ID -> semantic name entry, or None (legacy names)
         self.src_of_rt = {}
         self.kind_of_src = {}
         self.lines = []
@@ -208,10 +231,14 @@ class Objects:
             if stype is None:
                 unknown_types.setdefault(rtype, []).append(int(rid))
                 continue
-            label = self.quad_names.get(sid, '')
-            folder = ('Recovered KNX\\%s\\' % ga.split('/')[0]) if external else 'Recovered internal\\'
-            name = '%s%s KO %s%s' % (folder, ga if external else '', rid, (' ' + label) if label else '')
-            name = name.replace('|', '/').replace('\r', ' ').replace('\n', ' ')
+            entry = self.semantic_names.get(int(rid)) if self.semantic_names is not None else None
+            if entry:
+                name = semantic_object_name(entry, rid, ga, external)
+            else:
+                label = self.quad_names.get(sid, '') if self.semantic_names is None else ''
+                folder = ('Recovered KNX\\%s\\' % ga.split('/')[0]) if external else 'Recovered internal\\'
+                name = '%s%s KO %s%s' % (folder, ga if external else '', rid, (' ' + label) if label else '')
+                name = name.replace('|', '/').replace('\r', ' ').replace('\n', ' ')
             key = rt[19]
             src = ['11002' if external else '11001', sid, name, str(stype),
                    unq(rt[5]), unq(rt[6]), unq(rt[7]), unq(rt[8]), unq(rt[9]).replace('_', ','), 'COBJ' + sid, 'COBJ' + sid, '', '', '1',
@@ -306,7 +333,10 @@ def alias_lines(records, objects, report):
 class Logic:
     """Runtime logic (6001/6003/6004/6005) -> worksheets (20100-20111, 20200), one sheet per connected group."""
 
-    def __init__(self, records, objects, report, first_id):
+    def __init__(self, records, objects, report, first_id, labels=None):
+        # labels (names only, never bindings): {'sheets': {first instance: title}, 'modules': {id: name},
+        # 'objects': {runtime ID: short label}}
+        self.labels = labels or {}
         self.report = report
         self.objects = objects
         self.next_id = first_id
@@ -391,11 +421,16 @@ class Logic:
             ws = self.new_id()
             ids = {i: self.new_id() for i in group}
             height = max(1131, 200 + 350 * len(group))
-            lines.append('20100|%s|0|0|Recovered logic\\Group %02d - runtime %s|1600|%d' % (ws, n, group[0], height))
+            title = self.labels.get('sheets', {}).get(group[0])
+            sheet = ('%s - runtime %s' % (title, group[0])) if title else \
+                ('Recovered logic\\Group %02d - runtime %s' % (n, group[0]))
+            lines.append('20100|%s|0|0|%s|1600|%d' % (ws, _encodable(sheet[:NAME_LIMIT]), height))
             for k, i in enumerate(group):
                 f = self.inst[i]
                 y = 100 + 350 * k
-                lines.append('20101|%s|%s|0|Runtime %s - module %s|500|%d|%s|0|0|0|0' % (ids[i], ws, i, f[2], y, f[2]))
+                mname = self.labels.get('modules', {}).get(f[2])
+                block = ('Runtime %s - %s (module %s)' % (i, mname, f[2])) if mname else ('Runtime %s - module %s' % (i, f[2]))
+                lines.append('20101|%s|%s|0|%s|500|%d|%s|0|0|0|0' % (ids[i], ws, _encodable(block[:120]), y, f[2]))
                 ko_inputs = [b for b in self.inputs.get(i, []) if b[4] == '2']
                 if ko_inputs:
                     box = self.new_id()
@@ -435,7 +470,10 @@ class Logic:
                         if sid is None:
                             continue
                         pos += 1
-                        lines.append('20110|%s|%s|%s|KO %s|%d|1|%s|0' % (self.new_id(), ws, box, o[3], pos, sid))
+                        olabel = self.labels.get('objects', {}).get(int(o[3]))
+                        entry_name = ('KO %s %s' % (o[3], olabel)) if olabel else 'KO %s' % o[3]
+                        lines.append('20110|%s|%s|%s|%s|%d|1|%s|0' % (self.new_id(), ws, box,
+                                                                      _encodable(entry_name[:80]), pos, sid))
                         lines.append('20105|0|%s|0|%s|%d|%s|%d|0' % (ws, box, pos - 1, ids[i], int(o[2]) - 1))
                     for out in cmds:
                         pos += 1
@@ -925,7 +963,8 @@ def check_version(records, files, report, allow_unverified):
 
 
 def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=None, blank_hs3=None,
-             allow_damaged_input=False, allow_unverified_version=False, placeholders='create'):
+             allow_damaged_input=False, allow_unverified_version=False, placeholders='create', names='observed',
+             lang='en'):
     report = {'tool': TOOL, 'tool_version': TOOL_VERSION, 'problems': [], 'assumptions': [],
               'left_out_record_types': {}, 'reconstructed': {}, 'quadclient': None,
               'stages': recon_checks.new_stages()}
@@ -933,6 +972,8 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
         raise GenerateError('project name: letters, digits, - and _ only')
     if placeholders not in PLACEHOLDER_POLICIES:
         raise GenerateError('placeholder policy: one of %s' % ', '.join(PLACEHOLDER_POLICIES))
+    if names not in NAME_POLICIES:
+        raise GenerateError('naming policy: one of %s' % ', '.join(NAME_POLICIES))
     records, files, source_info = load_source(source)
     report['source'] = source_info
     if source_info['integrity_ok'] is False:
@@ -966,6 +1007,27 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
             templates = quad_project.load_templates(templates_dir)
     tags = quad_tags(files)
     labels = quad_labels(qin['client']) if qin else {}
+    # Semantic model (quad_semantics.py): names, hierarchies and worksheet titles. It never changes a binding;
+    # the naming policy decides which names are written (observed only, observed + inferred, or legacy).
+    sem_templates = quad_semantics.load_template_library(templates_dir, lang, quad_semantics.find_global_language(
+        expert_root)) if qin and templates_dir else {}
+    try:
+        model = quad_semantics.build_model(records, files, sem_templates,
+                                           quad_semantics.load_module_names(expert_root, lang), lang)
+    except quad_semantics.SemanticsError as exc:
+        raise GenerateError('QuadClient semantic model: %s' % exc)
+    model['investigation'] = quad_semantics.investigate(model)
+    report['semantics_model'] = model                 # removed from the report by main(); see --semantics
+    semantic = None if names == 'legacy' else quad_semantics.name_map(model, names)
+    sm = model['summary']
+    report['semantics'] = {
+        'naming_policy': names, 'language': lang,
+        'objects_named_observed': sm['objects_named_observed'], 'objects_named_inferred': sm['objects_named_inferred'],
+        'objects_unnamed': sm['objects_unnamed'], 'names_written': 0 if semantic is None else len(semantic),
+        'relations': dict(sm['relations']), 'findings': dict(sm['findings']),
+        'unresolved_references': len(model['investigation']),
+        'note': 'names only; bindings are taken from the runtime as before. Inferred names are written only with '
+                '--names inferred, under "Recovered (inferred)"'}
     # trans_ko maps tag -> runtime ID; invert to prefer the original source IDs.
     preferred = {}
     for tag, rid in tags.items():
@@ -978,7 +1040,7 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
     else:
         report['problems'].append('no blank Expert 4.4 project given (--blank): the system objects come from the '
                                   'sample template, which lacks those added in later Expert versions')
-    objects = Objects(base_body, records, labels, report, system_body)
+    objects = Objects(base_body, records, labels, report, system_body, semantic)
     reserved = set()
     if qin:
         reserved = set(quad_project.build(qin['client'], qin['plugin_xml'], qin['plugins'], qin['users'], {},
@@ -1011,7 +1073,15 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
                 % (len(missing), missing))
 
     used = [int(l.split('|')[1]) for l in object_lines + base_body if l.split('|')[1].isdigit()]
-    logic = Logic(records, objects, report, (max(used) // 10000 + 1) * 10000)
+    logic_labels = {}
+    if semantic is not None:
+        logic_labels = {
+            'modules': {k: v['name'] for k, v in quad_semantics.load_module_names(expert_root, lang).items() if v.get('name')},
+            'sheets': {str(s['first_instance']): (s['title_inferred'] if names == 'inferred' else s['title'])
+                       for s in model['logic_sheets'] if (s['title_inferred'] if names == 'inferred' else s['title'])},
+            'objects': {rid: e['leaf'] for rid, e in semantic.items()},
+        }
+    logic = Logic(records, objects, report, (max(used) // 10000 + 1) * 10000, logic_labels)
     logic_lines = logic.build()
     report['reconstructed']['logic_blocks'] = len(logic.inst)
     report['reconstructed']['logic_sheets'] = sum(1 for l in logic_lines if l.startswith('20100|'))
@@ -1277,6 +1347,76 @@ def run_self_test():
         rec = rep.get('recovered_logic_modules') or [{}]
         checks.append(('rebuilt logic module marked as candidate', rec[0].get('module') == '9001'
                        and rec[0].get('status') == 'candidate' and rep['logic_module_check']['missing'] == ['9001']))
+        # Naming policies change names only: every binding and the QuadConfig project stay byte-identical.
+        sem_templates, sem_expert = quad_semantics._fixture(tmp / 'sem')
+        (sem_expert / 'dat' / 'logik.dat').write_bytes(b'')
+        client = (b'<project><rooms><floor uid="10" parent="0" txt="Ground"/><room uid="11" id="11" parent="10" '
+                  b'txt="Kitchen" device_group="21"/></rooms><device_groups><device_group id="21" title="">'
+                  b'<device id="100" text="Ceiling light"/></device_group></device_groups><devices>'
+                  b'<device id="100" txt="Ceiling" template="9-1"><connect slot="sw" tag="5003"/>'
+                  b'<connect slot="fb" tag="5003"/><set parameter="par_mode" value="1"/></device></devices></project>')
+        qfiles = {'OPT/QUAD/CLIENT/CLIENT_PROJECT.XML': client, 'OPT/QUAD/SYSTEM/TRANS_KO.TXT': b'5003|3\n',
+                  'OPT/QUAD/SYSTEM/USER_KO.TXT': b'5003|1|1\n',
+                  'OPT/QUAD/SYSTEM/USER_STAMM.TXT': b'"admin"|"pw"|1|1|0|0|0\r\n'}
+        sem_logic = ['5001|9002|2|1|0|0|0', '5002|9002|1|0', '5002|9002|2|0', '5004|9002|1|0|1|1',
+                     '5012|9002|0|""|"EN[1] and EN[2]"|""|1|0|0|0', '6001|1|9002|1|0', '6003|1|1|0|2|3',
+                     '6003|1|2|0|1|"1"', '6004|1|1|4']
+        sem_records = records[:-1] + [_rt_object(4, '2', 1)] + sem_logic
+        (tmp / 'sem.dat').write_bytes(prg_decode.build_prg(sem_records, qfiles))
+        bodies, quads, reps = {}, {}, {}
+        for policy in NAME_POLICIES:
+            reps[policy] = generate(tmp / 'sem.dat', tmp / 'base.hs3', tmp / 'out', 'n' + policy, expert_root=sem_expert,
+                                    templates_dir=sem_templates, names=policy)
+            bodies[policy] = hs3_source.read((tmp / 'out' / ('n%s.hs3' % policy)).read_bytes())[1]
+            qdir = tmp / 'out' / ('n' + policy) / 'quadconfig'
+            quads[policy] = {p.relative_to(qdir).as_posix(): p.read_bytes() for p in qdir.rglob('*') if p.is_file()}
+        name_field = {'11001': 2, '11002': 2, '20100': 4, '20101': 4, '20107': 4, '20109': 4, '20110': 4,
+                      '99999': 2, '99996': 8}
+
+        def masked(body):
+            out = []
+            for l in body:
+                f = l.split('|')
+                if f[0] in name_field and len(f) > name_field[f[0]]:
+                    f[name_field[f[0]]] = '*'
+                out.append('|'.join(f))
+            return out
+        names_of = lambda b: {l.split('|')[1]: l.split('|')[2] for l in b if l.startswith(('11001|', '11002|'))}
+        sheets_of = lambda b: [l.split('|')[4] for l in b if l.startswith('20100|')]
+        checks += [
+            ('naming policies change no binding (HS3 identical outside name fields)',
+             masked(bodies['legacy']) == masked(bodies['observed']) == masked(bodies['inferred'])),
+            ('naming policies leave the QuadConfig project byte-identical',
+             quads['legacy'] == quads['observed'] == quads['inferred']),
+            ('observed policy: object named from its QuadClient function and place',
+             names_of(bodies['observed']).get('5003') ==
+             'Recovered\\QuadClient\\Ground\\Kitchen\\Ceiling light - Switching / Feedback (KO 3, 1/1/1)'),
+            ('observed policy: inferred names are not written',
+             not any('(inferred)' in v for v in names_of(bodies['observed']).values())),
+            ('inferred policy: logic-only object named, marked as inferred',
+             any(v.startswith('Recovered (inferred)\\') for v in names_of(bodies['inferred']).values())),
+            ('legacy policy keeps the v0.2.0 names', names_of(bodies['legacy']).get('5003', '').startswith('Recovered KNX\\1\\')),
+            ('worksheet titled from the objects it reads and writes',
+             sheets_of(bodies['observed'])[0].startswith('Recovered logic\\Ground\\Kitchen\\Ceiling light (group 01)')
+             and sheets_of(bodies['legacy'])[0].startswith('Recovered logic\\Group 01')),
+            ('logic block named by its installed module name',
+             any('Gate AND, 2 Inpt (module 9002)' in l for l in bodies['observed'] if l.startswith('20101|'))),
+            ('semantic summary in the report', reps['observed']['semantics']['objects_named_observed'] == 1
+             and reps['legacy']['semantics']['names_written'] == 0)]
+        # diagram plug-in lines link objects by 'tag' (as QuadConfig's links.xml lists them); archive references
+        # cannot be restored (archives are renumbered) and are reported
+        _, qrep, _ = quad_project.build(b'<project/>', None, {'0-3_248.xml': b'<project><line tag="14668">'
+                                        b'<archiv_hour id="1467603"/></line></project>'}, '"a"|"b"|1|1|0|0|0')
+        qf = quad_project.build(b'<project/>', None, {'0-3_248.xml': b'<project><line tag="14668"/></project>'},
+                                '"a"|"b"|1|1|0|0|0')[0]
+        checks.append(('diagram plug-in object link kept; archive reference reported',
+                       b'<link plugin_id="248" id="14668" type="911001" />' in qf['plugins/links.xml']
+                       and any('archives by source ID' in w for w in qrep['warnings'])))
+        try:
+            generate(tmp / 'in.dat', tmp / 'base.hs3', tmp / 'out', 'nx', names='guess')
+            checks.append(('unknown naming policy refused', False))
+        except GenerateError:
+            checks.append(('unknown naming policy refused', True))
         try:
             generate(tmp / 'in.dat', tmp / 'base.hs3', tmp / 'out', 'ph', placeholders='invent')
             checks.append(('unknown placeholder policy refused', False))
@@ -1302,6 +1442,12 @@ def main(argv=None):
     ap.add_argument('--placeholders', choices=PLACEHOLDER_POLICIES, default='create',
                     help='objects for QuadClient links the program never contained: create neutral placeholders '
                          '(default; QuadConfig needs them) or omit them')
+    ap.add_argument('--names', choices=NAME_POLICIES, default='observed',
+                    help='object, worksheet and block names: from observed QuadClient semantics (default), also from '
+                         'inferred semantics (marked "Recovered (inferred)"), or the v0.2.0 neutral names')
+    ap.add_argument('--lang', default='en', help='language of template and logic-module texts (default %(default)s)')
+    ap.add_argument('--semantics', help='write the QuadClient semantic model (JSON) to this new file; it holds '
+                                        'installation data, keep it local')
     ap.add_argument('--allow-damaged-input', action='store_true',
                     help='generate even if the input fails its integrity checks (reported)')
     ap.add_argument('--allow-unverified-version', action='store_true',
@@ -1312,10 +1458,15 @@ def main(argv=None):
     args = ap.parse_args(argv)
     try:
         report = generate(args.source, args.base, args.out, args.name, args.expert, args.templates, args.blank,
-                          args.allow_damaged_input, args.allow_unverified_version, args.placeholders)
+                          args.allow_damaged_input, args.allow_unverified_version, args.placeholders, args.names,
+                          args.lang)
     except (GenerateError, prg_decode.DecodeError, hs3_source.SourceError, quad_project.QuadError, OSError) as exc:
         print('ERROR:', exc, file=sys.stderr)
         return 1
+    model = report.pop('semantics_model', None)
+    if args.semantics and model is not None:
+        with open(args.semantics, 'x', encoding='utf-8') as fh:
+            json.dump(model, fh, indent=1, ensure_ascii=False)
     text = json.dumps(report, indent=1, ensure_ascii=False)
     if args.report:
         with open(args.report, 'x', encoding='utf-8') as fh:
