@@ -204,7 +204,19 @@ LIBRARY = {
                     '16200|20400|Experiment data archive|100|0|1|0|0',
                     '16201|0|20400|Member A|20005|1|A|0', '16201|0|20400|Member B|20006|1|B|0', DIAGRAM],
         'variants': dict([('name', {'ops': [('set', '25201', 0, 4, 'Other')], 'expect': []})] +
-                         [('f%d' % k, {'ops': [('set', '25201', 0, k, v)]}) for k, v in DIAGRAM_VARIANTS]),
+                         [('f%d' % k, {'ops': [('set', '25201', 0, k, v)]}) for k, v in DIAGRAM_VARIANTS] +
+                         # a line is compiled only with a member; each line k switched on with its own values
+                         [('line%d' % (k + 1), {'ops': [('set', '25201', 0, 16 + 7 * k + 1, '1'),
+                                                        ('set', '25201', 0, 16 + 7 * k + 2, '1'),
+                                                        ('set', '25201', 0, 16 + 7 * k + 3, str(k + 1)),
+                                                        ('set', '25201', 0, 16 + 7 * k + 4, 'Line %d' % (k + 1)),
+                                                        ('set', '25201', 0, 16 + 7 * k + 5, '1'),
+                                                        ('set', '25201', 0, 16 + 7 * k + 6, '1')]})
+                          for k in range(1, 6)] +
+                         [('first_line_off', {'ops': [('set', '25201', 0, 17, '0'), ('set', '25201', 0, 24, '1')]}),
+                          ('f63_0', {'ops': [('set', '25201', 0, 63, '0')]}),
+                          ('f63_9', {'ops': [('set', '25201', 0, 63, '9')]}),
+                          ('f64_0', {'ops': [('set', '25201', 0, 64, '0')]})]),
     },
     'calendar_14020': {
         'description': 'a source 14020 record (name and one number, e.g. a holiday period); runtime 1072',

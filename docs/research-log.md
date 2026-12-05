@@ -359,3 +359,15 @@ Controlled experiment `experiments.py cameras`: a camera, a camera archive on it
 - **IDs.** Cameras keep the source ID that their key `CAM<ID>` names; camera archives keep the one that `TRANS_CAMARCH` or their key `CAMA<ID>` names.
 - Vendor sample benchmark: 17 open findings. Logic, settings, lists and QuadClient registers equal the reference; what remains are the diagrams, the visualisation images, the HomeServer menu visualisation and the `malformed_binding` count read from both files.
 
+### Diagrams
+
+Controlled experiment `experiments.py diagram`: a data archive with two members and one diagram (25201, 99 fields, in the vendor sample's layout with synthetic texts). 78 variants each change one field. The run took about 25 minutes; every compilation took about 21 s.
+
+- **Records.** One diagram compiles to five runtime records with the same number: 8090 (members and flags), 8091 (texts), 8092 (size, time axis, fonts), 8093 (colours) and 8094 (flags).
+- **Colours.** Source decimal 0xBBGGRR becomes runtime hex RRGGBB. Fonts are indices (0 = 6x10, 1 = 6x13).
+- **Lines.** Line 1 is complete (member, text, colour, flags); Expert refuses a diagram whose first line is empty. Lines 2–6 compile only colour and one flag.
+- **Not compiled.** The name, the line labels and several fields change nothing.
+- **Transformations.** Field 63 becomes (value + 1) / 10. Field 6 and field 18 are stored one higher. Field 64 chooses between an own colour and the colour of line 1.
+- **Vendor check.** The vendor sample's diagram is rebuilt from its runtime field for field, except the name. Runtime fields that no source field was seen to change are checked against their fixed value and reported if they differ.
+- Vendor sample benchmark: 8 open findings, all visualisation (QC visu images, HomeServer menu).
+

@@ -87,6 +87,12 @@ RULES_44 = [
          'parameters and size copied, camera -> its runtime number; names not compiled',
          tests=['prg_to_hs3: cameras and camera archives rebuilt; IDs from the keys; mode one lower; user data flag; '
                 'camera command resolved; archive on an unknown camera reported']),
+    rule('diagrams', ['8090', '8091', '8092', '8093', '8094'], ['25201'], 'compiler_confirmed',
+         'experiments.py diagram: one 25201 field per variant (78 variants); the vendor sample diagram is rebuilt '
+         'field for field except its name; line 1 is complete, lines 2-6 compile only colour and flag; colours '
+         'decimal BGR <-> hex RGB; fonts by index (6x10, 6x13 seen)',
+         tests=['prg_to_hs3: diagram rebuilt from 8090-8094: archive, member, colours BGR, size, fonts, flags'],
+         notes='runtime fields no source field changed are checked against their fixed value and reported'),
     rule('objects.ids', ['4000'], ['11001', '11002'], 'round_trip_confirmed',
          'Expert numbers objects in source file order; QuadClient tags reused as source IDs (TRANS_KO)',
          tests=['prg_to_hs3: preferred ID equal to a system ID: no duplicate, reported',
@@ -212,8 +218,6 @@ CATALOGUE_44 = {
     '8017': ('HomeServer menu visualisation', 'function'),
     '8020': ('HomeServer menu visualisation: element commands', 'function'),
     '8037': ('image elements on visualisation pages', 'function'),
-    '8090': ('diagrams', 'function'), '8091': ('diagrams', 'function'), '8092': ('diagrams', 'function'),
-    '8093': ('diagrams', 'function'), '8094': ('diagrams', 'function'),
 }
 
 PROFILES = {

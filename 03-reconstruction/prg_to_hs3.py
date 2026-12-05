@@ -583,6 +583,86 @@ def command_list_lines(model, objects, report, first_id):
     return lines
 
 
+# Diagram (source 25201) <- runtime 8090-8094, measured by experiments.py diagram (one source field per variant;
+# Expert 4.4). Fields not listed keep the layout of the vendor sample; their runtime values are checked below.
+DIAGRAM_FONTS = {'6x10': '0', '6x13': '1'}
+# (font field, colour field) <- (8092 font field, 8092 colour field)
+DIAGRAM_FONT_PAIRS = [(70, 69, 9, 10), (76, 75, 11, 12), (78, 77, 13, 14), (80, 79, 15, 16), (82, 81, 17, 18),
+                      (72, 71, 19, 20), (74, 73, 21, 22)]
+# runtime fields that no source field was seen to change, with the value Expert writes for them
+DIAGRAM_FIXED = {'8090': {k: '0' for k in list(range(5, 10)) + list(range(11, 20)) + list(range(21, 26))},
+                 '8093': {11: '""', 13: '""', 15: '0'}}
+
+
+def rgb_to_bgr(hexrgb):
+    """Runtime colour "RRGGBB" -> source decimal 0xBBGGRR."""
+    h = unq(hexrgb)
+    if not re.match(r'^[0-9A-Fa-f]{6}$', h):
+        raise ValueError(hexrgb)
+    return str(int(h[4:6] + h[2:4] + h[0:2], 16))
+
+
+def diagram_lines(model, archive_ids, report, first_id):
+    """Diagrams of the model -> 25201 lines. archive_ids: runtime archive number -> source ID."""
+    lines = []
+    for n, d in enumerate(model.get('diagrams', [])):
+        g = {c: d[c] for c in ('8090', '8091', '8092', '8093', '8094')}
+        what = 'diagram %s' % d['id']
+        try:
+            f = ['25201', str(first_id + n), '0', '0', 'Recovered diagram %s' % d['id'], '', '0', '60', '1', '%H:%M']
+            f += ['0'] * 6
+            for k in range(6):
+                f += ['L%d' % (k + 1), '0', '0', '0', '', '0', '0']
+            f += ['', '', '', '640', '480', '6', '1', '2', '2'] + ['0'] * 16 + ['16777215', '0', '0', '0', '0', '0', '']
+            f += ['0'] * 9
+            r90, r91, r92, r93, r94 = (g[c] for c in ('8090', '8091', '8092', '8093', '8094'))
+            arch = archive_ids.get(r90[3])
+            if arch is None:
+                report['problems'].append('%s: archive %s is not reconstructed; left out' % (what, r90[3]))
+                continue
+            f[5] = arch
+            f[6] = str(int(r90[2]) - 1)
+            f[7], f[9] = r92[5], unq(r92[6])
+            f[8] = r93[17]
+            f[17], f[18], f[21] = r90[4], str(int(r90[10]) - 1), r90[20]
+            f[19], f[20], f[22] = rgb_to_bgr(r93[5]), unq(r91[6]), r94[9]
+            for k in range(1, 6):              # lines 2-6: only colour and flag are compiled
+                f[16 + 7 * k + 3] = rgb_to_bgr(r93[5 + k])
+                f[16 + 7 * k + 6] = r94[9 + k]
+            f[58], f[59], f[60], f[89] = unq(r91[2]), unq(r91[3]), unq(r91[4]), unq(r91[5])
+            f[61], f[62] = r92[2], r92[3]
+            f[63] = str(int(round(float(r92[4]) * 10)) - 1)
+            f[64] = '1' if r93[14] == '1' else '0'
+            if f[64] == '1':
+                f[84] = rgb_to_bgr(r93[3])
+            f[65], f[66], f[68] = r92[7], r92[8], r93[16]
+            for font_f, col_f, rt_font, rt_col in DIAGRAM_FONT_PAIRS:
+                font = DIAGRAM_FONTS.get(unq(r92[rt_font]))
+                if font is None:
+                    report['problems'].append('%s: font %s has no known source value; the first font is written'
+                                              % (what, r92[rt_font]))
+                    font = '0'
+                f[font_f], f[col_f] = font, rgb_to_bgr(r92[rt_col])
+            f[83] = rgb_to_bgr(r93[2])
+            for k in range(6):
+                f[90 + k] = r94[2 + k]
+            odd = ['8090.%d' % k for k, v in DIAGRAM_FIXED['8090'].items() if len(r90) > k and r90[k] != v]
+            odd += ['8093.%d' % k for k, v in DIAGRAM_FIXED['8093'].items() if len(r93) > k and r93[k] != v]
+            odd += ['8093.12'] if r93[12] != '""' else []
+            if odd:
+                report['problems'].append('%s: runtime fields %s have values no source field was seen to produce; '
+                                          'not reconstructed' % (what, ', '.join(odd)))
+        except (IndexError, ValueError) as exc:
+            report['problems'].append('%s has an unknown form (%s); left out' % (what, exc))
+            continue
+        lines.append('|'.join(f))
+    if lines:
+        report['reconstructed']['diagrams'] = len(lines)
+        report.setdefault('assumptions', []).append('diagrams: names and line labels are not compiled; neutral '
+                                                    'names written')
+    return lines
+
+
 def place_status_entries(body, entries):
     """Status list entries (16401) go right after their list header (16400) and its other records (16403), where
     a project keeps them: Expert compiles 16400, 16403 and 16401 in file order (4110, 4070, 4111)."""
@@ -1369,6 +1449,10 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
     insert_by_code(body, [l for l in arch if not l.startswith('16401|')])
     handled_settings |= handled_arch
     handled_settings |= text_settings(body, records, report)
+    dlines = diagram_lines(model, arch_refs.get('archives', {}), report, (max(used) // 10000 + 6) * 10000)
+    insert_by_code(body, dlines)
+    if model.get('diagrams'):
+        handled_settings |= {'8090', '8091', '8092', '8093', '8094'}
     clines = command_list_lines(model, objects, report, (max(used) // 10000 + 5) * 10000)
     insert_by_code(body, clines)
     handled_settings |= {'8115', '8116', '8117'}
@@ -1858,6 +1942,18 @@ def run_self_test():
                                      '16100|900|Recovered camera archive 1|60000|48|20|CAMA900|CAMA900||110|512000']
                        and cmd == ['20200|7|0|2|900'] and {'1040', '8024'} <= cdone
                        and any('camera 7' in p for p in crep['problems'])))
+        # diagram from 8090-8094 (experiments.py diagram), synthetic values
+        drt = ['8090|1|1|1|2|0|0|0|0|0|1' + '|0' * 15, '8091|1|"t1"|""|""|""|"Line one"|""|""|""|""|""',
+               '8092|1|800|600|0.7|60|"%H:%M"|2|2' + '|"6x13"|"010000"' + '|"6x10"|"000000"' * 6,
+               '8093|1|"FFFFFF"|"000000"|"FF8080"|"FF8080"|"0080FF"|"00C400"|"C000C0"|"C08040"|"FFFF80"|""|""|""|1|0|0|1',
+               '8094|1|0|0|0|0|0|0|1|1|0|0|0|0|0']
+        drep = {'problems': [], 'reconstructed': {}}
+        dl = diagram_lines(project_model.read(drt), {'1': '777'}, drep, 900)[0].split('|')
+        checks.append(('diagram rebuilt from 8090-8094: archive, member, colours BGR, size, fonts, flags',
+                       len(dl) == 99 and dl[5] == '777' and dl[17] == '2' and dl[19] == '8421631'
+                       and dl[20] == 'Line one' and dl[58] == 't1' and dl[61:64] == ['800', '600', '6']
+                       and dl[70] == '1' and dl[69] == '1' and dl[22] == '1' and dl[83] == '16777215'
+                       and drep['problems'] == []))
         # sequences and archives keep the source ID their QuadClient register names, unless it is taken
         reg = quad_source_ids({QC + 'SYSTEM/TRANS_SEQUENZ.TXT': b'1280|7\r\n900|8\r\n'}, 'TRANS_SEQUENZ')
         ids = SourceIds(60000, {900}, reg)

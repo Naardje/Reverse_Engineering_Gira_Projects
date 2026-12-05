@@ -56,7 +56,7 @@ See [benchmark results](#measured) below. Results that come from the vendor samp
 
 | Corpus | Reference | Level | Generated | Expert check | Compiled | Audit (step 04) |
 | --- | --- | --- | --- | --- | --- | --- |
-| Vendor sample project (German, Expert 4.4) | compiled | **L1 reconstructed** | passed | 0 errors | passed, structure verified | 17 open findings |
+| Vendor sample project (German, Expert 4.4) | compiled | **L1 reconstructed** | passed | 0 errors | passed, structure verified | 8 open findings |
 
 Third-party demonstration projects: none in the corpus yet. The Gira partner downloads need a Mein Gira login, and the forum download host is not reachable from the test environment. Each user can add them locally with `benchmark.py add`.
 
@@ -69,6 +69,8 @@ Third-party demonstration projects: none in the corpus yet. The Gira partner dow
 5. **Single settings.** The status slots (10002 from 4005, by a measured slot table), the source 14020 records (runtime 1072), the design title (8012, from the project's own `client.hsc`) and the file order of the status list (16400, 16403, 16401) now match the reference. Controlled experiments: `experiments.py system_roles`, `calendar_14020`.
 6. **Command lists.** Command lists (source 14030/14031/14032, runtime 8115/8116/8117) are rebuilt. A command in a list is laid out as a logic command. Controlled experiment: `experiments.py command_list`. Lists that QuadConfig generates itself are left to QuadConfig.
 7. **Cameras.** Cameras (source 15000, runtime 1040), camera archives (16100, 8024) and logic commands that store a camera image are rebuilt. Camera archives keep the source ID that `TRANS_CAMARCH` names. Controlled experiment: `experiments.py cameras`. Logic and the QuadClient registers now match the reference completely.
+8. **Diagrams.** Diagrams (source 25201, runtime 8090–8094) are rebuilt. On the vendor sample the rebuilt record equals the original field for field, except the name, which is not compiled. Controlled experiment: `experiments.py diagram` (78 variants, one field each).
+9. **Decoder.** Step 02 reported logic commands with six fields (valueless commands, archive and camera commands) as `malformed_binding`. It now reads the target class.
 
 **Open for L2** (step 04 against `reference.hst`):
 
@@ -76,8 +78,6 @@ Third-party demonstration projects: none in the corpus yet. The Gira partner dow
 | --- | --- | --- |
 | HomeServer menu visualisation | 8014, 8017, 8020, 8021, 8022 | Menu pages, elements and element commands are not rebuilt |
 | Visualisation images | 8037, 8038 | Image elements on visualisation pages |
-| Diagrams | 8090–8094 | Not rebuilt |
 | Archive members | — | 42 visualisation images only in the reference (see visualisation) |
-| Source problems | — | `malformed_binding` read in both files (25 each); probably an audit artefact, still to be checked |
 
 The independent comparison with the original HS3 shows the same picture: objects, datatypes, logic modules, lists, archives and settings are rebuilt, while the source families of the HomeServer menu visualisation (12001, 12101), cameras (16100), diagrams and image elements (18002, 18004) are not.

@@ -1,0 +1,1757 @@
+{
+ "experiment": "diagram",
+ "description": "a data archive with two members and a diagram (25201, layout of the vendor sample with synthetic texts) whose first line shows member 2; each variant changes one diagram field; runtime 8090-8094",
+ "expert_version": "4.4",
+ "rules": [
+  "diagrams"
+ ],
+ "records": [
+  "11001|20005|Experiment\\Object 20005|8|0|0|2147483647|0||X20005|X20005|||1||0|0|0|1|0|0|0|0",
+  "11001|20006|Experiment\\Object 20006|8|0|0|2147483647|0||X20006|X20006|||1||0|0|0|1|0|0|0|0",
+  "16200|20400|Experiment data archive|100|0|1|0|0",
+  "16201|0|20400|Member A|20005|1|A|0",
+  "16201|0|20400|Member B|20006|1|B|0",
+  "25201|20500|0|0|Diagram|20400|0|60|1|%H:%M|0|0|0|0|0|0|L1|2|0|8421631|Line one|0|0|L2|0|0|16744448||0|0|L3|0|0|50176||0|0|L4|0|0|12583104||0|0|L5|0|0|4227264||0|0|L6|0|0|8454143||0|0||||640|480|6|1|2|2|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|16777215|0|0|0|0|0||0|0|0|0|0|0|0|0|0"
+ ],
+ "base_ok": true,
+ "variants": {
+  "name": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     4,
+     "Other"
+    ]
+   ],
+   "verdict": "confirmed",
+   "changes": []
+  },
+  "f2": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     2,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": []
+  },
+  "f3": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     3,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": []
+  },
+  "f6": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     6,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8090",
+     "row": 0,
+     "rows": 1,
+     "field": 2,
+     "base": "1",
+     "variant": "2"
+    }
+   ]
+  },
+  "f7": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     7,
+     "30"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8092",
+     "row": 0,
+     "rows": 1,
+     "field": 5,
+     "base": "60",
+     "variant": "30"
+    }
+   ]
+  },
+  "f8": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     8,
+     "2"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8093",
+     "row": 0,
+     "rows": 1,
+     "field": 17,
+     "base": "1",
+     "variant": "2"
+    }
+   ]
+  },
+  "f9": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     9,
+     "%H"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8092",
+     "row": 0,
+     "rows": 1,
+     "field": 6,
+     "base": "\"%H:%M\"",
+     "variant": "\"%H\""
+    }
+   ]
+  },
+  "f10": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     10,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": []
+  },
+  "f11": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     11,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": []
+  },
+  "f12": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     12,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": []
+  },
+  "f13": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     13,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": []
+  },
+  "f14": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     14,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": []
+  },
+  "f15": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     15,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": []
+  },
+  "f16": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     16,
+     "LX"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": []
+  },
+  "f17": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     17,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8090",
+     "row": 0,
+     "rows": 1,
+     "field": 4,
+     "base": "2",
+     "variant": "1"
+    }
+   ]
+  },
+  "f18": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     18,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8090",
+     "row": 0,
+     "rows": 1,
+     "field": 10,
+     "base": "1",
+     "variant": "2"
+    }
+   ]
+  },
+  "f19": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     19,
+     "255"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8093",
+     "row": 0,
+     "rows": 1,
+     "field": 4,
+     "base": "\"FF8080\"",
+     "variant": "\"FF0000\""
+    },
+    {
+     "code": "8093",
+     "row": 0,
+     "rows": 1,
+     "field": 5,
+     "base": "\"FF8080\"",
+     "variant": "\"FF0000\""
+    }
+   ]
+  },
+  "f20": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     20,
+     "Changed"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8091",
+     "row": 0,
+     "rows": 1,
+     "field": 6,
+     "base": "\"Line one\"",
+     "variant": "\"Changed\""
+    }
+   ]
+  },
+  "f21": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     21,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8090",
+     "row": 0,
+     "rows": 1,
+     "field": 20,
+     "base": "0",
+     "variant": "1"
+    }
+   ]
+  },
+  "f22": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     22,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8094",
+     "row": 0,
+     "rows": 1,
+     "field": 8,
+     "base": "0",
+     "variant": "1"
+    },
+    {
+     "code": "8094",
+     "row": 0,
+     "rows": 1,
+     "field": 9,
+     "base": "0",
+     "variant": "1"
+    }
+   ]
+  },
+  "f23": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     23,
+     "LY"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": []
+  },
+  "f24": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     24,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": []
+  },
+  "f25": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     25,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": []
+  },
+  "f27": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     27,
+     "Two"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": []
+  },
+  "f28": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     28,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": []
+  },
+  "f29": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     29,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8094",
+     "row": 0,
+     "rows": 1,
+     "field": 10,
+     "base": "0",
+     "variant": "1"
+    }
+   ]
+  },
+  "f52": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     52,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": []
+  },
+  "f55": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     55,
+     "Six"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": []
+  },
+  "f58": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     58,
+     "x"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8091",
+     "row": 0,
+     "rows": 1,
+     "field": 2,
+     "base": "\"\"",
+     "variant": "\"x\""
+    }
+   ]
+  },
+  "f59": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     59,
+     "y"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8091",
+     "row": 0,
+     "rows": 1,
+     "field": 3,
+     "base": "\"\"",
+     "variant": "\"y\""
+    }
+   ]
+  },
+  "f60": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     60,
+     "z"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8091",
+     "row": 0,
+     "rows": 1,
+     "field": 4,
+     "base": "\"\"",
+     "variant": "\"z\""
+    }
+   ]
+  },
+  "f61": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     61,
+     "800"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8092",
+     "row": 0,
+     "rows": 1,
+     "field": 2,
+     "base": "640",
+     "variant": "800"
+    }
+   ]
+  },
+  "f62": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     62,
+     "600"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8092",
+     "row": 0,
+     "rows": 1,
+     "field": 3,
+     "base": "480",
+     "variant": "600"
+    }
+   ]
+  },
+  "f63": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     63,
+     "7"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8092",
+     "row": 0,
+     "rows": 1,
+     "field": 4,
+     "base": "0.7",
+     "variant": "0.8"
+    }
+   ]
+  },
+  "f64": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     64,
+     "2"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8093",
+     "row": 0,
+     "rows": 1,
+     "field": 14,
+     "base": "1",
+     "variant": "0"
+    }
+   ]
+  },
+  "f65": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     65,
+     "3"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8092",
+     "row": 0,
+     "rows": 1,
+     "field": 7,
+     "base": "2",
+     "variant": "3"
+    }
+   ]
+  },
+  "f66": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     66,
+     "3"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8092",
+     "row": 0,
+     "rows": 1,
+     "field": 8,
+     "base": "2",
+     "variant": "3"
+    }
+   ]
+  },
+  "f67": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     67,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": []
+  },
+  "f68": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     68,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8093",
+     "row": 0,
+     "rows": 1,
+     "field": 16,
+     "base": "0",
+     "variant": "1"
+    }
+   ]
+  },
+  "f69": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     69,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8092",
+     "row": 0,
+     "rows": 1,
+     "field": 10,
+     "base": "\"000000\"",
+     "variant": "\"010000\""
+    }
+   ]
+  },
+  "f70": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     70,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8092",
+     "row": 0,
+     "rows": 1,
+     "field": 9,
+     "base": "\"6x10\"",
+     "variant": "\"6x13\""
+    }
+   ]
+  },
+  "f71": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     71,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8092",
+     "row": 0,
+     "rows": 1,
+     "field": 20,
+     "base": "\"000000\"",
+     "variant": "\"010000\""
+    }
+   ]
+  },
+  "f72": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     72,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8092",
+     "row": 0,
+     "rows": 1,
+     "field": 19,
+     "base": "\"6x10\"",
+     "variant": "\"6x13\""
+    }
+   ]
+  },
+  "f73": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     73,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8092",
+     "row": 0,
+     "rows": 1,
+     "field": 22,
+     "base": "\"000000\"",
+     "variant": "\"010000\""
+    }
+   ]
+  },
+  "f74": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     74,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8092",
+     "row": 0,
+     "rows": 1,
+     "field": 21,
+     "base": "\"6x10\"",
+     "variant": "\"6x13\""
+    }
+   ]
+  },
+  "f75": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     75,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8092",
+     "row": 0,
+     "rows": 1,
+     "field": 12,
+     "base": "\"000000\"",
+     "variant": "\"010000\""
+    }
+   ]
+  },
+  "f76": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     76,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8092",
+     "row": 0,
+     "rows": 1,
+     "field": 11,
+     "base": "\"6x10\"",
+     "variant": "\"6x13\""
+    }
+   ]
+  },
+  "f77": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     77,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8092",
+     "row": 0,
+     "rows": 1,
+     "field": 14,
+     "base": "\"000000\"",
+     "variant": "\"010000\""
+    }
+   ]
+  },
+  "f78": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     78,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8092",
+     "row": 0,
+     "rows": 1,
+     "field": 13,
+     "base": "\"6x10\"",
+     "variant": "\"6x13\""
+    }
+   ]
+  },
+  "f79": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     79,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8092",
+     "row": 0,
+     "rows": 1,
+     "field": 16,
+     "base": "\"000000\"",
+     "variant": "\"010000\""
+    }
+   ]
+  },
+  "f80": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     80,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8092",
+     "row": 0,
+     "rows": 1,
+     "field": 15,
+     "base": "\"6x10\"",
+     "variant": "\"6x13\""
+    }
+   ]
+  },
+  "f81": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     81,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8092",
+     "row": 0,
+     "rows": 1,
+     "field": 18,
+     "base": "\"000000\"",
+     "variant": "\"010000\""
+    }
+   ]
+  },
+  "f82": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     82,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8092",
+     "row": 0,
+     "rows": 1,
+     "field": 17,
+     "base": "\"6x10\"",
+     "variant": "\"6x13\""
+    }
+   ]
+  },
+  "f83": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     83,
+     "0"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8093",
+     "row": 0,
+     "rows": 1,
+     "field": 2,
+     "base": "\"FFFFFF\"",
+     "variant": "\"000000\""
+    }
+   ]
+  },
+  "f84": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     84,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8093",
+     "row": 0,
+     "rows": 1,
+     "field": 3,
+     "base": "\"000000\"",
+     "variant": "\"010000\""
+    }
+   ]
+  },
+  "f85": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     85,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": []
+  },
+  "f86": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     86,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": []
+  },
+  "f87": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     87,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": []
+  },
+  "f88": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     88,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": []
+  },
+  "f89": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     89,
+     "w"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8091",
+     "row": 0,
+     "rows": 1,
+     "field": 5,
+     "base": "\"\"",
+     "variant": "\"w\""
+    }
+   ]
+  },
+  "f90": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     90,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8094",
+     "row": 0,
+     "rows": 1,
+     "field": 2,
+     "base": "0",
+     "variant": "1"
+    }
+   ]
+  },
+  "f91": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     91,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8094",
+     "row": 0,
+     "rows": 1,
+     "field": 3,
+     "base": "0",
+     "variant": "1"
+    }
+   ]
+  },
+  "f92": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     92,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8094",
+     "row": 0,
+     "rows": 1,
+     "field": 4,
+     "base": "0",
+     "variant": "1"
+    }
+   ]
+  },
+  "f93": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     93,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8094",
+     "row": 0,
+     "rows": 1,
+     "field": 5,
+     "base": "0",
+     "variant": "1"
+    }
+   ]
+  },
+  "f94": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     94,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8094",
+     "row": 0,
+     "rows": 1,
+     "field": 6,
+     "base": "0",
+     "variant": "1"
+    }
+   ]
+  },
+  "f95": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     95,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8094",
+     "row": 0,
+     "rows": 1,
+     "field": 7,
+     "base": "0",
+     "variant": "1"
+    }
+   ]
+  },
+  "f96": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     96,
+     "1"
+    ]
+   ],
+   "verdict": "not compiled",
+   "error": "transfer dialog did not open; messages: []\nExpert project check: 1 error(s)\n  - Ungültiger Abstand des X-Rasters eingeben. Der Mindestwert liegt bei 1 Minute.  [Diagram]"
+  },
+  "f97": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     97,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8093",
+     "row": 0,
+     "rows": 1,
+     "field": 12,
+     "base": "\"\"",
+     "variant": "\"000000\""
+    }
+   ]
+  },
+  "f98": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     98,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": []
+  },
+  "line2": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     24,
+     "1"
+    ],
+    [
+     "set",
+     "25201",
+     0,
+     25,
+     "1"
+    ],
+    [
+     "set",
+     "25201",
+     0,
+     26,
+     "2"
+    ],
+    [
+     "set",
+     "25201",
+     0,
+     27,
+     "Line 2"
+    ],
+    [
+     "set",
+     "25201",
+     0,
+     28,
+     "1"
+    ],
+    [
+     "set",
+     "25201",
+     0,
+     29,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8093",
+     "row": 0,
+     "rows": 1,
+     "field": 6,
+     "base": "\"0080FF\"",
+     "variant": "\"020000\""
+    },
+    {
+     "code": "8094",
+     "row": 0,
+     "rows": 1,
+     "field": 10,
+     "base": "0",
+     "variant": "1"
+    }
+   ]
+  },
+  "line3": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     31,
+     "1"
+    ],
+    [
+     "set",
+     "25201",
+     0,
+     32,
+     "1"
+    ],
+    [
+     "set",
+     "25201",
+     0,
+     33,
+     "3"
+    ],
+    [
+     "set",
+     "25201",
+     0,
+     34,
+     "Line 3"
+    ],
+    [
+     "set",
+     "25201",
+     0,
+     35,
+     "1"
+    ],
+    [
+     "set",
+     "25201",
+     0,
+     36,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8093",
+     "row": 0,
+     "rows": 1,
+     "field": 7,
+     "base": "\"00C400\"",
+     "variant": "\"030000\""
+    },
+    {
+     "code": "8094",
+     "row": 0,
+     "rows": 1,
+     "field": 11,
+     "base": "0",
+     "variant": "1"
+    }
+   ]
+  },
+  "line4": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     38,
+     "1"
+    ],
+    [
+     "set",
+     "25201",
+     0,
+     39,
+     "1"
+    ],
+    [
+     "set",
+     "25201",
+     0,
+     40,
+     "4"
+    ],
+    [
+     "set",
+     "25201",
+     0,
+     41,
+     "Line 4"
+    ],
+    [
+     "set",
+     "25201",
+     0,
+     42,
+     "1"
+    ],
+    [
+     "set",
+     "25201",
+     0,
+     43,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8093",
+     "row": 0,
+     "rows": 1,
+     "field": 8,
+     "base": "\"C000C0\"",
+     "variant": "\"040000\""
+    },
+    {
+     "code": "8094",
+     "row": 0,
+     "rows": 1,
+     "field": 12,
+     "base": "0",
+     "variant": "1"
+    }
+   ]
+  },
+  "line5": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     45,
+     "1"
+    ],
+    [
+     "set",
+     "25201",
+     0,
+     46,
+     "1"
+    ],
+    [
+     "set",
+     "25201",
+     0,
+     47,
+     "5"
+    ],
+    [
+     "set",
+     "25201",
+     0,
+     48,
+     "Line 5"
+    ],
+    [
+     "set",
+     "25201",
+     0,
+     49,
+     "1"
+    ],
+    [
+     "set",
+     "25201",
+     0,
+     50,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8093",
+     "row": 0,
+     "rows": 1,
+     "field": 9,
+     "base": "\"C08040\"",
+     "variant": "\"050000\""
+    },
+    {
+     "code": "8094",
+     "row": 0,
+     "rows": 1,
+     "field": 13,
+     "base": "0",
+     "variant": "1"
+    }
+   ]
+  },
+  "line6": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     52,
+     "1"
+    ],
+    [
+     "set",
+     "25201",
+     0,
+     53,
+     "1"
+    ],
+    [
+     "set",
+     "25201",
+     0,
+     54,
+     "6"
+    ],
+    [
+     "set",
+     "25201",
+     0,
+     55,
+     "Line 6"
+    ],
+    [
+     "set",
+     "25201",
+     0,
+     56,
+     "1"
+    ],
+    [
+     "set",
+     "25201",
+     0,
+     57,
+     "1"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8093",
+     "row": 0,
+     "rows": 1,
+     "field": 10,
+     "base": "\"FFFF80\"",
+     "variant": "\"060000\""
+    },
+    {
+     "code": "8094",
+     "row": 0,
+     "rows": 1,
+     "field": 14,
+     "base": "0",
+     "variant": "1"
+    }
+   ]
+  },
+  "first_line_off": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     17,
+     "0"
+    ],
+    [
+     "set",
+     "25201",
+     0,
+     24,
+     "1"
+    ]
+   ],
+   "verdict": "not compiled",
+   "error": "transfer dialog did not open; messages: []\nExpert project check: 1 error(s)\n  - Die erste Linie eines Diagramms muss belegt sein.  [Diagram]"
+  },
+  "f63_0": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     63,
+     "0"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8092",
+     "row": 0,
+     "rows": 1,
+     "field": 4,
+     "base": "0.7",
+     "variant": "0.1"
+    }
+   ]
+  },
+  "f63_9": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     63,
+     "9"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8092",
+     "row": 0,
+     "rows": 1,
+     "field": 4,
+     "base": "0.7",
+     "variant": "1.0"
+    }
+   ]
+  },
+  "f64_0": {
+   "ops": [
+    [
+     "set",
+     "25201",
+     0,
+     64,
+     "0"
+    ]
+   ],
+   "verdict": "observed",
+   "changes": [
+    {
+     "code": "8093",
+     "row": 0,
+     "rows": 1,
+     "field": 3,
+     "base": "\"000000\"",
+     "variant": "\"FF8080\""
+    },
+    {
+     "code": "8093",
+     "row": 0,
+     "rows": 1,
+     "field": 14,
+     "base": "1",
+     "variant": "0"
+    }
+   ]
+  }
+ },
+ "seconds": 1514
+}
