@@ -305,8 +305,8 @@ def start_page(base_body):
 def user_lines(model, page_id, first_id, report, tables=None):
     """HomeServer users (runtime 8005) -> source 13001, with the template's start page.
 
-    Names, password, PIN and the permission flags are restored. Two runtime flags (8005 last field and 8013
-    field 7) follow from no user field and come out as Expert sets them."""
+    Names, password, PIN and the permission flags are restored. Runtime 8005 field 24 follows from source
+    field 21; 8013 field 7 follows from no known user field and comes out as Expert sets it."""
     rows = model['hs_users']
     if not rows:
         return []
@@ -327,7 +327,7 @@ def user_lines(model, page_id, first_id, report, tables=None):
         for rt, src in (tables or DEFAULT_TABLES)['user_fields'].items():
             f[src] = u['fields_44'][str(rt)]
         f[25] = pin
-        f[30] = '2'                                       # start point: visu page
+        f[30] = '2' if page_id != '0' else '0'            # start point: visu page, or none
         f[31] = page_id
         out.append('|'.join(f))
     report['reconstructed']['hs_users'] = len(out)
@@ -743,8 +743,23 @@ def apply_settings(body, records, objects, report, expert_root):
     if r and _set(body, '10031', {5: '1', 6: unq(r[1]), 7: unq(r[2]), 8: unq(r[3])}, report, 'IP interface'):
         done.add('8119')
     r = one('8180')
-    if r and _set(body, '10044', {5: '1', 6: unq(r[1])}, report, 'object gateway'):
-        done.add('8180')
+    if r:
+        vals = {5: '1', 6: unq(r[1])}
+        # the address entries: five groups [flag, three texts] from 10044 field 9 on; runtime fields 2-16 hold the
+        # texts of the entries whose flag is set (two independent vendor projects). Fields 7, 8 and 29 were 1 in
+        # both and are written so when an entry is set.
+        groups = [[unq(r[2 + 3 * g + k]) if len(r) > 2 + 3 * g + k else '' for k in range(3)] for g in range(5)]
+        if any(any(t) for t in groups):
+            # address entries only when present; without them the template line keeps its own length
+            for g, texts in enumerate(groups):
+                vals[9 + 4 * g] = '1' if any(texts) else '0'
+                for k in range(3):
+                    vals[10 + 4 * g + k] = texts[k]
+            vals.update({7: '1', 8: '1', 29: '1'})
+            report['assumptions'].append('object gateway: 10044 fields 7, 8 and 29 written as 1 (both vendor projects '
+                                         'with address entries have them so; not compiled into the runtime)')
+        if _set(body, '10044', vals, report, 'object gateway'):
+            done.add('8180')
     r = one('8220')
     if r:
         st = [objects.src_of_rt.get(r[1]), objects.src_of_rt.get(r[2])]
@@ -1290,6 +1305,13 @@ def status_slot_line(template, slots, src_of_rt, existing, report):
 def apply_design(body, records, files, report, expert_root, first_id, objects, design_dirs=()):
     """Rebuild the visualisation design from the runtime (see visu_design.py). Returns (body, handled codes,
     (installed design folder, design name, extra image files) or None)."""
+    if not any(l.startswith('8012|') for l in records):
+        # no design compiled: the template's design records would add a design the original does not have
+        before = len(body)
+        body = [l for l in body if l.split('|', 1)[0] not in visu_design.DESIGN_RECORDS]
+        report['assumptions'].append('the input has no visualisation design (no 8012); the template design was '
+                                     'removed (%d records)' % (before - len(body)))
+        return body, set(), None
     det = visu_design.detect(records, expert_root, design_dirs) if expert_root else None
     if det is None:
         if any(l.startswith('8012|') for l in records):
@@ -1640,9 +1662,17 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
 
     kept = [l for l in base_body if l.split('|', 1)[0] not in SAMPLE_CONTENT]
     page, background = start_page(base_body)
-    users = user_lines(model, page.split('|')[1] if page else None, net_next_id(net, logic), report, tables)
-    if users:
+    no_visu = not any(l.startswith(('8012|', '8036|')) for l in records)
+    if no_visu:
+        # a program without design and visualisation pages (a vendor project compiles so): users start nowhere
+        # (13001 start point 0) and the template's page is not taken over
+        page = background = None
+    users = user_lines(model, '0' if no_visu else page.split('|')[1] if page else None, net_next_id(net, logic),
+                       report, tables)
+    if users and page:
         kept += [page, background] + users
+    elif users:
+        kept += users
     used = [int(l.split('|')[1]) for l in object_lines + logic_lines + net + users if l.split('|')[1].isdigit()]
     # Source IDs in use; sequences and archives keep the original IDs the QuadClient registers name, if free.
     taken = set(used) | {int(l.split('|')[1]) for l in kept if hs3_source.is_record(l) and l.split('|')[1].isdigit()}
@@ -2192,6 +2222,20 @@ def run_self_test():
                        place_status_entries(['16400|82|S', '16403|83|82|x', '16600|1', '11001|5'],
                                             ['16401|0|82|a', '16401|0|82|b'])
                        == ['16400|82|S', '16403|83|82|x', '16401|0|82|a', '16401|0|82|b', '16600|1', '11001|5']))
+        # object gateway address entries (two independent vendor projects) and an input without a design
+        grep_ = {'problems': [], 'assumptions': [], 'reconstructed': {}}
+        gbody = ['10044|0|0|0||0|7003||']
+        gdone = apply_settings(gbody, ['8180|7003|"192.0.2.1"|"192.0.2.2"|"123"' + '|""' * 12],
+                               type('O', (), {'src_of_rt': {}, 'tables': DEFAULT_TABLES})(), grep_, None)
+        gf = gbody[0].split('|')
+        nodes = apply_design(['10005|x', '17101|y', '11001|5'], [], {}, grep_, None, 0, None)[0]
+        nouser = user_lines({'hs_users': project_model.read(['8005|1|"a"|"a"|"a"|1|0|1|300|0|0|1|1|0|1|0|0|0|"1"|1|0|1|1|1|0'])['hs_users']},
+                            '0', 500, grep_)
+        checks.append(('object gateway entries rebuilt; no design in the input removes the template design and '
+                       'users get no start page',
+                       '8180' in gdone and gf[5] == '1' and gf[9:14] == ['1', '192.0.2.1', '192.0.2.2', '123', '0']
+                       and gf[7] == gf[8] == gf[29] == '1'
+                       and nodes == ['11001|5'] and len(nouser) == 1 and nouser[0].split('|')[30:32] == ['0', '0']))
         # every content family a mapping rule writes is first removed from the template, so a template that holds
         # such content (an IP telegram, a camera, ...) cannot leave duplicates; settings (10xxx), the status list and
         # the design/visu families are replaced in place by their own code

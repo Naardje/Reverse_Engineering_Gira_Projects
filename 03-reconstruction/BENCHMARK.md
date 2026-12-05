@@ -58,12 +58,14 @@ See [benchmark results](#measured) below. Results that come from the vendor samp
 | --- | --- | --- | --- | --- | --- | --- |
 | Vendor sample project (German, Expert 4.4) | compiled | **L1 reconstructed** | passed | 0 errors | passed, structure verified | 8 open findings |
 | Demo project A (published by the vendor, 2011, about 50 objects) — HST only | compiled | **L1 reconstructed** | passed | 0 errors | passed, structure verified | 26 open findings |
-| Demo project A — with its design folder supplied (`--supplied`) | compiled | **L1 reconstructed** | passed | 0 errors | passed, structure verified | 16 open findings |
+| Demo project A — with its design folder supplied (`--supplied`) | compiled | **L1 reconstructed** | passed | 0 errors | passed, structure verified | 14 open findings (4 of them decoder notices identical on both sides) |
 | Demo project B (published by the vendor, 2010, QuadClient plug-in demo) | **not compiled** | research case | — | — | — | — |
+| Demo project C (publicly downloadable from the vendor, 2018, URL endpoint demo, made with Expert 4.7), prepared with three settings | compiled | **L1 reconstructed** | passed | 0 errors | passed, structure verified | 5 open findings (1 archive member, 4 decoder notices identical on both sides) |
 
 The two demonstration projects were published by the vendor. They stay on the test machine and only these counts are published. They are independent of the generator's template.
 
 - **Demo project A** uses a design that Expert 4.4 does not install. It is the first case for the needs list (`prg_to_hs3.py --needs`). From the HST alone the generator keeps the template design, so the design and visualisation records differ. With the project's design folder supplied, they match except for the visualisation elements still open for L2.
+- **Demo project C** is a public download (no login). As published, the original does not pass Expert 4.4's check: three settings are deliberately left blank (the object gateway is disabled, there is no administrator password, the web server port is not valid). A copy with only those three settings filled is the corpus input; its project content is unchanged.
 - **Demo project B** does not compile even as the original: Expert 4.4's check reports an error in the QuadClient configuration ("Die Konfiguration für den QuadClient enthält Fehler"). Its QuadConfig project comes from an older QuadConfig version. It is kept as a research case.
 
 The first run of demo project A found 40 findings and these gaps, now fixed:
@@ -85,6 +87,13 @@ The first run of demo project A found 40 findings and these gaps, now fixed:
 8. **Diagrams.** Diagrams (source 25201, runtime 8090–8094) are rebuilt. On the vendor sample the rebuilt record equals the original field for field, except the name, which is not compiled. Controlled experiment: `experiments.py diagram` (78 variants, one field each).
 9. **Decoder.** Step 02 reported logic commands with six fields (valueless commands, archive and camera commands) as `malformed_binding`. It now reads the target class.
 10. **Demo project A.** System and internal objects with a group address, IP telegrams (source 22500/22501 and 22000/22004, runtime 8140/8141 and 8150/8151), and commands and list entries that send a telegram or run a list. Controlled experiment: `experiments.py ip_telegram` (40 variants).
+12. **Demo project C.** Four gaps, now fixed:
+    - A program without a visualisation design (no 8012) got the template design. The template design is now removed, and users get start point 0.
+    - Internet access mode 5 (runtime) ↔ source value 7.
+    - The object gateway's address entries (runtime 8180 fields 2–16 ↔ source 10044, one flag and three texts per entry). They are written only when present.
+    - User field 8005.24 ↔ source 13001 field 21.
+
+    Results: 24 findings on the first run, 5 now.
 11. **What the input needs.** `prg_to_hs3.py --needs` lists the design and the logic modules that the installation lacks. `--design-dir` and `--hsl-dir` take them from the user before conversion.
 
 **Open for L2** (step 04 against `reference.hst`):

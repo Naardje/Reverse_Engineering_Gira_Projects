@@ -408,3 +408,17 @@ See [audit-tool03-generic.md](audit-tool03-generic.md).
 - **Template cleanup.** The IP telegram families were not removed from the template before being rebuilt. This is fixed, and an invariant test now covers every content family.
 - **Verdict.** Generic for Expert 4.4 projects within the families seen so far. It is not yet generic for the HomeServer menu visualisation, QuadClient image elements, an unsupplied custom design, other Expert versions, or families no corpus project has shown.
 
+
+### Demo project C: a public vendor project as an independent test
+
+- **Source.** The vendor's download area publishes a URL endpoint demo project without a login (Expert 4.7, 2018). The other sample projects in that area need a vendor account; they are not used here. Repositories with Expert projects were not found: public repositories hold logic modules only.
+- **Preparation.** As published, the original does not pass Expert 4.4's check, because three settings are left blank on purpose. A local copy has only these settings filled: object gateway on, an administrator password, a valid web server port. Nothing else is changed.
+- **Gaps found and fixed:**
+  - **No design.** A program without 8012 got the template design. The template design records are now removed, and users get start point 0 with no start page.
+  - **Internet access.** Runtime value 5 ↔ source value 7.
+  - **Object gateway entries.** Runtime 8180 fields 2–16 hold five entries of three texts. They map to source 10044 from field 9: per entry one flag (fields 9, 13, 17, 21, 25) and three texts. Fields 7, 8 and 29 are 1 in both vendor projects with entries. Without entries, the template line is kept.
+  - **User field.** Runtime 8005 field 24 ↔ source 13001 field 21. On the real installation, 8005 is now equal too.
+- **Results.**
+  - Demo project C: 24 → 5 findings. One archive member differs; the other 4 are decoder notices identical on both sides.
+  - Demo project A with its design supplied: 16 → 14.
+  - Real installation: 3 findings (8013 field 7 and the intended placeholders) plus 4 logic instance keys, unjudged.

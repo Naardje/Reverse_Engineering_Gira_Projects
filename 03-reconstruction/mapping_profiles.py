@@ -156,10 +156,13 @@ RULES_44 = [
          'language texts by position; refresh rates with fields 10/11 swapped (%s)' % FN),
     rule('network', ['8007', '4047'], ['10006'], 'compiler_confirmed', 'controlled recompilation (%s, settings)' % FN),
     rule('network.internet_access', ['8007'], ['10006'], 'observed',
-         'only runtime 3 <-> source 6 (router, permanent connection) seen; other values are reported'),
+         'runtime 3 <-> source 6 (router, permanent connection) in the reference projects; runtime 5 <-> source 7 '
+         'in an independent vendor project compiled by Expert 4.4; other values are reported'),
     rule('settings.time_server', ['4048'], ['10010'], 'compiler_confirmed', '%s, settings' % FN),
     rule('settings.ip_interface', ['8119'], ['10031'], 'compiler_confirmed', '%s, settings' % FN),
-    rule('settings.object_gateway', ['8180'], ['10044'], 'compiler_confirmed', 'V4 (%s)' % FN),
+    rule('settings.object_gateway', ['8180'], ['10044'], 'compiler_confirmed', 'V4 (%s); the address entries '
+         '(runtime fields 2-16, five groups of three texts) from 10044 fields 10-12, 14-16, 18-20, 22-24, 26-28, in two '
+         'independent vendor projects compiled by Expert 4.4' % FN),
     rule('settings.tk_ip_gateway', ['8220'], ['10047'], 'compiler_confirmed', '%s, settings' % FN),
     rule('settings.time_zone', ['8210'], ['10046'], 'compiler_confirmed', 'key looked up in tz.dat (%s)' % FN),
     rule('ip_requests', ['8130', '8131', '8132'], ['22700', '22701'], 'compiler_confirmed',
@@ -206,10 +209,10 @@ TABLES_44 = {
         '8121': [('10035', 5, 1, 3)],
     },
     # Runtime 8007 internet access mode -> source 10006 field 4 (only one value observed).
-    'internet_access': {3: 6},
+    'internet_access': {3: 6, 5: 7},
     # Runtime 8005 field -> source 13001 field (controlled compiles, one source field changed at a time).
     'user_fields': {5: 6, 6: 7, 7: 8, 8: 9, 9: 10, 10: 11, 11: 12, 12: 13, 13: 14, 14: 15, 15: 16,
-                    16: 23, 17: 24, 19: 26, 20: 27, 21: 28, 22: 29, 23: 22},
+                    16: 23, 17: 24, 19: 26, 20: 27, 21: 28, 22: 29, 23: 22, 24: 21},
     # (model segment direction, runtime kind) -> source 22701 segment type.
     'model_ip_segment': {('send', '1'): '2', ('receive', '1'): '2', ('receive', '2'): '0'},
     # (runtime segment record, runtime kind) -> source 22701 segment type.

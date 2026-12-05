@@ -21,29 +21,32 @@ Only counts, record codes and categories are published here. No installation dat
 | The vendor sample project of Expert 4.4 | no: the template comes from the same installation | the largest feature mix |
 | Demo project A (published by the vendor) | yes | first run after the needs list; uses a design that Expert 4.4 does not install |
 | Demo project B (published by the vendor) | yes | the original does not compile in Expert 4.4 (QuadClient configuration error): research case |
+| Demo project C (public vendor download, made with Expert 4.7) | yes | three blank settings filled so that the original compiles; no visualisation design |
 
-So three distinct projects compile, and one of them is fully independent. That is the main limit of every statement below.
+So four distinct projects compile, and two of them are fully independent. That is the main limit of every statement below.
 
 ## Results
 
 | Input | Expert check | Objects equal | Record families equal | Open audit findings |
 | --- | --- | --- | --- | --- |
-| Real installation | 0 errors | all (3 placeholders added on purpose) | all but 3 (users ×2, compile time stamp) | 4 + 1 unjudged |
+| Real installation | 0 errors | all (3 placeholders added on purpose) | all but 2 (8013, compile time stamp) | 3 + 1 unjudged |
 | Vendor sample | 0 errors | all | 64 of 72 | 8 |
 | Demo project A, HST only | 0 errors | all | 39 of 61 | 26 |
-| Demo project A, design supplied | 0 errors | all | 49 of 61 | 16 |
+| Demo project A, design supplied | 0 errors | all | 52 of 61 | 14 (4 decoder notices on both sides) |
+| Demo project C | 0 errors | all | all | 5 (1 archive member, 4 decoder notices on both sides) |
 
 What remains open on each input:
 
 - **Real installation.**
-  - Two user flags (8005 field 24, 8013 field 7). No source field sets them; Expert sets them itself.
+  - One user flag (8013 field 7). No known source field sets it; Expert sets it itself.
   - The QuadClient placeholder objects, which are intended.
   - Four logic instance keys (6001 field 3), which are an ordering value, reported and not judged.
   - The logic is isomorphic and the QuadClient object rights are equal.
 - **Vendor sample.** The HomeServer menu visualisation (8014, 8017, 8020, 8022), the visualisation image elements (8037, 8038) and their images (8021).
 - **Demo project A.**
   - **HST only.** The project's own design is not installed. The generator keeps the template design, so every design and visualisation family differs.
-  - **Design supplied.** What is left is the visualisation elements (8037, 8038, 8022), the HomeServer menu (8020), two user fields, 8120, the debug page setting (4049) and the extra entries of the object gateway (8180).
+  - **Design supplied.** What is left is the visualisation elements (8037, 8038, 8022), the images (8021), the HomeServer menu (8020), two user fields, 8120 and the debug page setting (4049).
+- **Demo project C.** One archive member differs.
 
 ## What is generic by construction
 
@@ -63,7 +66,7 @@ What remains open on each input:
    - IP-telegram and list commands;
    - list entries in command form.
 
-   More projects are expected to bring more. Features never seen in any input are not rebuilt, only reported. Examples whose source families appear in no input: HomeServer-internal timers, and any family that neither the vendor sample nor the demo projects use.
+   Demo project C brought four more: a program without a design, a second internet access value, the object gateway's address entries and a user field. More projects are expected to bring more. Features never seen in any input are not rebuilt, only reported. Examples whose source families appear in no input: HomeServer-internal timers, and any family that neither the vendor sample nor the demo projects use.
 3. **Features that are not rebuilt yet:**
    - the HomeServer menu visualisation (source 12001/12101, runtime 8014/8017/8020/8022);
    - image elements on QuadClient visualisation pages (8037);
@@ -80,7 +83,7 @@ What remains open on each input:
 6. **Structural assumptions:**
    - runtime object IDs must be 1..N, or generation stops;
    - the status list is rebuilt only when input and template both have exactly one;
-   - only one value of the internet access mode is known;
+   - two values of the internet access mode are known;
    - a logic module rebuilt from its compiled definition is a hypothesis until Expert compiles it back to the same rows.
 7. **Template dependency.** The generator needs two projects that the user makes with the same Expert:
    - a template project from the vendor sample;
@@ -92,6 +95,13 @@ What remains open on each input:
 
 - **Template content cleanup.** The IP telegram families (22000, 22004, 22500, 22501) were rebuilt from the input but not removed from the template first. A template holding IP telegrams would have kept them next to the rebuilt ones. They are now removed with the other content families.
 - **Invariant test.** A new self-test checks that every content family a mapping rule writes is removed from the template first.
+
+## Fixed after this audit (demo project C)
+
+- A program without a design no longer gets the template design.
+- Internet access value 5 ↔ 7.
+- Object gateway address entries.
+- User field 8005.24 ↔ 13001.21.
 
 ## Verdict
 
