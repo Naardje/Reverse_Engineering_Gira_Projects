@@ -135,6 +135,8 @@ def read_44(records):
                 if len(f) >= 6 and f[3] == '1' and f[4] in COMMANDS_44:
                     c.update({'action': COMMANDS_44[f[4]], 'object': f[5]})
                     if c['action'] == 'set_value' and len(f) >= 7:
+                        if f[6].startswith('"'):           # a quoted value: text sent to a text object
+                            c['action'] = 'set_text'
                         c['value'] = unq(f[6])
                     elif c['action'] == 'copy_object' and len(f) >= 7:
                         c['value_object'] = f[6]
@@ -224,7 +226,7 @@ def run_self_test():
                '4002|2|"1/1/9"', '4005|1|2|0',
                '4010|1|0', '4011|1|1|0|1|1|2|"5"', '4011|1|2|9|9|9|2|"x"',
                '6001|10|9001|0|0', '6003|10|1|0|2|2', '6003|10|2|1|1|"3"', '6001|11|9001|0|0', '6003|11|1|0|3|10|1',
-               '6004|10|1|1', '6005|10|1|1|1|2|"4"', '6005|10|1|1|2|2|1', '6005|10|1|1|7|2', '6001|1000000005|9|0|0',
+               '6004|10|1|1', '6005|10|1|1|1|2|4', '6005|10|1|1|2|2|1', '6005|10|1|1|7|2', '6005|10|1|1|1|2|"Hi"', '6001|1000000005|9|0|0',
                '8130|1|"h"|"80"|500000', '8131|1|1|"GET"|0', '8005|3|"u"|"n"|"p"' + '|0' * 13 + '|"1234"' + '|0' * 7,
                '8999|1|2']
     m = read(records)
@@ -243,7 +245,8 @@ def run_self_test():
          and any('unknown form' in d for d in m['diagnostics'])),
         ('logic inputs: object, constant, block', [b['kind'] for b in i10['inputs']] == ['object', 'constant']
          and m['logic']['instances'][1]['inputs'][0]['block'] == '10' and m['logic']['generated_instances'] == 1),
-        ('commands: set, copy, unknown kind kept', [c['action'] for c in cmds] == ['set_value', 'copy_object', 'unknown']
+        ('commands: set, copy, unknown kind kept; a quoted value is set_text',
+         [c['action'] for c in cmds] == ['set_value', 'copy_object', 'unknown', 'set_text']
          and cmds[0]['value'] == '4' and cmds[1]['value_object'] == '1'),
         ('IP request with its segment', m['ip_requests'][0]['host'] == 'h'
          and m['ip_requests'][0]['segments'][0]['direction'] == 'send'),

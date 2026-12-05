@@ -86,7 +86,10 @@ RULES_44 = [
     rule('logic.input_flag', ['6003'], ['20105'], 'round_trip_confirmed', 'runtime 6003 field 3 <-> 20105 last field (%s)' % FN),
     rule('logic.commands', ['6005'], ['20110', '20200'], 'round_trip_confirmed',
          'command kinds 1, 2, 4, 5 from the vendor sample project; command-list structure confirmed in the Expert '
-         'oracle (research log, command lists)', notes='other command kinds are reported, not guessed'),
+         'oracle (research log, command lists); kinds and operations again by experiments.py logic_commands; a '
+         'text value (set_text) has source entry type 11; entry type 2 for a text is refused by the Expert check',
+         notes='commands on cameras (source target class 2) and archives (class 3), runtime target class 5, are '
+               'reported, not rebuilt; other command kinds are reported, not guessed'),
     rule('logic.modules.installed', ['5001', '5002', '5003', '5004', '5012'], [], 'round_trip_confirmed',
          'logik.dat rows copied verbatim, HSL rows with the module ID inserted; equal on both reference projects '
          '(logic_library.check)'),
@@ -146,8 +149,10 @@ TABLES_44 = {
                                  'unnamed_3': 2, 'unnamed_11': 5, 'unnamed_12': 6, 'unnamed_13': 7, 'unnamed_15': 9,
                                  'unnamed_9': 14, 'unnamed_5': 15},
     # Model command action -> source 20200 (operation, entry type).
+    # set_text: runtime kind 1 with a quoted value; source entry type 11 (vendor sample project, 4 commands;
+    # experiments.py logic_commands set_text).
     'model_command': {'set_value': ('0', '2'), 'copy_object': ('1', '2'), 'valueless_4': ('3', '4'),
-                      'valueless_5': ('4', '4')},
+                      'valueless_5': ('4', '4'), 'set_text': ('0', '11')},
     # Runtime 6005 command kind -> source 20200 (operation, entry type).
     'command_kind': {'1': ('0', '2'), '2': ('1', '2'), '4': ('3', '4'), '5': ('4', '4')},
     # Runtime settings record -> [(source record, first source field, first runtime field, number of fields)].
@@ -273,7 +278,8 @@ def run_self_test():
     checks = [('4.4 profile is consistent', check_profile(p) == []),
               ('model datatypes agree with the runtime datatype table', composed == t['model_datatype_to_source']),
               ('model commands agree with the runtime command table', {project_model.COMMANDS_44[k]: v for k, v in
-                                                                        t['command_kind'].items()} == t['model_command']),
+                                                                        t['command_kind'].items()}
+               == {k: v for k, v in t['model_command'].items() if k != 'set_text'}),
               ('every rule names evidence', all(r['evidence'] for r in p['rules'])),
               ('weakest status', weakest(['compiler_confirmed', 'observed', None]) == 'observed')]
     try:

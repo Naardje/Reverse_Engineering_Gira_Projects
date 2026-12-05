@@ -101,6 +101,7 @@ The generator is being turned from the automation of one recovery into a reconst
 | [project_model.py](project_model.py) | Version-independent intermediate model (`gira-project-model` v1): objects by datatype name, aliases, lists, logic instances and commands, archives, IP requests, HomeServer users. Runtime families it does not model are kept as raw records |
 | [reconstruct.py](reconstruct.py) | One workflow: generate → Expert project check → offline compilation → structural audit (step 04). Stage results in `report.json`; exit 0 passed, 2 needs review, 1 failed, 3 research case |
 | [experiments.py](experiments.py) | Controlled native experiments: a blank project made by the local Expert, small synthetic records, one source property changed per variant, compiled offline, runtime compared |
+| [benchmark.py](benchmark.py) | Blind offline round trip on real third-party projects: the original HS3 is kept as an independent reference that the generator never sees; sanitized results only. See [BENCHMARK.md](BENCHMARK.md) |
 
 Evidence levels, from strong to weak: `compiler_confirmed` (a controlled compilation changed exactly this), `round_trip_confirmed` (a whole project recompiled to its reference), `observed` (seen in compilations, not isolated) and `hypothesis` (proposed, not tested). An observed correlation is never reported as a confirmed mapping. A rule's status changes only by a code change that cites its evidence.
 

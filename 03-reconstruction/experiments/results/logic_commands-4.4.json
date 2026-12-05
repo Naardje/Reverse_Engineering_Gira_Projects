@@ -168,6 +168,70 @@
      "variant": null
     }
    ]
+  },
+  "set_text": {
+   "ops": [
+    [
+     "set",
+     "20200",
+     -1,
+     4,
+     "20004"
+    ],
+    [
+     "set",
+     "20200",
+     -1,
+     6,
+     "Hallo"
+    ],
+    [
+     "set",
+     "20200",
+     -1,
+     7,
+     "11"
+    ]
+   ],
+   "verdict": "confirmed",
+   "changes": [
+    {
+     "code": "6005",
+     "row": 0,
+     "rows": 1,
+     "field": 5,
+     "base": "48",
+     "variant": "50"
+    },
+    {
+     "code": "6005",
+     "row": 0,
+     "rows": 1,
+     "field": 6,
+     "base": "5",
+     "variant": "\"Hallo\""
+    }
+   ]
+  },
+  "set_text_entry_2": {
+   "ops": [
+    [
+     "set",
+     "20200",
+     -1,
+     4,
+     "20004"
+    ],
+    [
+     "set",
+     "20200",
+     -1,
+     6,
+     "Hallo"
+    ]
+   ],
+   "verdict": "not compiled",
+   "error": "transfer dialog did not open; messages: []\nExpert project check: 1 error(s)\n  - Ungültiger Wert in Befehl verwendet.  [Sheet]"
   }
  },
  "seconds": 118

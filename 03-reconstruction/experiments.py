@@ -111,6 +111,7 @@ LIBRARY = {
                        'command; each variant gives the command another operation',
         'rules': ['logic.commands', 'logic.graph'],
         'records': [obj(20001), obj(20002, typ='4', hi='255'), obj(20003, typ='4', hi='255'),
+                    obj(20004, typ='10', init='', hi='0'),
                     '20100|20300|0|0|Experiment\\Sheet|1600|1131',
                     '20101|20301|20300|0|Block|500|100|9001|0|0|0|0',
                     '20107|20302|20300|0|KO inputs|30|100|1|0',
@@ -127,7 +128,14 @@ LIBRARY = {
                      'operation_3': {'ops': [('set', '20200', -1, 5, '3'), ('set', '20200', -1, 6, ''),
                                              ('set', '20200', -1, 7, '4')], 'expect': [('6005', -1, 4, '4')]},
                      'operation_4': {'ops': [('set', '20200', -1, 5, '4'), ('set', '20200', -1, 6, ''),
-                                             ('set', '20200', -1, 7, '4')], 'expect': [('6005', -1, 4, '5')]}},
+                                             ('set', '20200', -1, 7, '4')], 'expect': [('6005', -1, 4, '5')]},
+                     # a text sent to a text object: entry type 11 (as in the vendor sample project)
+                     'set_text': {'ops': [('set', '20200', -1, 4, '20004'), ('set', '20200', -1, 6, 'Hallo'),
+                                          ('set', '20200', -1, 7, '11')],
+                                  'expect': [('6005', -1, 4, '1'), ('6005', -1, 6, '"Hallo"')]},
+                     # the same with entry type 2: expected to be refused by Expert's check
+                     'set_text_entry_2': {'ops': [('set', '20200', -1, 4, '20004'), ('set', '20200', -1, 6, 'Hallo')],
+                                          'expect': None}},
     },
     'ip_request': {
         'description': 'an IP request (documentation address) with one send segment; variants add receive segments',

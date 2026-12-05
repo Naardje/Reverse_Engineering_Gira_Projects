@@ -1,0 +1,57 @@
+# Blind round-trip benchmark
+
+[Back to step 03](README.md)
+
+[benchmark.py](benchmark.py) tests the reconstruction toolkit on real projects that someone else made. Each test is blind and runs offline.
+
+## Corpus and distribution terms
+
+The corpus is a local folder. Its candidates are publicly distributed Gira demonstration projects (Gira partner downloads, KNX user forum downloads), plus the vendor sample project of the Expert installation.
+
+- **Third-party projects stay local.** They are never added to Git, never quoted and never redistributed. Every user downloads them under the terms of their source and adds them with `benchmark.py add`.
+- **The manifest stays local too.** `corpus.json` holds the source and the SHA-256 of every archive and project, so a run can be repeated on exactly the same files.
+- **Only sanitized results are published.** A published result holds counts, record codes, datatype codes, logic-module numbers, stage statuses and problem categories. Numbers and quoted text are removed from it.
+
+## Procedure
+
+```
+python3 benchmark.py add ID ARCHIVE_OR_HS3 --bench DIR [--source URL] [--note TEXT]
+python3 benchmark.py run [ID ...] --bench DIR --base BASE.hs3 --blank BLANK.hs3 --expert "<Expert program folder>" [--home ENV]
+python3 benchmark.py publish --bench DIR [--out results.md]
+```
+
+For each project, the run does the following:
+
+1. **Reference.** The local Expert compiles the original HS3 offline ("In Datei", never "Über Netzwerk") into `blind/reference.hst`. This file is what a HomeServer would hold.
+2. **Blind reconstruction.** `reconstruct.py` gets a folder that holds only `reference.hst`. The original HS3 is never given to it. The template (`--base`) comes from the vendor sample project, not from the project under test.
+3. **Workflow.** The reconstruction passes these stages: generated, Expert check, compiled, then the structural audit against `reference.hst` (step 04).
+4. **Independent comparison.** The reconstructed HS3 is compared with the original HS3, which the generator never saw. The comparison covers:
+   - record counts per source family;
+   - objects per datatype;
+   - logic modules;
+   - visualisation records;
+   - QuadClient.
+5. **Inventory.** The run records everything that was left out or not supported:
+   - record families;
+   - datatypes;
+   - logic modules;
+   - visualisation elements;
+   - QuadClient dependencies.
+
+## Levels
+
+| Level | Meaning |
+| --- | --- |
+| L1 reconstructed | Generated, the Expert check finds 0 errors, and the result is compiled with a verified HST structure |
+| L2 audited | L1, and step 04 finds no difference with `reference.hst`, or only findings listed as accepted |
+
+Functional equivalence is never claimed. Only a test on an installation can show it.
+
+## Results
+
+See [benchmark results](#measured) below. Results that come from the vendor sample are not independent: the generator's template is derived from the same installation.
+
+<a id="measured"></a>
+### Measured (Expert 4.4)
+
+_Filled in from `benchmark.py publish`._
