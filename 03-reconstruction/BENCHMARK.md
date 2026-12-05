@@ -54,4 +54,28 @@ See [benchmark results](#measured) below. Results that come from the vendor samp
 <a id="measured"></a>
 ### Measured (Expert 4.4)
 
-_Filled in from `benchmark.py publish`._
+| Corpus | Reference | Level | Generated | Expert check | Compiled | Audit (step 04) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Vendor sample project (German, Expert 4.4) | compiled | **L1 reconstructed** | passed | 0 errors | passed, structure verified | 42 open findings |
+
+Third-party demonstration projects: none in the corpus yet. The Gira partner downloads need a Mein Gira login, and the forum download host is not reachable from the test environment. Each user can add them locally with `benchmark.py add`.
+
+**Gaps that the benchmark found and that are now fixed:**
+
+1. **Text commands.** A logic command that sends text was written with source entry type 2. The Expert check refused it ("Ungültiger Wert in Befehl verwendet", 4 times). The model now names such a command `set_text`, and the generator writes entry type 11. A controlled experiment (`experiments.py logic_commands`) confirms entry type 11 and shows entry type 2 refused.
+2. **Sequence and archive IDs.** QuadConfig refused the conversion (`kfseqnf`): a QuadClient function named a sequence by its original source ID, which the generator had renumbered. Sequences and archives now keep the source ID that the QuadClient registers name.
+
+**Open for L2** (step 04 against `reference.hst`):
+
+| Area | Runtime families | What is missing |
+| --- | --- | --- |
+| HomeServer menu visualisation | 8014, 8017, 8020, 8021, 8022 | Menu pages, elements and element commands are not rebuilt |
+| Visualisation images | 8037, 8038 | Image elements on visualisation pages |
+| Command lists (source 14030) | 8115, 8116, 8117 | A few entries per list differ |
+| Cameras and camera archives | 1040, 8024 | Not rebuilt; 7 logic commands that target a camera or archive are reported, not rebuilt (6005: 107 in the reference, 100 in the export) |
+| Diagrams | 8090–8094 | Not rebuilt |
+| Logic | 6003, 6004, 6005 | Instances of two modules (9018, 9019) are wired differently; 8 instances without an equivalent |
+| Archive members | 4101 | Some members differ |
+| Settings | 1072, 4049, 4070, 8059, 8062 | Single records not rebuilt |
+
+The independent comparison with the original HS3 shows the same picture: objects, datatypes, logic modules, lists, archives and settings are rebuilt, while the source families of the HomeServer menu visualisation (12001, 12101), cameras (16100), diagrams and image elements (18002, 18004) are not.

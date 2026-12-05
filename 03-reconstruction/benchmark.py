@@ -57,8 +57,13 @@ def sha256(path):
 def sanitize(text):
     """A problem or finding as a category: quoted text, paths and numbers removed."""
     text = re.sub(r'"[^"]*"|\'[^\']*\'|«[^»]*»', 'S', str(text))
-    text = re.sub(r'[A-Za-z]:\\\S*|/\S+', 'P', text)
+    text = re.sub(r'[A-Za-z]:\\\S*|(?<![\w])/(?=[^\s/]*[A-Za-z])\S+', 'P', text)
+    # record codes and module numbers are format facts, not project content: kept
+    keep = []
+    text = re.sub(r'\b(record type|module) (\d+)\b', lambda m: keep.append(m.group(0)) or 'KEEPx%sx' % chr(65 + len(keep) - 1),
+                  text)
     text = re.sub(r'\b\d+(?:[./]\d+)*\b', 'N', text)
+    text = re.sub(r'KEEPx([A-Z])x', lambda m: keep[ord(m.group(1)) - 65], text)
     text = re.sub(r'\[[^\]]*\]', '[...]', text)
     return re.sub(r'\s+', ' ', text).strip()[:200]
 
@@ -394,6 +399,9 @@ def run_self_test():
         checks.append(('independent comparison against the retained original',
                        bool(res['independent']['record_count_differences'])))
         checks.append(('publish writes a table', 'demo-1' in publish(bench)))
+        checks.append(('sanitize keeps record codes and module numbers, removes counts, text and paths',
+                       sanitize('record type 8022: 118/2 lines; see /tmp/x.json, module 9002 "Kitchen" 1/2/3')
+                       == 'record type 8022: N lines; see P module 9002 S N'))
         pr = tmp / 'Projekte'
         (pr / 'bench_x_rec').mkdir(parents=True)
         (pr / 'bench_x_rec.hs3').write_text('old')
