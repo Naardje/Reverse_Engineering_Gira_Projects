@@ -1,0 +1,36 @@
+name: Offline tests
+
+# Synthetic fixtures only. No step connects to a HomeServer or uses installation data.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ['3.9', '3.10', '3.11', '3.12', '3.13', '3.14']
+        include:
+          # Python 3.8 (the documented minimum) is not built for every new runner image.
+          - os: ubuntu-22.04
+            python: '3.8'
+          - os: windows-latest
+            python: '3.8'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Run all offline tests
+        run: python -I -B tests/run_all.py

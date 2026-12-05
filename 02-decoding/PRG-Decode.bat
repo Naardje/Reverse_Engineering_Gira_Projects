@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title Gira HomeServer PRG.DAT Decoder v0.1.0
+title Gira HomeServer PRG.DAT Decoder v0.2.0
 if "%~1"=="" (
   echo Drag a prg.dat file onto this launcher.
   echo Usage: PRG-Decode.bat path\to\prg.dat

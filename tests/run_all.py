@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""Run every offline test of tools 01, 02 and 04, plus a smoke test of logic_isomorphism_check.py.
+
+Usage: python tests/run_all.py
+
+Synthetic fixtures only: no network connection, no HomeServer, no installation data. Each tool runs
+in its own interpreter (isolated mode), exactly as its --self-test option does for end users.
+Exit status 0 when everything passes.
+"""
+import os
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SUITES = [
+    ('01 extraction', os.path.join(ROOT, '01-extraction', 'hs_transfer_readonly.py')),
+    ('02 decoding', os.path.join(ROOT, '02-decoding', 'prg_decode.py')),
+    ('04 validation', os.path.join(ROOT, '04-validation', 'hst_audit.py')),
+]
+
+
+def run(label, args, expected=0):
+    proc = subprocess.run([sys.executable, '-I', '-B'] + args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          universal_newlines=True, encoding='utf-8', errors='replace')
+    ok = proc.returncode == expected
+    print('%s %s (exit %d, expected %d)' % ('PASS' if ok else 'FAIL', label, proc.returncode, expected))
+    if not ok:
+        print(proc.stdout)
+    else:
+        summary = [line for line in proc.stdout.splitlines() if line.startswith('Ran ')]
+        if summary:
+            print('     ' + summary[-1])
+    return ok
+
+
+def logic_smoke(tmp):
+    sys.path.insert(0, os.path.join(ROOT, '02-decoding'))
+    import prg_decode   # noqa: E402  (fixture records only)
+    same = os.path.join(tmp, 'a.txt')
+    changed = os.path.join(tmp, 'b.txt')
+    with open(same, 'w', encoding='latin1', newline='\n') as fh:
+        fh.write('\n'.join(prg_decode.SAMPLE_RECORDS) + '\n')
+    with open(changed, 'w', encoding='latin1', newline='\n') as fh:
+        fh.write('\n'.join(r.replace('6005|1|1|1|1|2|0', '6005|1|1|1|1|2|1') for r in prg_decode.SAMPLE_RECORDS) + '\n')
+    check = os.path.join(ROOT, '04-validation', 'logic_isomorphism_check.py')
+    return [run('logic_isomorphism_check (same circuit)', [check, same, same], 0),
+            run('logic_isomorphism_check (changed flag)', [check, same, changed], 2)]
+
+
+def main():
+    print('Python %s on %s' % (sys.version.split()[0], sys.platform))
+    results = [run(label + ' --self-test', [path, '--self-test']) for label, path in SUITES]
+    with tempfile.TemporaryDirectory() as tmp:
+        results += logic_smoke(tmp)
+    print('%d/%d passed' % (sum(results), len(results)))
+    return 0 if all(results) else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -40,6 +40,8 @@ Expert renumbers logic block instances (6001) on every compilation, so the 6003/
 
 **Correction.** Version 0.1 of `logic_isomorphism_check.py` had a defect. When a block had no counterpart (for example because one object binding changed) and had no links to other blocks, it was left out of the mapping, and the check still printed `EXACT ISOMORPHISM: True`. In a later export, one object binding of one block had changed. Version 0.1 reported this as isomorphic; the current version reports it as different and names the changed binding. Lesson: a check that only verifies the instances it could map can miss changes; require a complete mapping.
 
+Since v0.2.0 the comparison covers every field of every logic record, including those whose meaning is not modelled (for example 6001 field 4 and any fields after the source output of a 6003 link). When the circuits differ, each differing field is listed on its own. An instance ID declared twice makes the result `undetermined`, because its bindings cannot be attributed to one block. The order of the formulas (5012) within each module is compared as well, since a module evaluates them in their written order.
+
 One field did not follow the renumbering. For imported (HSL) modules, the third field of 6001 holds a key that differed between the original and the export (a contiguous range instead of a gapped range). It is not the order of the module definitions (5001). It is probably an editor-assigned key (for example for retentive storage). Its effect was not tested.
 
 ## Archive members

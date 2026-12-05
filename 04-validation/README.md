@@ -4,7 +4,7 @@
 
 Goal: check whether a reconstructed project matches the available source data before anything is transferred, and document omissions and uncertainties. Offline validation only. Nothing is uploaded to a HomeServer.
 
-## HST audit v0.1.0
+## HST audit v0.2.0
 
 **Experimental.** Compares an HST exported by Gira Expert with a reference, which is either:
 - the program download of the original device (`PRG.DAT`, see [step 01](../01-extraction/)), or
@@ -29,38 +29,41 @@ logic: isomorphic
   - QuadClient register tags: 120 -> 124
 ```
 
-`audit.json` holds the details. `--strict` exits with status 2 when anything differs; use it in scripts. The report file must not exist yet.
+`audit.json` holds the details. Every list of examples is limited to 200 entries; the matching `*_count` field and the findings always give the real total. `--strict` exits with status 2 when anything differs; use it in scripts. The report file must not exist yet.
 
 ### What is compared
 
 | Part | How |
 | --- | --- |
-| Runtime records | Per type, as multisets. Expert's comments and trailing spaces are ignored; a `#` inside quotes is kept. The export timestamp (1005) is marked as generated. |
-| Objects (4000) | By ID, field by field, and by group address. |
+| Runtime records | Per type, as multisets. Expert's comments and trailing spaces are ignored; a `#` inside quotes is kept. The export timestamp (1005) is marked as generated. Logic formulas (5012) are also compared in their order within each module. Lines of credential and network records (see the decoder's redaction list) are counted, not copied into the report. |
+| Objects (4000) | By ID, field by field, and by group address. Duplicate object IDs are reported; the comparison by ID uses the first occurrence, as the decoder does. |
 | Aliases (4002) | As (owner group address, alias group address). |
-| Logic (6001–6005) | As a circuit, independent of Expert's renumbering. The result is `isomorphic`, `different` (with the instances and, where possible, the bindings that differ) or `undetermined`. 6001 field 3 is reported, not judged (see AUDIT.md). |
-| QuadClient | Functions, connections (resolved to group addresses), parameters, registers and navigation (menu, rooms, device groups, header). |
+| Logic (6001–6005) | As a circuit, independent of Expert's renumbering, with every field of every record. The result is `isomorphic`, `different` (with the instances, the bindings and one entry per differing field) or `undetermined` (also when an instance ID is declared twice). 6001 field 3 is reported, not judged (see AUDIT.md). |
+| QuadClient | Functions matched by name, template, connections (resolved to group addresses), parameters and navigation place, independent of function numbering; also connections and parameters per function name, registers, and navigation (menu, rooms, device groups, header) by elements and by order. |
 | Archive members | By content hash after path normalisation. Expected HST-only files are listed separately. |
-| QuadClient users | Per user name: added, removed, or changed user group, flags or password. The file is also compared byte for byte. Passwords are compared but not written to the report. HomeServer users (8005/8006/8013) are compared as records. |
+| QuadClient users | Per user name: added, removed, or changed user group, flags or password. The file is also compared byte for byte. Passwords are compared but not written to the report. HomeServer users (8005/8006/8013) are compared as records; their lines are not written to the report. |
+| Decoder diagnostics | Every problem the decoder reports for either source (duplicate IDs, dangling references, malformed registers, unparsed lines, an unreadable QuadClient project) is a finding, per kind with its count. |
 
 ### Verification
 
-- 14 offline tests on synthetic fixtures run under `--self-test`. They cover:
+- 24 offline tests on synthetic fixtures run under `--self-test`. They cover:
   - an identical export that differs only in Expert's comments;
   - renumbered, changed and symmetric logic, plus a regression test for the defect described in AUDIT.md;
+  - regression tests for the v0.2.0 corrections: duplicate object and instance IDs, decoder diagnostics, formula order, unmodelled logic fields, same-named QuadClient functions that swap connections or places, navigation order, counts beyond the example limit, and withheld credential records;
   - object, alias, record, navigation, user and archive differences;
   - path normalisation;
   - HST against HST;
   - damaged archives;
   - the CLI.
 - Tens of thousands of randomly corrupted inputs produced only clean error messages, never a crash.
-- Against a real 4.4 installation (kept private), the audit reproduced every known difference of two exports against the program download:
+- Against a real 4.4 installation (kept private), version 0.1.0 of the audit reproduced every known difference of two exports against the program download:
   - deliberately omitted record types;
   - a user flag;
   - the intended QuadClient fixes;
   - four 6001 keys.
 
   It also found one logic binding change in the second export that the earlier tooling had missed.
+- Version 0.2.0 has been tested on synthetic fixtures only. Its new checks (formula order, decoder diagnostics, function identity, navigation order, all logic fields) can report differences that 0.1.0 did not. On a real project, review each new finding before you conclude anything from it. See the [maintenance record](../docs/maintenance-v0.2.0.md).
 
 ### Safety and limitations
 
@@ -69,7 +72,7 @@ Inputs are untrusted data. The audit:
 - never writes or extracts archive members;
 - refuses XML with a DTD or entities.
 
-**The report describes your own installation** (names, group addresses, structure, and HomeServer user records including passwords where they differ). Keep it local. Git ignores `audit*.json` and `HST-Audit-*` folders.
+**The report describes your own installation** (names, group addresses, structure, logic). Since v0.2.0 it no longer copies lines of user, credential and network records, but it is still not safe to publish. Keep it local. Git ignores `audit*.json` and `HST-Audit-*` folders.
 
 Structural equality is not proof of runtime equivalence. See AUDIT.md for the confirmation on the device, and for what the device's own checksums do and do not cover.
 

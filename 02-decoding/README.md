@@ -2,7 +2,7 @@
 
 [Back to project overview](../README.md)
 
-## PRG.DAT decoder v0.1.0
+## PRG.DAT decoder v0.2.0
 
 **Experimental.** Reads a PRG.DAT retrieved in [step 01](../01-extraction/) and writes a local JSON projection of what it contains. It runs offline and only reads the input.
 
@@ -22,7 +22,7 @@ Only continue if all offline tests pass. On Windows, drag a `prg.dat` onto `PRG-
 | `-o FILE` | Writes the JSON projection (described below). |
 | `--records FILE` | Writes the runtime records, one per line. The format is compatible with [`logic_isomorphism_check.py`](../04-validation/logic_isomorphism_check.py) and [`hst_audit.py`](../04-validation/hst_audit.py). |
 | `--extract DIR` | Writes every embedded file into a new directory. Names that could escape it are refused. |
-| `--redact` | Leaves out user names, passwords, PINs and user records (and the user file when extracting). Use this only for output you want to share, for example in a bug report. |
+| `--redact` | Leaves out user data and the record types listed under [Redaction](#redaction) (and the user file when extracting). Reduces what output contains; it does **not** make it safe to publish. See below. |
 
 Output files and directories must not exist yet. The tool never overwrites anything, including the input.
 
@@ -36,24 +36,61 @@ Output files and directories must not exist yet. The tool never overwrites anyth
   - registers (tags, translations, rights) and whether they agree;
   - every function with its connections resolved to object ID and group address, its parameters, and its navigation groups;
   - floors, rooms, function groups, menu and header tags.
-- **Problems:** duplicate IDs, references to missing objects, instances or modules, malformed register lines and unmapped connections. These are reported in `problems` instead of stopping the run.
+- **Problems:** duplicate IDs, references to missing objects, instances or modules, malformed register lines and unmapped connections. These are reported in `problems` instead of stopping the run. The same diagnostics, plus unparsed lines and an unreadable QuadClient project, are available to other tools through `diagnostics()`; the HST audit reports them as findings.
 - **Unresolved record types:** listed with their counts, kept verbatim in `--records`, and not interpreted.
 - **Users:** every QuadClient login user (name, password, user-group bitmask and bit positions, superuser and the other flags) and every HomeServer user (records 8005/8006/8013, all fields as written, including name, password, PIN and IP release). This is everything needed to rebuild the users in a reconstructed project.
 
+### Redaction
+
+`--redact` withholds:
+
+- QuadClient user names and passwords, the QuadClient users file, and its hash (also in `container.entries`);
+- all fields of HomeServer users (8005/8006/8013);
+- these whole records, replaced by `CODE|<redacted>`: 4047 device portal, 4048 time servers, 8007 network settings, 8130–8132 IP endpoints and their messages, 8220 TK-IP gateway (IP address, user name, password);
+- runtime lines without a numeric record code (replaced by `<redacted unparsed line>`), because their content cannot be classified.
+
+Record positions stay the same, so line numbers still match. The projection lists what was withheld under `redaction`.
+
+**Redacted output is not automatically safe to publish.** It still contains:
+
+- the structure of your installation, object and function names, group addresses and logic;
+- record types whose meaning is unknown, which may hold credentials, addresses or other personal data;
+- every embedded file except the users file, with `--extract`.
+
+Review every file before you share it, and share as little as the question needs. The tool prints this warning whenever `--redact` is used.
+
+### Resource limits
+
+Besides the per-item limits (64 MiB input, 64 MiB per decompressed block, 2 million pickle operations per block), the decoder enforces cumulative limits over one input (class `Limits`):
+
+| Budget | Default |
+| --- | --- |
+| decompressed bytes, all blocks together | 128 MiB |
+| pickle operations, all blocks together | 4 million |
+| values visited while checking unpickled data (memo references counted each time) | 10 million |
+| runtime records / characters per record | 1 million / 1 MiB |
+| embedded file entries / bytes (shared extents counted each time) | 100,000 / 256 MiB |
+| XML elements in the QuadClient project | 1 million |
+
+An input over a limit is refused with an error; nothing is guessed. Pass a `Limits` object to `decode()` or `read_container()` to change them.
+
 ### Verification
 
-- 16 offline tests on synthetic fixtures run under `--self-test`. They cover:
+- 25 offline tests on synthetic fixtures run under `--self-test`. They cover:
   - pickle protocols 0–4;
   - refusal of pickles that load classes, of trailing bytes, oversize or truncated gzip, bad checksums and offsets, and duplicate embedded names;
+  - every cumulative limit, including a 124-byte pickle that references one list 2^60 times and a directory that lists one extent 50 times;
   - reference problems and quoted pipes;
-  - user decoding and redaction;
+  - user decoding and redaction, including 8220 credentials, network records, the users-file hash and the CLI warning;
   - contained extraction;
   - a CLI that never overwrites.
-- Against one real Gira HomeServer 4.4 program download (kept private), the decoder:
+- `python tests/run_all.py` runs these tests together with those of steps 01 and 04; GitHub Actions runs it on Linux and Windows.
+- Against one real Gira HomeServer 4.4 program download (kept private), version 0.1.0 of the decoder:
   - verified all embedded extents;
   - decoded every object, alias, logic instance and client function without problems;
   - matched an independent earlier decoder field for field on objects, aliases, client registers and all function connections.
 - Nothing in the code is specific to one installation: no object IDs, addresses, names or counts are built in.
+- Version 0.2.0 adds limits, redaction and diagnostics but does not change what is decoded. It has been tested on synthetic fixtures only. See the [maintenance record](../docs/maintenance-v0.2.0.md).
 - Other firmware versions are unverified. Where the observed 4.4 layout could plausibly vary (header digest, number of directory groups, unknown record types, missing QuadClient), the decoder reports it and continues. A layout it cannot read is refused, not guessed.
 
 ### Safety and limitations
@@ -61,9 +98,9 @@ Output files and directories must not exist yet. The tool never overwrites anyth
 Input is untrusted data:
 - pickle blocks are checked opcode by opcode against a primitive-only allowlist before loading, and class loading is refused;
 - XML with a DTD or entities is refused;
-- sizes, decompression and nesting are bounded.
+- sizes, decompression and nesting are bounded, per item and cumulatively (see [Resource limits](#resource-limits)).
 
-**The projection describes your own installation**: names, group addresses and structure, and by default also **all user names, passwords and PINs** in plain text, as the device stores them. Keep it local and never publish it. To share output, create it with `--redact`. Git ignores `PRG-Decode-*` folders and `projection*.json` / `records*.txt` files; anything else you create is your responsibility.
+**The projection describes your own installation**: names, group addresses and structure, and by default also **all user names, passwords and PINs** in plain text, as the device stores them. Keep it local and never publish it. If you must share output, create it with `--redact` and review it first (see [Redaction](#redaction)). Git ignores `PRG-Decode-*` folders and `projection*.json` / `records*.txt` files; anything else you create is your responsibility.
 
 Field meanings beyond those listed in the format notes remain provisional. A projection is not an editable Expert project; rebuilding one is [step 03](../03-reconstruction/).
 

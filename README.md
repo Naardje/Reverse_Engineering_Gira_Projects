@@ -24,9 +24,9 @@ HomeServer
 | Step | Component | Status |
 | --- | --- | --- |
 | 01 | [PRG.DAT extraction](01-extraction/) | Available — experimental v0.1.0; LAN hardware test pending |
-| 02 | [Project data decoding](02-decoding/) | Available — experimental v0.1.0 decoder (PRG.DAT → JSON); verified on one 4.4 installation |
+| 02 | [Project data decoding](02-decoding/) | Available — experimental v0.2.0 decoder (PRG.DAT → JSON); v0.1.0 verified on one 4.4 installation, v0.2.0 on synthetic fixtures |
 | 03 | [Editable project reconstruction](03-reconstruction/) | Offline prototypes compiled; public implementation pending |
-| 04 | [Offline Expert validation](04-validation/) | Available — experimental v0.1.0 HST audit (HST vs PRG.DAT or HST); verified on one 4.4 installation |
+| 04 | [Offline Expert validation](04-validation/) | Available — experimental v0.2.0 HST audit (HST vs PRG.DAT or HST); v0.1.0 verified on one 4.4 installation, v0.2.0 on synthetic fixtures |
 
 ## Research notebook
 
@@ -38,6 +38,7 @@ HomeServer
 - [QuadConfig function-template metadata](03-reconstruction/QUADCONFIG-TEMPLATES.md)
 - [QuadConfig addon diagnostics](04-validation/ADDON-DIAGNOSTICS.md)
 - [Auditing an HST export against a program download](04-validation/AUDIT.md)
+- [Corrective maintenance of tools 01, 02 and 04 (v0.2.0)](docs/maintenance-v0.2.0.md)
 
 These notes record verified observations and unresolved hypotheses separately. They do not constitute a complete recompiler or a production-ready backup.
 
@@ -52,7 +53,7 @@ The first tool is available in [01-extraction](01-extraction/).
 
 After extraction, decode the PRG.DAT with [02-decoding](02-decoding/) (`PRG-Decode.bat` on Windows). Before transferring a reconstructed project, audit its HST export with [04-validation](04-validation/).
 
-Each step has its own README, implementation and tests when available. Step 03 currently contains documentation and research only.
+Each step has its own README, implementation and tests when available. Step 03 currently contains documentation and research only. `python tests/run_all.py` runs every offline test; GitHub Actions runs it on Linux and Windows for Python 3.8 to 3.14 (synthetic fixtures only, no device access).
 
 ## Safety and privacy
 

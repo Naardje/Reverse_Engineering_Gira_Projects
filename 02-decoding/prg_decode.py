@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PRG.DAT decoder v0.1.0 (experimental) - offline, read-only.
+"""PRG.DAT decoder v0.2.0 (experimental) - offline, read-only.
 
 Turns a compiled Gira HomeServer program download (PRG.DAT, as retrieved by step 01) into a
 versioned JSON projection: container integrity, embedded file directory, runtime records,
@@ -11,10 +11,12 @@ Usage:
     python3 prg_decode.py prg.dat -o projection.json [--records records.txt] [--extract DIR]
 
 Nothing is executed from the input. The pickle blocks are read with a primitive-only opcode
-allowlist, XML is parsed without DTDs or entities, and every offset and size is bounded.
+allowlist, XML is parsed without DTDs or entities, every offset and size is bounded, and
+cumulative limits (see Limits) bound the total work across all blocks, records and files.
 Standard library only; Python 3.8 or newer.
 
-The output describes YOUR installation. Keep it local: do not publish it.
+The output describes YOUR installation. Keep it local: do not publish it. --redact removes the
+categories listed in SENSITIVE_RECORDS and the user data; it does not make output safe to publish.
 """
 import argparse
 import collections
@@ -32,13 +34,22 @@ import xml.etree.ElementTree as ET
 import zlib
 
 TOOL = 'prg_decode'
-TOOL_VERSION = '0.1.0'
+TOOL_VERSION = '0.2.0'
 SCHEMA = 'gira-prg-projection'
 SCHEMA_VERSION = 1
 
 MAX_INPUT = 64 * 1024 * 1024        # largest accepted PRG.DAT
 MAX_INFLATED = 64 * 1024 * 1024     # largest accepted decompressed block
-MAX_PICKLE_OPS = 2000000
+MAX_PICKLE_OPS = 2000000            # per pickle block
+# Cumulative limits over one decode (all blocks, records and embedded files together).
+MAX_INFLATED_TOTAL = 128 * 1024 * 1024
+MAX_PICKLE_OPS_TOTAL = 4000000
+MAX_PICKLE_NODES_TOTAL = 10000000   # values visited while checking the unpickled structures
+MAX_RECORDS = 1000000
+MAX_RECORD_CHARS = 1024 * 1024      # longest single runtime record
+MAX_EMBEDDED_FILES = 100000
+MAX_EMBEDDED_TOTAL = 256 * 1024 * 1024   # sum of all extents, shared extents counted each time
+MAX_XML_ELEMENTS = 1000000
 HEADER_SIZE = 29                    # 16-byte digest, 1 byte, three uint32 at offset 17
 
 # Primitive pickle opcodes only: strings, numbers, lists, tuples, dicts, memo. No globals,
@@ -84,8 +95,51 @@ INTERPRETED = {
 }
 
 
+# Records that carry credentials, addresses or user data. --redact replaces them by "CODE|<redacted>".
+# Field positions inside runtime records are not all confirmed, so whole records are withheld.
+# This list is not exhaustive: unknown record types and embedded files may hold more (see README).
+SENSITIVE_RECORDS = {
+    '4047': 'device-portal server and name',
+    '4048': 'time servers',
+    '8005': 'HomeServer user (name, password, PIN)',
+    '8006': 'HomeServer user IP release',
+    '8007': 'network settings (IP addresses, gateway, DNS)',
+    '8013': 'HomeServer user flags',
+    '8130': 'IP endpoint (host and port)',
+    '8131': 'IP endpoint message segment (may contain credentials or tokens)',
+    '8132': 'IP endpoint message segment (may contain credentials or tokens)',
+    '8220': 'TK-IP gateway (IP address, user name, password)',
+}
+
+REDACTION_WARNING = ('Redaction removes only the categories listed here. The output still describes your '
+                     'installation (structure, names, group addresses, logic, embedded files, unknown record '
+                     'types). It is not automatically safe to publish: review it before sharing.')
+
+
 class DecodeError(ValueError):
     """The input is not a PRG.DAT layout this tool understands. Nothing is guessed."""
+
+
+class Limits:
+    """Resource limits for one decode. Per-item limits plus cumulative budgets over the whole input."""
+
+    def __init__(self, input_bytes=MAX_INPUT, inflated_block=MAX_INFLATED, inflated_total=MAX_INFLATED_TOTAL,
+                 pickle_ops_block=MAX_PICKLE_OPS, pickle_ops_total=MAX_PICKLE_OPS_TOTAL,
+                 pickle_nodes_total=MAX_PICKLE_NODES_TOTAL, records=MAX_RECORDS, record_chars=MAX_RECORD_CHARS,
+                 embedded_files=MAX_EMBEDDED_FILES, embedded_total=MAX_EMBEDDED_TOTAL, xml_elements=MAX_XML_ELEMENTS):
+        self.input_bytes = input_bytes
+        self.inflated_block = inflated_block
+        self.pickle_ops_block = pickle_ops_block
+        self.records = records
+        self.record_chars = record_chars
+        self.xml_elements = xml_elements
+        self.remaining = {'inflated bytes': inflated_total, 'pickle operations': pickle_ops_total,
+                          'pickle values': pickle_nodes_total, 'embedded files': embedded_files,
+                          'embedded bytes': embedded_total}
+
+    def charge(self, budget, amount):
+        self.remaining[budget] -= amount
+        require(self.remaining[budget] >= 0, 'cumulative limit exceeded: too many %s' % budget)
 
 
 def require(ok, message):
@@ -107,24 +161,34 @@ class _PrimitiveUnpickler(pickle.Unpickler):
         raise DecodeError('pickle tried a persistent lookup; refused')
 
 
-def _check_primitive(value, depth=0):
-    require(depth < 64, 'pickle nesting too deep')
-    if isinstance(value, (str, bytes, int, float, bool)) or value is None:
-        return
-    if isinstance(value, (list, tuple)):
-        for item in value:
-            _check_primitive(item, depth + 1)
-        return
-    if isinstance(value, dict):
-        for k, v in value.items():
-            _check_primitive(k, depth + 1)
-            _check_primitive(v, depth + 1)
-        return
-    raise DecodeError('pickle produced a non-primitive value')
+def _check_primitive(value, depth=0, limits=None):
+    """Only primitive values, bounded nesting, and a bounded number of visited values.
+
+    The memo opcodes let a tiny pickle reference one list many times, so the visit count (not the
+    pickle size) bounds this walk and everything after it.
+    """
+    limits = limits or Limits()
+    stack = [(value, depth)]
+    while stack:
+        value, depth = stack.pop()
+        require(depth < 64, 'pickle nesting too deep')
+        limits.charge('pickle values', 1)
+        if isinstance(value, (str, bytes, int, float, bool)) or value is None:
+            continue
+        if isinstance(value, (list, tuple)):
+            stack.extend((item, depth + 1) for item in value)
+        elif isinstance(value, dict):
+            for k, v in value.items():
+                stack.append((k, depth + 1))
+                stack.append((v, depth + 1))
+        else:
+            raise DecodeError('pickle produced a non-primitive value')
 
 
-def unpack_block(data, max_inflated=MAX_INFLATED):
+def unpack_block(data, max_inflated=MAX_INFLATED, limits=None):
     """gzip-compressed pickle of primitive values -> Python value."""
+    limits = limits or Limits(inflated_block=max_inflated)
+    max_inflated = min(max_inflated, limits.inflated_block)
     inflater = zlib.decompressobj(16 + zlib.MAX_WBITS)
     try:
         raw = inflater.decompress(data, max_inflated + 1)
@@ -132,30 +196,34 @@ def unpack_block(data, max_inflated=MAX_INFLATED):
         raise DecodeError('block is not valid gzip: %s' % exc)
     require(len(raw) <= max_inflated and not inflater.unconsumed_tail, 'block inflates beyond the size limit')
     require(inflater.eof and not inflater.unused_data, 'gzip block truncated or followed by extra bytes')
+    limits.charge('inflated bytes', len(raw))
     try:
-        ops = []
+        count, last = 0, None
         for op, _arg, pos in pickletools.genops(raw):
             require(op.name in SAFE_PICKLE_OPS, 'pickle opcode %s is not allowed' % op.name)
-            ops.append(pos)
-            require(len(ops) <= MAX_PICKLE_OPS, 'pickle has too many operations')
+            count += 1
+            last = pos
+            require(count <= limits.pickle_ops_block, 'pickle has too many operations')
+        limits.charge('pickle operations', count)
     except DecodeError:
         raise
     except Exception as exc:
         raise DecodeError('pickle stream is malformed: %s' % exc)
-    require(ops and ops[-1] == len(raw) - 1, 'bytes after the pickle STOP opcode')
+    require(last is not None and last == len(raw) - 1, 'bytes after the pickle STOP opcode')
     try:
         value = _PrimitiveUnpickler(io.BytesIO(raw), encoding='latin1').load()
     except DecodeError:
         raise
     except Exception as exc:
         raise DecodeError('pickle could not be read: %s' % exc)
-    _check_primitive(value)
+    _check_primitive(value, limits=limits)
     return value
 
 
-def read_container(raw, max_inflated=MAX_INFLATED):
+def read_container(raw, max_inflated=MAX_INFLATED, limits=None):
     """Validate the PRG.DAT container and return (container_report, files, records)."""
-    require(HEADER_SIZE <= len(raw) <= MAX_INPUT, 'unexpected file size %d' % len(raw))
+    limits = limits or Limits(inflated_block=max_inflated)
+    require(HEADER_SIZE <= len(raw) <= limits.input_bytes, 'unexpected file size %d' % len(raw))
     digest_ok = hashlib.md5(raw[16:]).digest() == raw[:16]
     # Not fatal: other firmware versions may use the first bytes differently. Damage is still caught by
     # the gzip checks and by the per-extent MD5 below; the mismatch is reported as a problem.
@@ -164,7 +232,7 @@ def read_container(raw, max_inflated=MAX_INFLATED):
             'header offsets do not describe this file (index %d, records %d, end %d, size %d)'
             % (index_at, records_at, end, len(raw)))
 
-    index = unpack_block(raw[index_at:records_at], max_inflated)
+    index = unpack_block(raw[index_at:records_at], max_inflated, limits)
     # Four groups were observed (4.4); any number of groups with the same entry layout is accepted.
     require(isinstance(index, list) and 1 <= len(index) <= 64 and all(isinstance(g, dict) for g in index),
             'unsupported directory layout (expected a list of dictionaries)')
@@ -176,11 +244,13 @@ def read_container(raw, max_inflated=MAX_INFLATED):
         for path, extent in group.items():
             require(isinstance(path, str) and path and len(path) <= 1024, 'invalid embedded file name')
             require(isinstance(extent, tuple) and len(extent) == 3, 'invalid extent for %r' % path)
+            limits.charge('embedded files', 1)
             offset, length, tag = extent
             require(type(offset) is int and type(length) is int and isinstance(tag, str),
                     'invalid extent types for %r' % path)
             require(HEADER_SIZE <= offset and 0 <= length and offset + length <= index_at,
                     'extent of %r lies outside the data area' % path)
+            limits.charge('embedded bytes', length)     # shared extents are hashed and extracted each time
             digest, sep, size_text = tag.rpartition('_')
             require(sep == '_' and len(digest) == 16 and size_text.isdigit(), 'unexpected extent tag for %r' % path)
             try:
@@ -198,10 +268,11 @@ def read_container(raw, max_inflated=MAX_INFLATED):
     for e in entries:
         e['shared_extent'] = extent_users[(e['offset'], e['length'])] > 1
 
-    block = unpack_block(raw[records_at:end], max_inflated)
+    block = unpack_block(raw[records_at:end], max_inflated, limits)
     require(isinstance(block, list) and len(block) == 1 and isinstance(block[0], list)
             and all(isinstance(r, str) for r in block[0]), 'unsupported record block layout')
     records = block[0]
+    check_records(records, limits)
 
     report = {
         'header_md5_ok': digest_ok,
@@ -218,6 +289,14 @@ def read_container(raw, max_inflated=MAX_INFLATED):
 
 
 # --------------------------------------------------------------------------- records
+
+def check_records(records, limits=None):
+    """Bound the number and the length of runtime records before they are split into fields."""
+    limits = limits or Limits()
+    require(len(records) <= limits.records, 'too many runtime records (%d)' % len(records))
+    for line in records:
+        require(len(line) <= limits.record_chars, 'runtime record longer than %d characters' % limits.record_chars)
+
 
 def split_record(line):
     """Split a record on '|' outside double quotes. Returns (fields, quotes_balanced)."""
@@ -389,11 +468,28 @@ def parse_register(data, name, columns, problems):
     return out
 
 
-def parse_xml(data):
+def parse_xml(data, max_elements=MAX_XML_ELEMENTS):
     upper = data.upper()
     require(b'<!DOCTYPE' not in upper and b'<!ENTITY' not in upper, 'XML with DTD or entities refused')
     try:
-        return ET.fromstring(data)
+        parser = ET.XMLPullParser(events=('start',))
+        root, elements = None, 0
+
+        def count():
+            nonlocal root, elements
+            for _event, element in parser.read_events():
+                root = element if root is None else root
+                elements += 1
+                require(elements <= max_elements, 'client_project.xml has more than %d elements' % max_elements)
+        for pos in range(0, len(data), 65536):
+            parser.feed(data[pos:pos + 65536])
+            count()
+        parser.close()
+        count()
+        require(root is not None, 'client_project.xml has no root element')
+        return root
+    except DecodeError:
+        raise
     except (ET.ParseError, LookupError, ValueError) as exc:     # LookupError: unknown declared encoding
         raise DecodeError('client_project.xml is not well-formed: %s' % exc)
 
@@ -594,28 +690,78 @@ def homeserver_users(records):
     return users
 
 
+def record_code(line):
+    """Record type of a runtime line ('' when the line has no numeric code)."""
+    code = line.split('|', 1)[0].strip()
+    return code if code.isdigit() else ''
+
+
+def redact_record(line):
+    """One runtime line -> the line itself, or a placeholder when it may hold sensitive data."""
+    code = record_code(line)
+    if not code:
+        return '<redacted unparsed line>'      # cannot tell what it holds: fail closed
+    if code in SENSITIVE_RECORDS:
+        return '%s|<redacted>' % code
+    return line
+
+
 def redact(projection, records, files):
-    """Copy without passwords, PINs and user records, for sharing a projection (e.g. in a bug report)."""
+    """Copy without user data and the record types in SENSITIVE_RECORDS, for sharing in a bug report.
+
+    This is a reduction, not an anonymisation: names, group addresses, logic, embedded files and
+    unknown record types remain. Review the result before sharing; it is not automatically safe to publish.
+    """
     projection = json.loads(json.dumps(projection))
+    withheld_files = {QUAD_FILES['users']}
     quad = projection.get('quadclient') or {}
     for u in quad.get('users', []):
         u['password'] = None
         u['name'] = None
     if quad.get('users_file'):
         quad['users_file']['sha256'] = None        # a hash of a short file could be brute-forced
+    for entry in (projection.get('container') or {}).get('entries', []):
+        if entry.get('path', '').upper() in withheld_files:
+            entry['sha256'] = None                 # same file, same reason
+            entry['withheld'] = True
     projection['homeserver_users'] = [{'id': u['id'], 'records': sorted(k for k in u if k != 'id')}
                                       for u in projection['homeserver_users']]
-    projection['redacted'] = 'user names, passwords, PINs and user records removed'
-    records = [r if split_record(r)[0][0].strip() not in USER_RECORDS else '%s|<redacted>' % split_record(r)[0][0]
-               for r in records]
-    files = collections.OrderedDict((k, v) for k, v in files.items() if k != QUAD_FILES['users'])
-    return projection, records, files
+    redacted_records = [redact_record(r) for r in records]
+    counts = collections.Counter(record_code(r) or '?' for r, x in zip(records, redacted_records) if r != x)
+    projection['redacted'] = 'user data and sensitive record types removed; not automatically safe to publish'
+    projection['redaction'] = {
+        'removed': ['QuadClient user names and passwords', 'QuadClient users file and its hashes',
+                    'HomeServer user fields'] + ['records %s: %s' % kv for kv in sorted(SENSITIVE_RECORDS.items())]
+                   + ['runtime lines without a numeric record code'],
+        'records_redacted': dict(sorted(counts.items())),
+        'warning': REDACTION_WARNING,
+    }
+    files = collections.OrderedDict((k, v) for k, v in files.items() if k not in withheld_files)
+    return projection, redacted_records, files
+
+
+def diagnostics(records, files):
+    """Every structural diagnostic the decoder can give for these records and files.
+
+    Returns (decoded records, QuadClient view or None, problems). Unlike decode(), unparsed lines and an
+    unreadable QuadClient project are reported as problems instead of separately or as an error.
+    """
+    problems = []
+    rec = decode_records(records, problems)
+    for u in rec['unparsed_lines']:
+        problems.append({'kind': 'unparsed_record_line', 'line': u['line'], 'reason': u['reason']})
+    try:
+        quad = decode_quadclient(files, rec['objects'], problems)
+    except DecodeError as exc:
+        problems.append({'kind': 'quadclient_unreadable', 'error': str(exc)})
+        quad = None
+    return rec, quad, problems
 
 
 # --------------------------------------------------------------------------- projection
 
-def decode(raw, max_inflated=MAX_INFLATED):
-    container, files, records = read_container(raw, max_inflated)
+def decode(raw, max_inflated=MAX_INFLATED, limits=None):
+    container, files, records = read_container(raw, max_inflated, limits)
     problems = []
     if not container['header_md5_ok']:
         problems.append({'kind': 'header_md5_mismatch',
@@ -706,7 +852,8 @@ def main(argv=None):
     parser.add_argument('--records', help='write the runtime records, one per line, to this new file')
     parser.add_argument('--extract', metavar='DIR', help='write every embedded file into this new directory')
     parser.add_argument('--redact', action='store_true',
-                        help='leave out user names, passwords, PINs and user records (for sharing output)')
+                        help='leave out user data, credentials and network records; the rest still describes '
+                             'your installation, so review output before sharing it')
     parser.add_argument('--auto', action='store_true',
                         help='write projection.json, records.txt and files/ into a new PRG-Decode-<time> folder next to the input')
     parser.add_argument('--self-test', action='store_true', help='run the offline tests and exit')
@@ -731,6 +878,7 @@ def main(argv=None):
         projection, records, files = decode(raw)
         if args.redact:
             projection, records, files = redact(projection, records, files)
+            print('NOTE: ' + REDACTION_WARNING, file=sys.stderr)
         if args.auto:
             pathlib.Path(args.output).parent.mkdir()
         if args.output:
@@ -881,6 +1029,113 @@ def run_self_test():
             self.assertIsNone(r['quadclient']['users_file']['sha256'])
             self.assertIn('8005|<redacted>', rr)
             self.assertEqual(p['quadclient']['users'][0]['password'], 'secret-pw')   # original untouched
+
+        def test_redaction_covers_credentials_and_network_records(self):
+            # Regression: --redact left the TK-IP gateway (8220) credentials, network addresses, IP endpoints
+            # and the users-file hash in container.entries in the shared output.
+            secrets = {'8220': '8220|0|0|1|0|0|"192.168.77.5"|5000|5001|"tkuser"|"tk-secret"',
+                       '8007': '8007|3|"192.168.77.2"|"255.255.255.0"|"192.168.77.1"|"192.168.77.53"',
+                       '4047': '4047|"portal.example.invalid"|"my-home-name"',
+                       '4048': '4048|1|"03:00"|24|"ntp.internal.invalid"|""',
+                       '8130': '8130|1|"cam.internal.invalid"|8080',
+                       '8131': '8131|1|1|"GET /api?token=tok-secret"',
+                       '8132': '8132|1|1|"Authorization: Basic c2VjcmV0"'}
+            recs = SAMPLE_RECORDS + list(secrets.values()) + ['"broken line with "pw-unparsed"']
+            p, records, files = decode(build_prg(recs, SAMPLE_FILES))
+            users_hash = [e['sha256'] for e in p['container']['entries'] if e['path'] == QUAD_FILES['users']][0]
+            r, rr, rf = redact(p, records, files)
+            dump = json.dumps(r) + '\n'.join(rr) + repr(list(rf))
+            for secret in ('192.168.77', 'tkuser', 'tk-secret', 'portal.example', 'my-home-name', 'ntp.internal',
+                           'cam.internal', 'tok-secret', 'c2VjcmV0', 'pw-unparsed', users_hash):
+                self.assertNotIn(secret, dump)
+            for code in secrets:
+                self.assertIn('%s|<redacted>' % code, rr)
+            self.assertIn('<redacted unparsed line>', rr)
+            self.assertEqual(len(rr), len(records))                          # line numbers stay valid
+            self.assertEqual(r['redaction']['records_redacted']['8220'], 1)
+            self.assertIn('not automatically safe', r['redaction']['warning'])
+            entry = [e for e in r['container']['entries'] if e['path'] == QUAD_FILES['users']][0]
+            self.assertTrue(entry['withheld'])
+            self.assertIn('8999|unknown|record', rr)                        # unknown records are kept
+
+        def test_cli_redact_warns_and_writes_no_credentials(self):
+            recs = SAMPLE_RECORDS + ['8220|0|0|1|0|0|"10.9.9.9"|1|2|"u"|"cli-secret"']
+            with tempfile.TemporaryDirectory() as tmp:
+                src = os.path.join(tmp, 'prg.dat')
+                with open(src, 'wb') as fh:
+                    fh.write(build_prg(recs, SAMPLE_FILES))
+                out, rec = os.path.join(tmp, 'p.json'), os.path.join(tmp, 'r.txt')
+                err = io.StringIO()
+                stdout = io.StringIO()
+                old = sys.stderr, sys.stdout
+                sys.stderr, sys.stdout = err, stdout
+                try:
+                    self.assertEqual(main([src, '-o', out, '--records', rec, '--redact']), 0)
+                finally:
+                    sys.stderr, sys.stdout = old
+                self.assertIn('not automatically safe', err.getvalue())
+                for path in (out, rec):
+                    with open(path, encoding='utf-8') as fh:
+                        self.assertNotIn('cli-secret', fh.read())
+
+        def test_cumulative_inflate_limit(self):
+            raw = self.sample()
+            # Each block fits the per-block limit, but not both together.
+            index_size = len(zlib.decompress(raw[struct.unpack_from('<I', raw, 17)[0]:
+                                                 struct.unpack_from('<I', raw, 21)[0]], 16 + zlib.MAX_WBITS))
+            with self.assertRaisesRegex(DecodeError, 'cumulative limit'):
+                decode(raw, limits=Limits(inflated_total=index_size + 10))
+
+        def test_shared_reference_amplification_is_bounded(self):
+            # Regression: a 124-byte pickle referencing one list 2**24 times took seconds to check, and
+            # a few more levels made the check run practically forever.
+            x = ['a']
+            for _ in range(60):
+                x = [x, x]
+            block = gzip.compress(pickle.dumps(x, protocol=2))
+            self.assertLess(len(block), 400)
+            with self.assertRaisesRegex(DecodeError, 'cumulative limit'):
+                unpack_block(block, limits=Limits(pickle_nodes_total=100000))
+            with self.assertRaisesRegex(DecodeError, 'cumulative limit'):
+                unpack_block(block)                                           # default limits
+
+        def test_cumulative_pickle_ops_limit(self):
+            with self.assertRaisesRegex(DecodeError, 'pickle operations'):
+                decode(self.sample(), limits=Limits(pickle_ops_total=50))
+
+        def test_record_count_and_length_limits(self):
+            with self.assertRaisesRegex(DecodeError, 'too many runtime records'):
+                decode(self.sample(), limits=Limits(records=len(SAMPLE_RECORDS) - 1))
+            with self.assertRaisesRegex(DecodeError, 'longer than'):
+                decode(self.sample(), limits=Limits(record_chars=20))
+
+        def test_shared_extent_amplification_is_bounded(self):
+            name = 'D1024V/ICON.PNG'
+            groups = [{'A%d' % i: name for i in range(50)}]
+            raw = build_prg(SAMPLE_RECORDS, {name: SAMPLE_FILES[name]}, groups=groups)
+            p, _, _ = decode(raw)
+            self.assertEqual(p['container']['shared_extents'], 1)
+            with self.assertRaisesRegex(DecodeError, 'embedded bytes'):
+                decode(raw, limits=Limits(embedded_total=len(SAMPLE_FILES[name]) * 10))
+            with self.assertRaisesRegex(DecodeError, 'embedded files'):
+                decode(raw, limits=Limits(embedded_files=10))
+
+        def test_xml_element_limit(self):
+            self.assertEqual(parse_xml(SAMPLE_PROJECT).tag, 'project')
+            with self.assertRaisesRegex(DecodeError, 'more than 5 elements'):
+                parse_xml(SAMPLE_PROJECT, max_elements=5)
+            with self.assertRaises(DecodeError):
+                parse_xml(b'')
+            with self.assertRaises(DecodeError):
+                parse_xml(b'<a><b></a>')
+
+        def test_diagnostics_reports_everything(self):
+            files = dict(SAMPLE_FILES)
+            files[QUAD_FILES['project']] = b'<project><unclosed></project>'
+            _, quad, problems = diagnostics(SAMPLE_RECORDS + ['4000|1|1|1|"1/1/2"', 'junk line'], files)
+            self.assertIsNone(quad)
+            self.assertEqual(sorted(x['kind'] for x in problems),
+                             ['duplicate_object_id', 'quadclient_unreadable', 'unparsed_record_line'])
 
         def test_malformed_user_line(self):
             files = dict(SAMPLE_FILES)

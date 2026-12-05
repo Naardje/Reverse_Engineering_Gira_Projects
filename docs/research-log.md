@@ -209,3 +209,19 @@ The owner's first functional tests passed. Details are in [audit notes](../04-va
 - **Correction.** For the second export, which made deliberate QuadClient fixes, the new audit found one changed logic binding that the earlier check had missed. The earlier `logic_isomorphism_check.py` had a defect that silently dropped unmatched blocks; it is fixed and now uses the same comparison. The device's per-module logic checksums stayed identical across that transfer, so they do not cover bindings. The audit notes are corrected accordingly.
 
 No installation-specific data is published.
+
+## Corrective maintenance of the tools — 2026-12-05
+
+An independent static code audit of tools 01, 02 and 04 was reviewed finding by finding. Each confirmed finding was reproduced on synthetic data, fixed and covered by a regression test. Details: [maintenance record](maintenance-v0.2.0.md).
+
+- **Decoder 0.2.0.** `--redact` now also withholds record 8220 (TK-IP gateway credentials) and the other network and endpoint records, and the users-file hash in the container listing. It warns that redacted output is still not safe to publish. Cumulative resource limits close two amplification paths: shared pickle references and shared extents.
+- **Audit 0.2.0.** The audit now:
+  - reports duplicate object and logic instance IDs;
+  - reports every decoder diagnostic;
+  - compares formula order within modules and every logic field (one finding per field);
+  - matches QuadClient functions by their whole content and navigation place;
+  - reports navigation order;
+  - keeps real counts beyond the example limit.
+- **CI.** All offline tests run on Linux and Windows for Python 3.8–3.14.
+
+The new checks have not yet been run against the real installation. No installation-specific data is published.

@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
-"""HST audit v0.1.0 (experimental) - offline, read-only.
+"""HST audit v0.2.0 (experimental) - offline, read-only.
 
 Compares a Gira Expert HST export with a reference: the program download of the original
 device (PRG.DAT, see step 01) or another HST. Implements the method in AUDIT.md:
 
-  * runtime records per type, as multisets, ignoring Expert's comments and trailing spaces
-  * communication objects (4000) field by field, by ID and by group address
+  * runtime records per type, as multisets, ignoring Expert's comments and trailing spaces;
+    logic formulas (5012) also in their order within each module
+  * communication objects (4000) field by field, by ID and by group address; duplicate IDs reported
   * aliases (4002) as (owner group address, alias group address)
-  * logic (6001-6005) as a circuit, independent of instance numbering
-  * QuadClient functions and connections resolved to group addresses, registers, navigation
+  * logic (6001-6005) as a circuit, independent of instance numbering, with every field; duplicate
+    instance IDs make the comparison undetermined
+  * QuadClient functions matched by their whole content (connections, parameters), registers,
+    navigation (elements and order)
   * every archive member by content hash, with Expert's paths normalised
   * QuadClient login users by name, group and flags; passwords are compared, not reported
+  * every decoder diagnostic of both sources
+Lines of the record types in prg_decode.SENSITIVE_RECORDS are counted and compared, never copied
+into the report.
 
 Usage:
     python3 hst_audit.py --self-test
@@ -34,7 +40,7 @@ import zipfile
 import zlib
 
 TOOL = 'hst_audit'
-TOOL_VERSION = '0.1.0'
+TOOL_VERSION = '0.2.0'
 SCHEMA = 'gira-hst-audit'
 SCHEMA_VERSION = 1
 
@@ -43,10 +49,11 @@ MAX_MEMBERS = 20000
 MAX_MEMBER = 64 * 1024 * 1024
 MAX_TOTAL = 512 * 1024 * 1024
 MAX_PERMUTATION_CHECKS = 20000
-LIST_LIMIT = 200                       # longest list of differences written per section
+LIST_LIMIT = 200                       # longest list of examples written per section; counts are never truncated
 
 GENERATED = {'1005'}                  # export timestamp: always differs
 LOGIC = ('6001', '6003', '6004', '6005')
+FORMULA = '5012'
 HST_ONLY_EXPECTED = {'STAMM.DAT', 'VERSION.DAT', 'DATA.BEF', 'PUTEMERG.DAT'}
 QUAD_PROJECT = 'OPT/QUAD/CLIENT/CLIENT_PROJECT.XML'
 QUAD_USERS = 'OPT/QUAD/SYSTEM/USER_STAMM.TXT'
@@ -143,10 +150,11 @@ def read_hst(raw):
 
 
 def load_source(raw):
-    """Bytes of a PRG.DAT or an HST -> dict with kind, records and files."""
+    """Bytes of a PRG.DAT or an HST -> dict with kind, records, files, decoder view and all problems."""
     require(len(raw) <= MAX_INPUT, 'input too large')
     if raw[:4] == b'PK\x03\x04':
         records, files, problems = read_hst(raw)
+        prg.check_records(records)
         kind = 'hst'
     else:
         container, files, records = prg.read_container(raw)
@@ -156,8 +164,14 @@ def load_source(raw):
         if container['embedded_md5_failures']:
             problems.append({'kind': 'embedded_md5_failures', 'count': container['embedded_md5_failures']})
         kind = 'prg'
+    # Every decoder diagnostic (duplicate IDs, dangling references, malformed registers, unparsed lines,
+    # an unreadable QuadClient project, ...) becomes a problem of this source and a finding.
+    _rec, quad, decoder_problems = prg.diagnostics([strip_comment(x) for x in records], files)
+    quad_error = next((x['error'] for x in decoder_problems if x['kind'] == 'quadclient_unreadable'), None)
+    problems.extend(dict(x, origin='decoder') for x in decoder_problems)
     return {'kind': kind, 'sha256': prg.sha256(raw), 'bytes': len(raw),
-            'records': records, 'files': files, 'problems': problems}
+            'records': records, 'files': files, 'problems': problems,
+            'quad': quad, 'quad_error': quad_error}
 
 
 # --------------------------------------------------------------------------- records
@@ -208,17 +222,61 @@ def compare_lines(ref, exp):
             entry['generated'] = True
         if ca != cb:
             entry.update(counter_diff(ca, cb))
+            if t in prg.SENSITIVE_RECORDS:
+                # Credentials and addresses: counts only, the lines stay out of the report.
+                entry.update({'only_reference': [], 'only_export': [], 'lines_withheld': prg.SENSITIVE_RECORDS[t]})
+        if t == FORMULA:
+            entry.update(compare_formula_order(a, b))
         lines[t] = entry
     return counts, lines
+
+
+def formula_sequences(lines):
+    """5012 lines -> {module ID: [formula lines in file order]} (comments stripped)."""
+    out = collections.OrderedDict()
+    for line in lines:
+        text = strip_comment(line)
+        fields = prg.split_record(text)[0]
+        out.setdefault(fields[1].strip() if len(fields) > 1 else '', []).append(text)
+    return out
+
+
+def compare_formula_order(ref, exp):
+    """Formulas of a module run in their written order, so the same formulas in another order differ."""
+    sa, sb = formula_sequences(ref), formula_sequences(exp)
+    differences = []
+    for m in sorted(set(sa) & set(sb), key=lambda k: (not k.isdigit(), int(k) if k.isdigit() else 0, k)):
+        a, b = sa[m], sb[m]
+        if a != b and collections.Counter(a) == collections.Counter(b):
+            first = next(i for i, (x, y) in enumerate(zip(a, b)) if x != y)
+            differences.append({'module': m, 'formulas': len(a), 'first_different_position': first})
+    return {'same_order': not differences, 'order_difference_count': len(differences),
+            'order_differences': differences[:LIST_LIMIT]}
 
 
 def fields_of(lines):
     return [prg.split_record(strip_comment(x))[0] for x in lines]
 
 
+def index_by_id(rows, code, min_fields):
+    """Rows of one record type -> ({id: first row}, sorted IDs that occur more than once).
+
+    The first occurrence is kept, as the decoder does; duplicates are reported so that a comparison by
+    ID never silently picks one of two different rows.
+    """
+    first, seen = collections.OrderedDict(), collections.Counter()
+    for r in rows:
+        if r[0] == code and len(r) > min_fields:
+            k = r[1].strip()
+            seen[k] += 1
+            first.setdefault(k, r)
+    num = lambda k: int(k) if k.lstrip('-').isdigit() else 0
+    return first, sorted((k for k, n in seen.items() if n > 1), key=num)
+
+
 def compare_objects(ref_rows, exp_rows):
-    ro = {r[1].strip(): r for r in ref_rows if r[0] == '4000' and len(r) > 4}
-    eo = {r[1].strip(): r for r in exp_rows if r[0] == '4000' and len(r) > 4}
+    ro, dup_ref = index_by_id(ref_rows, '4000', 4)
+    eo, dup_exp = index_by_id(exp_rows, '4000', 4)
     num = lambda k: int(k) if k.lstrip('-').isdigit() else 0
     common = sorted(set(ro) & set(eo), key=num)
     field_diffs = collections.defaultdict(list)
@@ -233,15 +291,21 @@ def compare_objects(ref_rows, exp_rows):
             y = b[i] if i < len(b) else None
             if x != y:
                 field_diffs[i].append({'id': k, 'group_address': prg.unquote(a[4]), 'reference': x, 'export': y})
-    ga = lambda rows: collections.Counter(prg.unquote(r[4]) for r in rows.values() if prg.unquote(r[4]))
-    by_ga = counter_diff(ga(ro), ga(eo))
+    # All 4000 rows, duplicates included, so that a duplicated object also shows up here.
+    ga = lambda rows: collections.Counter(prg.unquote(r[4]) for r in rows
+                                          if r[0] == '4000' and len(r) > 4 and prg.unquote(r[4]))
+    by_ga = counter_diff(ga(ref_rows), ga(exp_rows))
+    only_ref = sorted(set(ro) - set(eo), key=num)
+    only_exp = sorted(set(eo) - set(ro), key=num)
     alias = lambda rows, objs: collections.Counter(
         (prg.unquote(objs[r[1].strip()][4]) if r[1].strip() in objs else '?' + r[1].strip(), prg.unquote(r[2]))
         for r in rows if r[0] == '4002' and len(r) > 2)
     return {
         'by_id': {'reference': len(ro), 'export': len(eo), 'identical': identical,
-                  'only_reference': sorted(set(ro) - set(eo), key=num)[:LIST_LIMIT],
-                  'only_export': sorted(set(eo) - set(ro), key=num)[:LIST_LIMIT],
+                  'only_reference': only_ref[:LIST_LIMIT], 'only_reference_count': len(only_ref),
+                  'only_export': only_exp[:LIST_LIMIT], 'only_export_count': len(only_exp),
+                  'duplicate_ids': {'reference': dup_ref[:LIST_LIMIT], 'export': dup_exp[:LIST_LIMIT]},
+                  'duplicate_id_counts': {'reference': len(dup_ref), 'export': len(dup_exp)},
                   'field_difference_counts': {str(i): len(v) for i, v in sorted(field_diffs.items())},
                   'field_differences': {str(i): v[:LIST_LIMIT] for i, v in sorted(field_diffs.items())}},
         'by_group_address': by_ga,
@@ -252,20 +316,35 @@ def compare_objects(ref_rows, exp_rows):
 # --------------------------------------------------------------------------- logic
 
 def logic_graph(rows):
+    """Logic records -> graph. Every field of every record is part of the graph (see AUDIT.md):
+
+    * 6001: module (field 2) and every field after the key; the key (field 3) is kept apart, reported, not judged
+    * 6003 type 3: an edge (source instance and output, input, field 3, and any further fields)
+    * every other 6003/6004/6005: an attribute of its instance with all fields from field 2
+    """
     module, key, attrs, edges = {}, {}, collections.defaultdict(list), []
+    declared, records = collections.Counter(), collections.defaultdict(list)
     for r in rows:
         if r[0] not in LOGIC or len(r) < 3:
             continue
         i = r[1].strip()
+        records[i].append(tuple(x.strip() for x in r))
         if r[0] == '6001' and len(r) >= 4:
+            declared[i] += 1
+            if declared[i] > 1:
+                continue                               # duplicate: reported, the first one is kept
             module[i], key[i] = r[2].strip(), r[3].strip()
+            if len(r) > 4:
+                attrs[i].append(('6001',) + tuple(x.strip() for x in r[4:]))
         elif r[0] == '6003' and len(r) >= 7 and r[4].strip() == '3':
-            edges.append((r[5].strip(), r[6].strip(), i, r[2].strip(), r[3].strip()))
+            edges.append((r[5].strip(), r[6].strip(), i, r[2].strip(), r[3].strip(), tuple(x.strip() for x in r[7:])))
         else:
             attrs[i].append((r[0],) + tuple(x.strip() for x in r[2:]))
     for i in list(attrs) + [e[0] for e in edges] + [e[2] for e in edges]:
         module.setdefault(i, None)                     # referenced but not declared
-    return {'module': module, 'key': key, 'attrs': attrs, 'edges': edges}
+    duplicates = sorted((i for i, n in declared.items() if n > 1), key=lambda k: (not k.isdigit(), int(k) if k.isdigit() else 0, k))
+    return {'module': module, 'key': key, 'attrs': attrs, 'edges': edges, 'duplicates': duplicates,
+            'records': records, 'declared': sum(declared.values())}
 
 
 def refine(graphs, rounds=None):
@@ -280,9 +359,9 @@ def refine(graphs, rounds=None):
         new = []
         for g, col in zip(graphs, colours):
             ins, outs = collections.defaultdict(list), collections.defaultdict(list)
-            for s, sp, d, dp, f in g['edges']:
-                ins[d].append((col.get(s), sp, dp, f))
-                outs[s].append((col.get(d), sp, dp, f))
+            for s, sp, d, dp, f, x in g['edges']:
+                ins[d].append((col.get(s), sp, dp, f, x))
+                outs[s].append((col.get(d), sp, dp, f, x))
             new.append({i: paint((col[i], tuple(sorted(ins[i])), tuple(sorted(outs[i])))) for i in g['module']})
         if all(len(set(n.values())) == len(set(c.values())) for n, c in zip(new, colours)):
             colours = new
@@ -291,34 +370,89 @@ def refine(graphs, rounds=None):
     return colours
 
 
+def _num_key(k):
+    return (not str(k).isdigit(), int(k) if str(k).isdigit() else 0, str(k))
+
+
+def record_field_differences(instance, module, rec_a, rec_b):
+    """Records of one instance on both sides -> one entry per differing field.
+
+    Records are paired by type and pin (field 2 of 6003/6004/6005) in file order. A record without a
+    counterpart is one entry with field None. 6001 field 3 (instance key) is marked as not judged.
+    """
+    def grouped(recs):
+        out = collections.OrderedDict()
+        for r in recs:
+            out.setdefault((r[0], r[2] if r[0] != '6001' and len(r) > 2 else ''), []).append(r)
+        return out
+    ga, gb = grouped(rec_a), grouped(rec_b)
+    diffs = []
+    for k in list(ga) + [k for k in gb if k not in ga]:
+        la, lb = ga.get(k, []), gb.get(k, [])
+        for n in range(max(len(la), len(lb))):
+            ra = la[n] if n < len(la) else None
+            rb = lb[n] if n < len(lb) else None
+            base = {'instance': instance, 'module': module, 'record': k[0], 'pin': k[1] or None}
+            if ra is None or rb is None:
+                diffs.append(dict(base, field=None, reference='|'.join(ra) if ra else None,
+                                  export='|'.join(rb) if rb else None))
+                continue
+            for f in range(2, max(len(ra), len(rb))):
+                x = ra[f] if f < len(ra) else None
+                y = rb[f] if f < len(rb) else None
+                if x != y:
+                    entry = dict(base, field=f, reference=x, export=y)
+                    if k[0] == '6001' and f == 3:
+                        entry['judged'] = False        # instance key, see AUDIT.md
+                    diffs.append(entry)
+    return diffs
+
+
 def compare_logic(ref_rows, exp_rows):
     a, b = logic_graph(ref_rows), logic_graph(exp_rows)
+    out = {'instances': {'reference': len(a['module']), 'export': len(b['module'])},
+           'links': {'reference': len(a['edges']), 'export': len(b['edges'])}}
+    if a['duplicates'] or b['duplicates']:
+        # Bindings of a duplicated instance number cannot be attributed to one block: no structural verdict.
+        out.update({'verdict': 'undetermined', 'reason': 'duplicate logic instance IDs (6001)',
+                    'duplicate_instance_ids': {'reference': a['duplicates'][:LIST_LIMIT], 'export': b['duplicates'][:LIST_LIMIT]},
+                    'duplicate_instance_id_counts': {'reference': len(a['duplicates']), 'export': len(b['duplicates'])}})
+        return out
     ca, cb = refine([a, b])
     classes_a, classes_b = collections.defaultdict(list), collections.defaultdict(list)
     for i, c in ca.items():
         classes_a[c].append(i)
     for i, c in cb.items():
         classes_b[c].append(i)
-    out = {'instances': {'reference': len(a['module']), 'export': len(b['module'])},
-           'links': {'reference': len(a['edges']), 'export': len(b['edges'])}}
     if {c: len(v) for c, v in classes_a.items()} != {c: len(v) for c, v in classes_b.items()}:
         unmatched = []
         for c in set(classes_a) | set(classes_b):
             if len(classes_a.get(c, [])) != len(classes_b.get(c, [])):
                 unmatched.append({'reference_instances': sorted(classes_a.get(c, [])), 'export_instances': sorted(classes_b.get(c, [])),
                                   'module': a['module'].get((classes_a.get(c) or [None])[0]) or b['module'].get((classes_b.get(c) or [None])[0])})
+        unmatched.sort(key=repr)
         out['verdict'] = 'different'
-        out['unmatched_classes'] = sorted(unmatched, key=repr)[:LIST_LIMIT]
-        # Same instance number and module on both sides: show which bindings differ.
-        changed = []
-        for i in sorted(set(a['module']) & set(b['module'])):
-            if a['module'][i] == b['module'][i] and ca[i] != cb[i] and \
-                    any(i in u['reference_instances'] for u in unmatched) and any(i in u['export_instances'] for u in unmatched):
-                ra, rb = collections.Counter(a['attrs'][i]), collections.Counter(b['attrs'][i])
+        out['unmatched_classes'] = unmatched[:LIST_LIMIT]
+        out['unmatched_class_count'] = len(unmatched)
+        out['unmatched_instance_counts'] = {'reference': sum(len(u['reference_instances']) for u in unmatched),
+                                            'export': sum(len(u['export_instances']) for u in unmatched)}
+        unmatched_ref = {i for u in unmatched for i in u['reference_instances']}
+        unmatched_exp = {i for u in unmatched for i in u['export_instances']}
+        # Same instance number and module on both sides: show which bindings differ, line by line and
+        # field by field (every field, including those whose meaning is not modelled).
+        changed, fields = [], []
+        for i in sorted(set(a['module']) & set(b['module']), key=_num_key):
+            if a['module'][i] == b['module'][i] and ca[i] != cb[i] and i in unmatched_ref and i in unmatched_exp:
+                ra = collections.Counter(a['attrs'][i] + [('6003',) + e[3:5] + ('3', e[0], e[1]) + e[5] for e in a['edges'] if e[2] == i])
+                rb = collections.Counter(b['attrs'][i] + [('6003',) + e[3:5] + ('3', e[0], e[1]) + e[5] for e in b['edges'] if e[2] == i])
                 changed.append({'instance': i, 'module': a['module'][i],
                                 'only_reference': ['|'.join(x) for x in sorted((ra - rb).elements())],
                                 'only_export': ['|'.join(x) for x in sorted((rb - ra).elements())]})
+                fields.extend(record_field_differences(i, a['module'][i], a['records'][i], b['records'][i]))
         out['same_number_binding_differences'] = changed[:LIST_LIMIT]
+        out['same_number_binding_difference_count'] = len(changed)
+        out['field_differences'] = fields[:LIST_LIMIT]
+        out['field_difference_count'] = len(fields)
         return out
 
     fixed = {v[0]: classes_b[c][0] for c, v in classes_a.items() if len(v) == 1}
@@ -329,7 +463,7 @@ def compare_logic(ref_rows, exp_rows):
         for i, j in mapping.items():
             if a['module'][i] != b['module'][j] or sorted(a['attrs'][i]) != sorted(b['attrs'][j]):
                 return False
-        mapped = collections.Counter((mapping.get(s), sp, mapping.get(d), dp, f) for s, sp, d, dp, f in a['edges'])
+        mapped = collections.Counter((mapping.get(s), sp, mapping.get(d), dp, f, x) for s, sp, d, dp, f, x in a['edges'])
         return mapped == edges_b
 
     checks = [0]
@@ -356,7 +490,7 @@ def compare_logic(ref_rows, exp_rows):
         return out
     key_diffs = [{'reference_instance': i, 'export_instance': j, 'module': a['module'][i],
                   'reference_key': a['key'].get(i), 'export_key': b['key'].get(j)}
-                 for i, j in sorted(mapping.items(), key=lambda kv: int(kv[0]) if kv[0].isdigit() else 0)
+                 for i, j in sorted(mapping.items(), key=lambda kv: _num_key(kv[0]))
                  if a['key'].get(i) != b['key'].get(j)]
     out.update({
         'verdict': 'isomorphic',
@@ -372,6 +506,9 @@ def compare_logic(ref_rows, exp_rows):
 # --------------------------------------------------------------------------- QuadClient
 
 def quad_view(src):
+    """QuadClient view of a source: None when absent, {'error': ...} when unreadable."""
+    if 'quad' in src:                                  # computed once by load_source
+        return {'error': src['quad_error']} if src.get('quad_error') else src['quad']
     problems = []
     rec = prg.decode_records([strip_comment(x) for x in src['records']], problems)
     try:
@@ -379,6 +516,104 @@ def quad_view(src):
     except DecodeError as exc:
         return {'error': str(exc)}
     return quad
+
+
+def link_target(link):
+    """A connection -> what it is connected to, independent of QuadClient and object numbering."""
+    if link.get('quad_id') is None:
+        return 'unconnected'
+    if link['group_address']:
+        return link['group_address']
+    return 'internal:%s' % link['object_id'] if link['object_id'] is not None else 'unresolved'
+
+
+def placements(q):
+    """Function ID -> sorted navigation places ('room:<caption>' or 'group:<title>'), without numbering."""
+    nav = q.get('navigation') or {}
+    rooms = collections.defaultdict(list)
+    for room in nav.get('rooms', []):
+        rooms[room.get('device_group')].append(room.get('caption') or '')
+    titles = {g['id']: g.get('title') or '' for g in nav.get('device_groups', [])}
+    out = {}
+    for f in q.get('functions', []):
+        places = []
+        for gid in f.get('groups', []):
+            if gid in rooms:
+                places.extend('room:%s' % c for c in rooms[gid])
+            else:
+                places.append('group:%s' % titles.get(gid, ''))
+        out[f['id']] = tuple(sorted(places))
+    return out
+
+
+def function_signature(f, places=None):
+    """Everything that identifies a function: name, template, connections, parameters and navigation places."""
+    return (f['name'], f['template'],
+            tuple(sorted((l['slot'] or '', link_target(l)) for l in f['connections'])),
+            tuple(sorted((p['parameter'] or '', p['value'] or '') for p in f['parameters'])),
+            (places or {}).get(f['id'], ()))
+
+
+def compare_functions(fa, fb, places_a=None, places_b=None):
+    """Match QuadClient functions by their whole signature, then pair the rest and show what changed.
+
+    Name and template alone do not identify a function: two functions called "Lamp" with the same
+    template can swap their connections without any change in the per-connection multiset. Function IDs
+    are not used for the match because Expert/QuadConfig may renumber them; they only help to pair
+    functions that changed (first by a unique name and template, then by ID and template).
+    """
+    sig_a = lambda f: function_signature(f, places_a)
+    sig_b = lambda f: function_signature(f, places_b)
+    ca = collections.Counter(sig_a(f) for f in fa)
+    cb = collections.Counter(sig_b(f) for f in fb)
+    rest_a, rest_b = ca - cb, cb - ca
+    ua, ub = [], []
+    for f in fa:
+        sig = sig_a(f)
+        if rest_a[sig] > 0:
+            rest_a[sig] -= 1
+            ua.append(f)
+    for f in fb:
+        sig = sig_b(f)
+        if rest_b[sig] > 0:
+            rest_b[sig] -= 1
+            ub.append(f)
+    pairs = []
+    for how, keyf in (('name_and_template', lambda f: (f['name'], f['template'])),
+                      ('id_and_template', lambda f: (f['id'], f['template']))):
+        ka, kb = collections.defaultdict(list), collections.defaultdict(list)
+        for f in ua:
+            ka[keyf(f)].append(f)
+        for f in ub:
+            kb[keyf(f)].append(f)
+        for k in ka:
+            if len(ka[k]) == 1 and len(kb.get(k, [])) == 1:
+                x, y = ka[k][0], kb[k][0]
+                pairs.append((x, y, how))
+                ua.remove(x)
+                ub.remove(y)
+    changed = []
+    for x, y, how in pairs:
+        sx, sy = sig_a(x), sig_b(y)
+        entry = {'reference_id': x['id'], 'export_id': y['id'], 'name': x['name'], 'template': x['template'],
+                 'matched_by': how}
+        if x['name'] != y['name']:
+            entry['export_name'] = y['name']
+        for part, n in (('connections', 2), ('parameters', 3), ('navigation_places', 4)):
+            d = counter_diff(collections.Counter(sx[n]), collections.Counter(sy[n]), key=repr)
+            if d['only_reference_count'] or d['only_export_count']:
+                entry[part] = {'only_reference': d['only_reference'], 'only_export': d['only_export']}
+        changed.append(entry)
+    describe = lambda f: {'id': f['id'], 'name': f['name'], 'template': f['template']}
+    names_a = collections.Counter((f['name'], f['template']) for f in fa)
+    names_b = collections.Counter((f['name'], f['template']) for f in fb)
+    shared_names = [{'name': k[0], 'template': k[1], 'reference': names_a[k], 'export': names_b[k]}
+                    for k in sorted(set(names_a) | set(names_b), key=repr) if names_a[k] > 1 or names_b[k] > 1]
+    return {'matched': sum((ca & cb).values()),
+            'changed': changed[:LIST_LIMIT], 'changed_count': len(changed),
+            'only_reference': [describe(f) for f in ua][:LIST_LIMIT], 'only_reference_count': len(ua),
+            'only_export': [describe(f) for f in ub][:LIST_LIMIT], 'only_export_count': len(ub),
+            'shared_names': shared_names[:LIST_LIMIT], 'shared_name_count': len(shared_names)}
 
 
 def nav_lines(data, tag):
@@ -395,12 +630,7 @@ def compare_quad(ref, exp):
         return {'reference_present': bool(qa), 'export_present': bool(qb),
                 'error': (qa or {}).get('error') or (qb or {}).get('error')}
 
-    def target(link):
-        if link.get('quad_id') is None:
-            return 'unconnected'
-        if link['group_address']:
-            return link['group_address']
-        return 'internal:%s' % link['object_id'] if link['object_id'] is not None else 'unresolved'
+    target = link_target
 
     def links(q):
         return collections.Counter((f['name'], f['template'], l['slot'], target(l)) for f in q['functions'] for l in f['connections'])
@@ -422,6 +652,7 @@ def compare_quad(ref, exp):
         'connections': dict(counter_diff(links(qa), links(qb), key=repr),
                             reference=sum(links(qa).values()), export=sum(links(qb).values())),
         'parameters': counter_diff(params(qa), params(qb), key=repr),
+        'function_identity': compare_functions(qa['functions'], qb['functions'], placements(qa), placements(qb)),
         'registers': {k: {'reference': qa['registers'][k], 'export': qb['registers'][k]}
                       for k in ('tags', 'translations', 'rights', 'sets_equal')},
         'unmapped_connections': {'reference': qa['summary']['unmapped_connections'], 'export': qb['summary']['unmapped_connections']},
@@ -442,8 +673,10 @@ def compare_users(ua, ub):
             diff['password'] = 'differs'
         if diff:
             changed.append({'name': name, 'differences': diff})
+    dup = lambda us: sorted(n for n, c in collections.Counter(u['name'] for u in us).items() if c > 1)
     return {'reference': len(ua), 'export': len(ub), 'only_reference': sorted(set(a) - set(b)),
-            'only_export': sorted(set(b) - set(a)), 'changed': changed}
+            'only_export': sorted(set(b) - set(a)), 'changed': changed,
+            'duplicate_names': {'reference': dup(ua), 'export': dup(ub)}}
 
 
 # --------------------------------------------------------------------------- archive
@@ -460,13 +693,15 @@ def compare_members(ref, exp):
         users = {'reference_present': QUAD_USERS in fa, 'export_present': QUAD_USERS in fb,
                  'equal': fa.get(QUAD_USERS) == fb.get(QUAD_USERS)}
     different = [k for k in shared if fa[k] != fb[k]]
+    only_ref = sorted(set(fa) - set(fb))
+    unexpected = [k for k in only_exp if k not in expected]
     return {
         'reference': len(fa), 'export': len(fb), 'shared': len(shared),
         'shared_identical': len(shared) - len(different),
-        'shared_different': different[:LIST_LIMIT],
-        'only_reference': sorted(set(fa) - set(fb))[:LIST_LIMIT],
+        'shared_different': different[:LIST_LIMIT], 'shared_different_count': len(different),
+        'only_reference': only_ref[:LIST_LIMIT], 'only_reference_count': len(only_ref),
         'only_export_expected': [k for k in only_exp if k in expected],
-        'only_export': [k for k in only_exp if k not in expected][:LIST_LIMIT],
+        'only_export': unexpected[:LIST_LIMIT], 'only_export_count': len(unexpected),
         'quadclient_users_file': users,
     }
 
@@ -480,7 +715,9 @@ def audit(export_raw, reference_raw):
     report = {
         'schema': SCHEMA, 'schema_version': SCHEMA_VERSION, 'tool': TOOL, 'tool_version': TOOL_VERSION,
         'sources': {side: {'kind': s['kind'], 'sha256': s['sha256'], 'bytes': s['bytes'], 'records': len(s['records']),
-                           'members': len(s['files']), 'problems': s['problems']}
+                           'members': len(s['files']), 'problems': s['problems'][:LIST_LIMIT],
+                           'problem_count': len(s['problems']),
+                           'problem_kinds': dict(sorted(collections.Counter(x['kind'] for x in s['problems']).items()))}
                     for side, s in (('export', exp), ('reference', ref))},
         'record_type_counts': counts,
         'record_lines': lines,
@@ -496,7 +733,8 @@ def audit(export_raw, reference_raw):
 
 
 def findings(r):
-    """Short list of every difference category, for a quick read and for --strict."""
+    """One line per difference category, for a quick read and for --strict. Counts are the real totals,
+    independent of how many examples the report lists."""
     out = []
     for t, c in r['record_type_counts'].items():
         if t in GENERATED:
@@ -507,27 +745,49 @@ def findings(r):
                        % (t, c['reference'], c['export'], e['only_reference_count'], e['only_export_count']))
         elif not c['equal']:
             out.append('record type %s: %d in reference, %d in export' % (t, c['reference'], c['export']))
+        if e is not None and e.get('order_difference_count'):
+            out.append('record type %s: formula order differs in %d module(s); see record_lines.%s.order_differences'
+                       % (t, e['order_difference_count'], t))
     o = r['objects']
-    if o['by_id']['only_reference'] or o['by_id']['only_export'] or o['by_id']['field_difference_counts']:
+    b = o['by_id']
+    if b['only_reference_count'] or b['only_export_count'] or b['field_difference_counts']:
         out.append('objects (4000): %d only in reference, %d only in export, differing fields %s'
-                   % (len(o['by_id']['only_reference']), len(o['by_id']['only_export']), o['by_id']['field_difference_counts']))
+                   % (b['only_reference_count'], b['only_export_count'], b['field_difference_counts']))
+    for side in ('reference', 'export'):
+        if b['duplicate_id_counts'][side]:
+            out.append('objects (4000): %d duplicate object ID(s) in %s; compared by first occurrence'
+                       % (b['duplicate_id_counts'][side], side))
     if o['aliases']['only_reference_count'] or o['aliases']['only_export_count']:
         out.append('aliases (4002): %d only in reference, %d only in export'
                    % (o['aliases']['only_reference_count'], o['aliases']['only_export_count']))
     lg = r['logic']
     if lg['verdict'] != 'isomorphic':
         detail = ''
-        if lg.get('unmatched_classes'):
-            refs = sum(len(u['reference_instances']) for u in lg['unmatched_classes'])
-            exps = sum(len(u['export_instances']) for u in lg['unmatched_classes'])
-            detail = ' (%d reference and %d export instance(s) without an equivalent; see logic.unmatched_classes)' % (refs, exps)
+        if lg.get('reason'):
+            counts = lg.get('duplicate_instance_id_counts', {})
+            detail = ' (%s: %d in reference, %d in export)' % (lg['reason'], counts.get('reference', 0), counts.get('export', 0))
+        elif lg.get('unmatched_instance_counts'):
+            detail = (' (%d reference and %d export instance(s) without an equivalent; see logic.unmatched_classes)'
+                      % (lg['unmatched_instance_counts']['reference'], lg['unmatched_instance_counts']['export']))
         out.append('logic: %s%s' % (lg['verdict'], detail))
+    for d in lg.get('field_differences', []):
+        out.append('logic instance %s (module %s) record %s%s field %s: %s -> %s%s'
+                   % (d['instance'], d['module'], d['record'], '' if d['pin'] is None else ' pin %s' % d['pin'],
+                      'all' if d['field'] is None else d['field'], d['reference'], d['export'],
+                      ' (not judged)' if d.get('judged') is False else ''))
+    if lg.get('field_difference_count', 0) > len(lg.get('field_differences', [])):
+        out.append('logic: %d further field difference(s) not listed (limit %d)'
+                   % (lg['field_difference_count'] - len(lg['field_differences']), LIST_LIMIT))
     q = r['quadclient']
     if 'functions' in q:
         for part in ('functions', 'connections', 'parameters'):
             if q[part]['only_reference_count'] or q[part]['only_export_count']:
                 out.append('QuadClient %s: %d only in reference, %d only in export'
                            % (part, q[part]['only_reference_count'], q[part]['only_export_count']))
+        fi = q.get('function_identity')
+        if fi and (fi['changed_count'] or fi['only_reference_count'] or fi['only_export_count']):
+            out.append('QuadClient function identity: %d matched, %d changed, %d only in reference, %d only in export'
+                       % (fi['matched'], fi['changed_count'], fi['only_reference_count'], fi['only_export_count']))
         us = q['users']
         if us['only_reference'] or us['only_export'] or us['changed']:
             out.append('QuadClient users: %d only in reference, %d only in export, %d changed'
@@ -539,17 +799,22 @@ def findings(r):
             if n['only_reference_count'] or n['only_export_count']:
                 out.append('QuadClient navigation %s: %d element(s) only in reference, %d only in export'
                            % (tag, n['only_reference_count'], n['only_export_count']))
+            elif not n['same_order']:
+                out.append('QuadClient navigation %s: same elements in a different order' % tag)
     elif q.get('reference_present') != q.get('export_present') or q.get('error'):
         out.append('QuadClient: %s' % (q.get('error') or 'present on one side only'))
     m = r['archive_members']
-    if m['shared_different'] or m['only_reference'] or m['only_export']:
+    if m['shared_different_count'] or m['only_reference_count'] or m['only_export_count']:
         out.append('archive members: %d differ, %d only in reference, %d unexpected only in export'
-                   % (len(m['shared_different']), len(m['only_reference']), len(m['only_export'])))
+                   % (m['shared_different_count'], m['only_reference_count'], m['only_export_count']))
     if m['quadclient_users_file'] and not m['quadclient_users_file']['equal']:
         out.append('QuadClient users file differs (login users; compare in Expert/QuadConfig)')
     for side in ('export', 'reference'):
-        if r['sources'][side]['problems']:
-            out.append('%s: %d problem(s) reading the source' % (side, len(r['sources'][side]['problems'])))
+        src = r['sources'][side]
+        if src['problem_count']:
+            out.append('%s: %d problem(s) reading the source' % (side, src['problem_count']))
+            for kind, n in src['problem_kinds'].items():
+                out.append('%s: %s (%d)' % (side, kind, n))
     return out
 
 
@@ -763,6 +1028,155 @@ def run_self_test():
                 z.writestr('info.dat', b'x')
             with self.assertRaises(DecodeError):
                 audit(outer.getvalue(), prg.build_prg(base, files))
+
+        # ---- regressions for the v0.2.0 corrective pass (each failed or passed silently on v0.1.0)
+
+        def test_duplicate_object_ids_are_reported(self):
+            hst = base + ['4000|2|1|1|"1/5/5"|0|0|1|0|""|0|0|0|1|""|""|""|""|0|0|1|1']
+            r = pair(hst_records=hst)
+            b = r['objects']['by_id']
+            self.assertEqual((b['duplicate_ids'], b['duplicate_id_counts']),
+                             ({'reference': [], 'export': ['2']}, {'reference': 0, 'export': 1}))
+            self.assertEqual(r['objects']['by_group_address']['only_export'], ['1/5/5'])
+            self.assertIn('objects (4000): 1 duplicate object ID(s) in export; compared by first occurrence', r['findings'])
+            self.assertIn('export: duplicate_object_id (1)', r['findings'])
+
+        def test_duplicate_logic_instance_ids_block_the_verdict(self):
+            # v0.1.0 overwrote the first 6001 and still called the circuit isomorphic.
+            for hst in (base + ['6001|2|9001|2|0'], base + ['6001|2|9001|9|0']):
+                lg = pair(hst_records=hst)['logic']
+                self.assertEqual(lg['verdict'], 'undetermined')
+                self.assertEqual(lg['duplicate_instance_ids'], {'reference': [], 'export': ['2']})
+            r = pair(hst_records=base + ['6001|2|9001|9|0'])
+            self.assertIn('logic: undetermined (duplicate logic instance IDs (6001): 0 in reference, 1 in export)', r['findings'])
+
+        def test_decoder_diagnostics_become_findings(self):
+            # Identical sources with a dangling alias: v0.1.0 reported nothing.
+            recs = base + ['4002|77|"1/1/3"']
+            r = pair(records=recs)
+            self.assertIn('reference: alias_owner_missing (1)', r['findings'])
+            self.assertIn('export: alias_owner_missing (1)', r['findings'])
+            self.assertEqual(r['sources']['export']['problem_kinds'], {'alias_owner_missing': 1})
+            bad = dict(files)
+            bad[prg.QUAD_FILES['translations']] = b'5001|1\nnot-a-line\n5002|2\n'
+            r = pair(hst_files=bad)
+            self.assertIn('export: register_line_malformed (1)', r['findings'])
+            broken = dict(files)
+            broken[prg.QUAD_FILES['project']] = b'<project><open></project>'
+            r = pair(hst_files=broken)
+            self.assertIn('export: quadclient_unreadable (1)', r['findings'])
+            self.assertIn('error', r['quadclient'])
+
+        def test_formula_order_within_module(self):
+            recs = base + ['5012|9001|0|""|"EN[1]>5"|""|1|0|0|2']
+            i, j = recs.index('5012|9001|0|""|"EN[1]<>0"|""|1|0|0|2'), len(recs) - 1
+            hst = list(recs)
+            hst[i], hst[j] = hst[j], hst[i]
+            r = pair(records=recs, hst_records=hst)
+            e = r['record_lines']['5012']
+            self.assertTrue(e['equal'])                       # same multiset ...
+            self.assertFalse(e['same_order'])                 # ... in another order
+            self.assertEqual(e['order_differences'], [{'module': '9001', 'formulas': 2, 'first_different_position': 0}])
+            self.assertIn('record type 5012: formula order differs in 1 module(s); see record_lines.5012.order_differences',
+                          r['findings'])
+            self.assertEqual(pair(records=recs)['findings'], [])
+
+        def test_unmodelled_logic_fields_are_compared_and_listed_separately(self):
+            # 6001 field 4 and extra 6003 fields were dropped by v0.1.0: no finding at all.
+            r = pair(hst_records=[x.replace('6001|2|9001|2|0', '6001|2|9001|2|1') for x in base])
+            self.assertEqual(r['logic']['verdict'], 'different')
+            self.assertEqual(r['logic']['field_differences'],
+                             [{'instance': '2', 'module': '9001', 'record': '6001', 'pin': None, 'field': 4,
+                               'reference': '0', 'export': '1'}])
+            self.assertIn('logic instance 2 (module 9001) record 6001 field 4: 0 -> 1', r['findings'])
+            r = pair(hst_records=[x.replace('6003|2|1|0|3|1|1', '6003|2|1|0|3|1|1|5') for x in base])
+            self.assertEqual(r['logic']['verdict'], 'different')
+            self.assertIn('logic instance 2 (module 9001) record 6003 pin 1 field 7: None -> 5', r['findings'])
+            # Two fields of one record: two separate entries.
+            r = pair(hst_records=[x.replace('6005|1|1|1|1|2|0', '6005|1|1|7|8|2|0') for x in base])
+            fd = r['logic']['field_differences']
+            self.assertEqual([(d['instance'], d['record'], d['field'], d['reference'], d['export']) for d in fd],
+                             [('1', '6005', 3, '1', '7'), ('1', '6005', 4, '1', '8')])
+            self.assertEqual(r['logic']['field_difference_count'], 2)
+
+        def quad_files(self, devices, groups=None):
+            project = prg.SAMPLE_PROJECT
+            start, end = project.index(b'<devices>'), project.index(b'</devices>') + len(b'</devices>')
+            project = project[:start] + b'<devices>' + devices + b'</devices>' + project[end:]
+            if groups is not None:
+                start, end = project.index(b'<device_groups>'), project.index(b'</device_groups>') + len(b'</device_groups>')
+                project = project[:start] + b'<device_groups>' + groups + b'</device_groups>' + project[end:]
+            out = dict(files)
+            out[prg.QUAD_FILES['project']] = project
+            return out
+
+        def test_function_identity_detects_swaps_between_same_named_functions(self):
+            dev = lambda i, sw, fb: (b'<device id="%d" txt="Lamp" template="1-100"><connect slot="slot_switch" tag="%d"/>'
+                                     b'<connect slot="slot_feedback" tag="%d"/></device>' % (i, sw, fb))
+            ref = self.quad_files(dev(100, 5001, 5001) + dev(102, 5002, 5002))
+            exp = self.quad_files(dev(100, 5001, 5002) + dev(102, 5002, 5001))     # feedback swapped
+            r = audit(build_hst(base, exp), prg.build_prg(base, ref))
+            q = r['quadclient']
+            self.assertEqual(q['connections']['only_export_count'], 0)            # per-connection view is blind
+            fi = q['function_identity']
+            self.assertEqual((fi['matched'], fi['changed_count']), (0, 2))
+            self.assertEqual(fi['changed'][0]['matched_by'], 'id_and_template')
+            self.assertEqual(fi['shared_names'], [{'name': 'Lamp', 'template': '1-100', 'reference': 2, 'export': 2}])
+            self.assertIn('QuadClient function identity: 0 matched, 2 changed, 0 only in reference, 0 only in export',
+                          r['findings'])
+
+        def test_function_identity_includes_navigation_place(self):
+            dev = lambda i, t: (b'<device id="%d" txt="Lamp" template="1-100"><connect slot="slot_switch" tag="%d"/></device>' % (i, t))
+            groups = (b'<device_group id="20" title="Lights"><device id="0" text="x"/><device id="100" text="Lamp"/></device_group>'
+                      b'<device_group id="21" title=""><device id="102" text="Lamp"/></device_group>')
+            ref = self.quad_files(dev(100, 5001) + dev(102, 5002), groups)
+            exp = self.quad_files(dev(100, 5002) + dev(102, 5001), groups)          # whole functions swapped places
+            r = audit(build_hst(base, exp), prg.build_prg(base, ref))
+            q = r['quadclient']
+            self.assertEqual((q['functions']['only_export_count'], q['connections']['only_export_count']), (0, 0))
+            self.assertEqual(q['navigation']['device_groups']['only_export_count'], 0)
+            self.assertEqual(q['function_identity']['changed_count'], 2)
+            renumbered = self.quad_files(dev(200, 5001) + dev(202, 5002), groups.replace(b'"100"', b'"200"').replace(b'"102"', b'"202"'))
+            r = audit(build_hst(base, renumbered), prg.build_prg(base, ref))
+            self.assertEqual(r['quadclient']['function_identity']['matched'], 2)  # renumbering alone is not a change
+
+        def test_navigation_order_is_a_finding(self):
+            reordered = dict(files)
+            p = files[prg.QUAD_FILES['project']]
+            floor = p[p.index(b'<floor'):p.index(b'<room ')]
+            room = p[p.index(b'<room '):p.index(b'</rooms>')]
+            reordered[prg.QUAD_FILES['project']] = p.replace(floor + room, room + floor)
+            r = pair(hst_files=reordered)
+            self.assertFalse(r['quadclient']['navigation']['rooms']['same_order'])
+            self.assertIn('QuadClient navigation rooms: same elements in a different order', r['findings'])
+
+        def test_counts_survive_example_truncation(self):
+            global LIST_LIMIT
+            old, LIST_LIMIT = LIST_LIMIT, 1
+            try:
+                extra = ['4000|%d|1|1|"3/3/%d"|0|0|1|0|""|0|0|0|1|""|""|""|""|0|0|1|1' % (i, i) for i in (50, 51, 52)]
+                r = pair(hst_records=base + extra, extra={'dat/new/a.bin': b'1', 'dat/new/b.bin': b'2', 'dat/new/c.bin': b'3'})
+            finally:
+                LIST_LIMIT = old
+            b = r['objects']['by_id']
+            self.assertEqual((len(b['only_export']), b['only_export_count']), (1, 3))
+            m = r['archive_members']
+            self.assertEqual((len(m['only_export']), m['only_export_count']), (1, 3))
+            self.assertIn('objects (4000): 0 only in reference, 3 only in export, differing fields {}', r['findings'])
+            self.assertIn('archive members: 0 differ, 0 only in reference, 3 unexpected only in export', r['findings'])
+
+        def test_sensitive_record_lines_are_withheld(self):
+            recs = base + ['8220|0|0|1|0|0|"192.168.7.7"|1|2|"gw"|"old-secret"', '8005|7|"name"|"user-pw"|"x"|0|"1234"|1']
+            hst = [x.replace('old-secret', 'new-secret').replace('user-pw', 'other-pw') for x in recs]
+            r = pair(records=recs, hst_records=hst)
+            for code in ('8220', '8005'):
+                e = r['record_lines'][code]
+                self.assertEqual((e['only_reference'], e['only_export'], e['only_export_count']), ([], [], 1))
+                self.assertIn('lines_withheld', e)
+            dump = json.dumps(r)
+            for secret in ('old-secret', 'new-secret', 'user-pw', 'other-pw', '192.168.7.7'):
+                self.assertNotIn(secret, dump)
+            self.assertIn('record type 8220: 1/1 lines; 1 only in reference, 1 only in export', r['findings'])
 
         def test_cli(self):
             with tempfile.TemporaryDirectory() as tmp:
