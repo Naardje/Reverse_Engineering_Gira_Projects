@@ -55,7 +55,7 @@
      "2"
     ]
    ],
-   "verdict": "observed",
+   "verdict": "confirmed",
    "changes": [
     {
      "code": "4000",
@@ -121,7 +121,7 @@
      "5"
     ]
    ],
-   "verdict": "observed",
+   "verdict": "confirmed",
    "changes": [
     {
      "code": "4000",
@@ -143,7 +143,7 @@
      "6"
     ]
    ],
-   "verdict": "observed",
+   "verdict": "confirmed",
    "changes": [
     {
      "code": "4000",
@@ -165,7 +165,7 @@
      "7"
     ]
    ],
-   "verdict": "observed",
+   "verdict": "confirmed",
    "changes": [
     {
      "code": "4000",
@@ -209,7 +209,7 @@
      "9"
     ]
    ],
-   "verdict": "observed",
+   "verdict": "confirmed",
    "changes": [
     {
      "code": "4000",
@@ -292,7 +292,7 @@
      "14"
     ]
    ],
-   "verdict": "observed",
+   "verdict": "confirmed",
    "changes": [
     {
      "code": "4000",
@@ -314,7 +314,7 @@
      "15"
     ]
    ],
-   "verdict": "observed",
+   "verdict": "confirmed",
    "changes": [
     {
      "code": "4000",
@@ -327,5 +327,5 @@
    ]
   }
  },
- "seconds": 678
+ "seconds": 683
 }
