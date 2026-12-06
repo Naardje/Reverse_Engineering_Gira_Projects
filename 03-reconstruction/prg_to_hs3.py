@@ -13,11 +13,13 @@ so the generator writes them in runtime-ID order. Only records the generator und
 every other runtime record type is listed in the report. Nothing is sent anywhere.
 """
 import argparse
+import hashlib
 import json
 import pathlib
 import re
 import shutil
 import sys
+import zipfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -48,6 +50,11 @@ SAMPLE_CONTENT = ('11001', '11002', '11003', '11004', '12001', '12101', '13001',
                   '18005', '18101', '19001', '19002', '20100', '20101', '20105', '20107', '20108', '20109',
                   '20110', '20111', '20200', '22000', '22004', '22500', '22501', '22700', '22701', '25201',
                   '99002', '99008')
+
+# Content families only a 4.13 template holds: scenes (19101 scene, 19102 actor naming an object by number). Kept
+# from the template they would name its objects, which the generator numbers anew (Expert 4.13 then reports
+# "Aktor enthält ungültiges Kommunikationsobjekt").
+HS4_ONLY_CONTENT = ('19101', '19102')
 
 
 class GenerateError(RuntimeError):
@@ -197,21 +204,50 @@ class Objects:
         project links to; a newly allocated ID never takes one, so a link cannot silently reach another object."""
         # A template system object stands for the runtime object at the same position only if datatype, value
         # fields and status-slot role agree (recon_checks.system_object_mismatch); the first mismatch ends them.
-        n_sys, why = 0, None
-        for sysrec, rt in zip(self.system, self.runtime):
-            why = recon_checks.system_object_mismatch(sysrec, rt, self.src_roles, self.rt_roles, self.model_to_src)
-            if why:
-                break
-            n_sys += 1
-        self.report['system_objects'] = {'template': len(self.system), 'matched': n_sys,
-                                         'first_mismatch': None if n_sys == len(self.system) else
-                                         {'template_id': self.system[n_sys][1], 'reason': why or 'fewer runtime objects'}}
-        if n_sys < len(self.system):
-            self.report['problems'].append('only %d of %d template system objects match the first runtime objects '
-                                           '(template object %s: %s); the rest are rebuilt as ordinary objects'
-                                           % (n_sys, len(self.system), self.system[n_sys][1], why or 'no runtime object'))
+        if self.runtime and all(rt.get('source_id', '').isdigit() for rt in self.runtime):
+            # Expert 4.13 names each object's source number (runtime 4000 field 22): a template system object
+            # stands for the runtime object with its number, wherever it is, if the same checks agree. Projects
+            # made with different Expert versions hold different system objects, so positions do not line up.
+            by_number = {sysrec[1]: sysrec for sysrec in self.system}
+            pairs, mismatches = [], []
+            for rt in self.runtime:
+                sysrec = by_number.get(rt['source_id'])
+                if sysrec is None:
+                    continue
+                why = recon_checks.system_object_mismatch(sysrec, rt, self.src_roles, self.rt_roles,
+                                                          self.model_to_src)
+                if why:
+                    mismatches.append({'template_id': sysrec[1], 'reason': why})
+                else:
+                    pairs.append((sysrec, rt))
+            self.report['system_objects'] = {'template': len(self.system), 'matched': len(pairs),
+                                             'matched_by': 'source number', 'mismatches': mismatches[:10]}
+            if len(pairs) < len(self.system):
+                self.report['problems'].append('%d of %d template system objects match a runtime object of the same '
+                                               'source number; the other runtime objects are rebuilt as ordinary '
+                                               'objects' % (len(pairs), len(self.system)))
+        else:
+            n_sys, why = 0, None
+            for sysrec, rt in zip(self.system, self.runtime):
+                why = recon_checks.system_object_mismatch(sysrec, rt, self.src_roles, self.rt_roles,
+                                                          self.model_to_src)
+                if why:
+                    break
+                n_sys += 1
+            self.report['system_objects'] = {'template': len(self.system), 'matched': n_sys,
+                                             'first_mismatch': None if n_sys == len(self.system) else
+                                             {'template_id': self.system[n_sys][1],
+                                              'reason': why or 'fewer runtime objects'}}
+            if n_sys < len(self.system):
+                self.report['problems'].append('only %d of %d template system objects match the first runtime objects '
+                                               '(template object %s: %s); the rest are rebuilt as ordinary objects'
+                                               % (n_sys, len(self.system), self.system[n_sys][1],
+                                                  why or 'no runtime object'))
+            pairs = list(zip(self.system[:n_sys], self.runtime))
+        matched = {rt['id'] for _, rt in pairs}
+        rest = [rt for rt in self.runtime if rt['id'] not in matched]
         taken = set()
-        for sysrec, rt in zip(self.system[:n_sys], self.runtime):
+        for sysrec, rt in pairs:
             self.src_of_rt[rt['id']] = sysrec[1]
             self.kind_of_src[sysrec[1]] = '11001'
             taken.add(int(sysrec[1]))
@@ -220,6 +256,12 @@ class Objects:
         # the object gets a free ID and the QuadClient link to it is reported as broken.
         self.collisions = []
         system_ids = set(taken)
+        # Expert 4.13 exports each object's source number (runtime 4000 field 22): kept like a QuadClient tag, so
+        # the new project numbers its objects as the original did
+        preferred_ids = dict(preferred_ids)
+        for rt in rest:
+            if rt.get('source_id', '').isdigit() and int(rt['source_id']) >= 1000:
+                preferred_ids.setdefault(rt['id'], rt['source_id'])
         seen = {}
         for rid, sid in sorted(preferred_ids.items(), key=lambda kv: int(kv[0])):
             if rid in self.src_of_rt:
@@ -252,7 +294,7 @@ class Objects:
             return str(cand)
 
         unknown_types = {}
-        for rt in self.runtime[n_sys:]:
+        for rt in rest:
             rid = rt['id']
             sid = allocate(rid)
             external = rt['kind'] == 'external'
@@ -267,14 +309,17 @@ class Objects:
             else:
                 label = self.quad_names.get(sid, '') if self.semantic_names is None else ''
                 folder = ('Recovered KNX\\%s\\' % ga.split('/')[0]) if external else 'Recovered internal\\'
-                name = '%s%s KO %s%s' % (folder, ga if external else '', rid, (' ' + label) if label else '')
+                if rt.get('name'):          # Expert 4.13 exports the name (without its folder)
+                    name = folder + rt['name']
+                else:
+                    name = '%s%s KO %s%s' % (folder, ga if external else '', rid, (' ' + label) if label else '')
                 name = name.replace('|', '/').replace('\r', ' ').replace('\n', ' ')
             key = rt['remanent_key']
             src = ['11002' if external else '11001', sid, name, str(stype),
                    rt['initial'], rt['minimum'], rt['maximum'], rt['step'], ','.join(rt['value_list']),
                    # an internal object can carry a group address too (a Gira demo project: 4000 kind 2 with
                    # "100/0/40" compiled from 11001 field 14); Expert refuses it when it is left out
-                   'COBJ' + sid, 'COBJ' + sid, '', '', '1', ga] + list(rt['flags']) + [
+                   rt.get('source_field_9', 'COBJ' + sid), rt.get('source_field_10', 'COBJ' + sid), '', '', '1', ga] + list(rt['flags']) + [
                    '1' if key not in ('0', '') else '0', key if key not in ('', '0') else '0'] + list(rt['gateway'])
             for i, v in sorted(rt['unmapped'].items(), key=lambda kv: int(kv[0])):
                 self.report['problems'].append('object %s: runtime field %s (%r) has no known source field' % (rid, i, v))
@@ -1246,11 +1291,43 @@ def design_title(hsc, design, title):
     return b'\r\n'.join(out)
 
 
+def unpack_design_icons(design_dir, report):
+    """Unpack an installed design's ico.zip into ico/, as Expert 4.13 does when it adds a design.
+
+    Expert 4.13 ships each design's icons as ico.zip; its projects hold them unpacked in ico/ and
+    hold no ico.zip.  Icons already in ico/ are kept.  A 4.4 design has no ico.zip: nothing changes.
+    """
+    zpath = pathlib.Path(design_dir) / 'ico.zip'
+    if not zpath.is_file():
+        return 0
+    ico = pathlib.Path(design_dir) / 'ico'
+    ico.mkdir(exist_ok=True)
+    added = 0
+    with zipfile.ZipFile(zpath) as z:
+        for info in z.infolist():
+            name = info.filename.replace('\\', '/').split('/')[-1]
+            if info.is_dir() or not name or (ico / name).exists():
+                continue
+            (ico / name).write_bytes(z.read(info))
+            added += 1
+    zpath.unlink()
+    report.setdefault('assumptions', []).append(
+        'design icons unpacked from ico.zip into ico/ (%d added), as Expert 4.13 does' % added)
+    return added
+
+
 def design_images(used, files, ico, report):
     """Images of the design that the generated project folder needs: {file name: bytes}."""
     # images come from the input when the installed design lacks them or holds another version: Expert copies a
     # design image byte for byte into the HST (the design folder is in the files)
-    have = {f.name.upper(): f for f in ico.iterdir()} if ico.is_dir() else {}
+    have = {f.name.upper(): (f.name, f.read_bytes) for f in ico.iterdir()} if ico.is_dir() else {}
+    zpath = ico.parent / 'ico.zip'          # Expert 4.13 ships a design's icons packed
+    if zpath.is_file():
+        z = zipfile.ZipFile(zpath)
+        for info in z.infolist():
+            base = info.filename.replace('\\', '/').split('/')[-1]
+            if base and not info.is_dir():
+                have.setdefault(base.upper(), (base, lambda i=info, zz=z: zz.read(i)))
     extra = {}
     replaced = 0
     for code, path in used.items():
@@ -1262,8 +1339,8 @@ def design_images(used, files, ico, report):
                 report['problems'].append('design: image %s is neither installed nor in the input' % path)
             else:
                 extra[name] = data
-        elif data is not None and installed.read_bytes() != data:
-            extra[installed.name] = data      # the installed file's own spelling, so no second copy appears
+        elif data is not None and installed[1]() != data:
+            extra[installed[0]] = data      # the installed file's own spelling, so no second copy appears
             replaced += 1
     if replaced:
         report['reconstructed']['design_images_from_input'] = replaced
@@ -1563,6 +1640,7 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
     base_hs3 = pathlib.Path(base_hs3)
     base_dir = base_hs3.with_suffix('')
     header, base_body = hs3_source.read(base_hs3.read_bytes())
+    ext = '.hs4' if hs3_source.is_hs4(header) else '.hs3'    # the template's format decides the output's
 
     qin = quad_inputs(files)
     templates = None
@@ -1660,7 +1738,12 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
     net = network_lines(model, report, logic.next_id + 10000, tables)
     report['reconstructed']['ip_requests'] = sum(1 for l in net if l.startswith('22700|'))
 
-    kept = [l for l in base_body if l.split('|', 1)[0] not in SAMPLE_CONTENT]
+    content = SAMPLE_CONTENT + (HS4_ONLY_CONTENT if ext == '.hs4' else ())
+    kept = [l for l in base_body if l.split('|', 1)[0] not in content]
+    dropped = sum(1 for l in base_body if l.split('|', 1)[0] in HS4_ONLY_CONTENT) if ext == '.hs4' else 0
+    if dropped:
+        report['problems'].append('%d scene record(s) of the 4.13 template (19101/19102) left out: their actors name '
+                                  'the template\'s objects, and scenes are not rebuilt from the input yet' % dropped)
     page, background = start_page(base_body)
     no_visu = not any(l.startswith(('8012|', '8036|')) for l in records)
     if no_visu:
@@ -1720,7 +1803,7 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
     body, handled_design, design_copy = apply_design(body, records, files, report, expert_root,
                                                      (max(used) // 10000 + 4) * 10000, objects, design_dirs)
     handled_settings |= handled_design
-    body = hs3_source.rename_body(body, name + '.hs3')
+    body = hs3_source.rename_body(body, name + ext)
     report['reconstructed'].update({'objects': recovered_objects, 'aliases': len(aliases)})
     report['id_check'] = recon_checks.validate_ids(body, hs3_source.split_fields)
     if report['id_check']:
@@ -1738,7 +1821,7 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
     report['left_out_record_types'] = counts
 
     out_dir = pathlib.Path(out_dir)
-    target_hs3 = out_dir / (name + '.hs3')
+    target_hs3 = out_dir / (name + ext)
     target_dir = out_dir / name
     if target_hs3.exists() or target_dir.exists():
         raise GenerateError('output exists: %s' % target_hs3)
@@ -1750,6 +1833,7 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
         for old in [p for p in target_dir.iterdir() if p.is_dir() and (p / 'client.hsc').exists()]:
             shutil.rmtree(old)          # the template's design folders
         shutil.copytree(folder, target_dir / design)
+        unpack_design_icons(target_dir / design, report)
         for fname, data in extra.items():
             p = target_dir / design / (fname if '/' in fname or fname == 'client.hsc' else 'ico/' + fname)
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -1846,7 +1930,7 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
     report['assets'] = asset_inventory(files, base_dir, target_dir, report)
     report['coverage'] = coverage(records, handled, report, profile)
     report['unknown_records'] = unknown_records(records, counts, objects, profile)
-    target_hs3.write_bytes(hs3_source.write(header, body, name + '.hs3'))
+    target_hs3.write_bytes(hs3_source.write(header, body, name + ext))
     recon_checks.set_stage(report, 'generated', 'passed', '%s written; %d problem(s) reported'
                            % (target_hs3.name, len(report['problems'])))
     return report
@@ -2200,6 +2284,35 @@ def run_self_test():
         checks.append(('design images: another version and missing ones from the input, absent ones reported',
                        got == {'XA.gif': b'new', 'XC.GIF': b'c'} and drep['reconstructed']['design_images_from_input'] == 1
                        and len(drep['problems']) == 1 and 'XD.GIF' in drep['problems'][0]))
+        # Expert 4.13 source (.hs4): no header sections, the 99999 line first, signed by MD5 of "DC", a backslash, "n" and the lines
+        first = '99999|1|t.hs4|2026-01-01|4.13|2026-01-01|4.13.0.250731|1|8'
+        lines4 = [first, '1001|x', '99008|1']
+        raw4 = ('\r\n'.join(lines4) + '\r\n99991|' + hs3_source.checksum4(lines4) + '\r\n').encode('cp1252')
+        h4, b4 = hs3_source.read(raw4)
+        renamed = hs3_source.write(h4, b4 + ['1002|y'], 'n.hs4')
+        bad = raw4.replace(b'1001|x', b'1001|z')
+        checks.append(('4.13 source: read keeps the 99999 line first, write re-signs, a changed line fails',
+                       hs3_source.is_hs4(h4) and b4 == lines4[1:] and hs3_source.write(h4, b4) == raw4
+                       and hs3_source.verify(raw4)[0] and not hs3_source.verify(bad)[0]
+                       and hs3_source.verify(renamed)[0] and renamed.startswith(b'99999|1|n.hs4|')
+                       and hashlib.md5(('DC\\n' + ''.join(l + '\r\n' for l in lines4)).encode()).hexdigest().upper()
+                       == hs3_source.checksum4(lines4)))
+        # Expert 4.13 designs: icons packed in ico.zip count as installed and are unpacked into ico/
+        zd = tmp / 'd413'
+        zd.mkdir()
+        with zipfile.ZipFile(zd / 'ico.zip', 'w') as z:
+            z.writestr('ZA.gif', b'za')
+            z.writestr('ZB.gif', b'zb')
+        zrep = {'problems': [], 'reconstructed': {}}
+        zgot = design_images({'1': 'D/ZA.GIF', '2': 'D/ZB.GIF'}, {'D/ZA.GIF': b'za', 'D/ZB.GIF': b'new'},
+                             zd / 'ico', zrep)
+        (zd / 'ico').mkdir()
+        (zd / 'ico' / 'ZB.gif').write_bytes(b'kept')
+        n = unpack_design_icons(zd, zrep)
+        checks.append(('4.13 design: ico.zip icons count as installed, unpacked into ico/ without overwriting',
+                       zgot == {'ZB.gif': b'new'} and not zrep['problems'] and n == 1
+                       and not (zd / 'ico.zip').exists() and (zd / 'ico' / 'ZA.gif').read_bytes() == b'za'
+                       and (zd / 'ico' / 'ZB.gif').read_bytes() == b'kept'))
         # status slots: 4005 position -> 10002 slot by the measured table; swapped pair, a new object, trailing empty
         srep = {'problems': [], 'reconstructed': {}}
         sl = status_slot_line('10002|0|5|6|7|9|90', ['1', '2', '3'] + ['0'] * 30 + ['44', '9'],

@@ -3,6 +3,11 @@
 The body is every line after `<@START>` up to `<@END>`. Its integrity value is
 md5(b"DC\\n" + body) written in the header's SIGN line and on the line after `<@HEADER ...>`.
 See FORMAT-NOTES.md. Experimental; only Expert 4.4 files were observed.
+
+Expert 4.13 saves HS4 sources (.hs4): the same records, without header and sections, the first line a 99999
+record, the last line `99991|<SIGN>` with SIGN = MD5 of b"DC\\n" + every line before it (CRLF-terminated),
+encoded as ASCII ("?" for other characters), in upper-case hex. read() returns HS4_HEADER plus the 99999 line as their
+header (that line must stay first), and write() with such a header writes that format.
 """
 import hashlib
 import re
@@ -19,12 +24,27 @@ def split_fields(line):
     return line.split('|')
 
 
+HS4_HEADER = ['#HS4']
+
+
+def is_hs4(header):
+    return header[:1] == HS4_HEADER
+
+
 def read(raw):
-    """Return (header_lines, body_lines) of an HS3 file given as bytes."""
+    """Return (header_lines, body_lines) of an HS3 file (or an HS4 file: HS4_HEADER, every line but the
+    signature) given as bytes."""
     text = raw.decode(ENCODING)
     if '\r\n' not in text:
         raise SourceError('not an HS3 source (no CRLF line endings)')
     lines = text.split('\r\n')
+    if text.startswith('99999|') and '<@START>' not in lines:
+        if lines and lines[-1] == '':
+            lines = lines[:-1]
+        if not lines or not lines[-1].startswith('99991|'):
+            raise SourceError('not an HS4 source (no 99991 signature line)')
+        # the leading 99999 record must stay the first line: it is kept in the header, not in the body
+        return list(HS4_HEADER) + lines[:1], lines[1:-1]
     try:
         start = lines.index('<@START>')
         end = lines.index('<@END>', start)
@@ -41,8 +61,17 @@ def checksum(body_lines):
     return hashlib.md5(b'DC\\n' + body).hexdigest()
 
 
+def checksum4(body_lines):
+    text = 'DC\\n' + ''.join(l + '\r\n' for l in body_lines)
+    return hashlib.md5(text.encode('ascii', 'replace')).hexdigest().upper()
+
+
 def verify(raw):
     header, body = read(raw)
+    if is_hs4(header):
+        expected = checksum4(header[1:] + body)
+        found = [raw.decode(ENCODING).rstrip('\r\n').rsplit('\r\n', 1)[-1].split('|', 1)[1]]
+        return found == [expected], expected, found
     expected = checksum(body)
     found = [l.split(':', 1)[1].strip() for l in header if l.startswith('# SIGN:')]
     i = next(i for i, l in enumerate(header) if l.startswith('<@HEADER'))
@@ -55,6 +84,12 @@ def write(header, body_lines, filename=None):
     for l in body_lines:
         if '\r' in l or '\n' in l:
             raise SourceError('line break inside a record: %r' % l[:60])
+    if is_hs4(header):
+        lines = header[1:] + list(body_lines)
+        if filename:
+            lines = rename_body(lines, filename)
+        text = ''.join(l + '\r\n' for l in lines)
+        return (text + '99991|' + checksum4(lines) + '\r\n').encode(ENCODING)
     sign = checksum(body_lines)
     out = []
     after_header = False

@@ -573,7 +573,7 @@ def select_file_tab(home, dialog=None):
 
 def check_errors(home):
     """(error count or None, [(message, detail), ...]) from the open Expert window ("Meldungen" tab, status bar)."""
-    count, rows = None, []
+    count, rows, errors_by_icon = None, [], None
     for line in tool_output(home).splitlines():
         part = line.rstrip('\r').split('\t')
         if part[0] == 'STATUS':
@@ -585,6 +585,12 @@ def check_errors(home):
                 count = 0
         elif part[0] == 'ROW' and len(part) >= 4 and part[2]:
             rows.append((part[2], part[3]))
+            if part[-1] == 'IMG0':      # Expert 4.13 shows no count: rows with the error icon are the errors
+                errors_by_icon = (errors_by_icon or 0) + 1
+            elif part[-1].startswith('IMG') and errors_by_icon is None:
+                errors_by_icon = 0
+    if count is None and errors_by_icon is not None:
+        return None, rows, errors_by_icon
     return count, rows
 
 
@@ -594,11 +600,25 @@ def run_check(home, timeout=300):
     if rc:
         raise EnvError('toolbar button "Prüfen" not available: %s' % lines)
     end = until(timeout)
+    last, stable = None, 0
     while time.time() < end:
         time.sleep(1)
-        count, rows = check_errors(home)
-        if count is not None:
-            return count, rows
+        got = check_errors(home)
+        if got[0] is not None:
+            return got[0], got[1]
+        if FOLDER != 'HS+FS Experte 4.4' and not got[1]:
+            # Expert 4.13 reports a clean project in a box "Keine Fehler gefunden." (OK only) and lists nothing
+            rc, lines = ui(home, 'boxes')
+            if any(l.startswith('BOX\tTMessageForm\t') and l.rstrip().endswith('\tOK') and l.count('\t') <= 4
+                   for l in lines):
+                ui(home, 'boxpress', FOLDER.replace('HS+FS ', ''), 'OK')
+                return 0, []
+        if len(got) == 3:
+            # Expert 4.13 writes no result to the status bar: the check is done once the list stops changing
+            stable = stable + 1 if got[1] == last else 0
+            last = got[1]
+            if stable >= 4:
+                return got[2], got[1]
     raise stuck(home, 'project check did not finish') if overdue() else EnvError('project check did not finish')
 
 

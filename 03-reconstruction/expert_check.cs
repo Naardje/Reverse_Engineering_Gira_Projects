@@ -261,7 +261,9 @@ class C {
     EnumWindows((h,l)=>{ if(Cls(h)=="TFMain"){main=h;return false;} return true; },IntPtr.Zero);
     if(main==IntPtr.Zero){Console.WriteLine("NO_MAIN");return;}
     var lists=new List<IntPtr>(); IntPtr sb=IntPtr.Zero;
-    EnumChildWindows(main,(h,l)=>{ string c=Cls(h); if(c=="TListView" && Cls(GetParent(h))=="TTabSheet")lists.Add(h); if(c=="TStatusBar")sb=h; return true; },IntPtr.Zero);
+    var anyLists=new List<IntPtr>();
+    EnumChildWindows(main,(h,l)=>{ string c=Cls(h); if(c=="TListView"){ if(Cls(GetParent(h))=="TTabSheet")lists.Add(h); else if(IsWindowVisible(h))anyLists.Add(h); } if(c=="TStatusBar")sb=h; return true; },IntPtr.Zero);
+    if(lists.Count==0) lists=anyLists;   // Expert 4.13: the messages list sits below the page, not on a tab sheet
     uint pid; GetWindowThreadProcessId(main,out pid);
     proc=OpenProcess(0x1F0FFF,false,pid);
     buf=VirtualAllocEx(proc,IntPtr.Zero,16384,0x3000,0x04);
@@ -281,6 +283,11 @@ class C {
           BitConverter.GetBytes(buf.ToInt32()+64).CopyTo(hdr,20); BitConverter.GetBytes(4000).CopyTo(hdr,24);
           row.Add(Remote(lv,0x102D/*LVM_GETITEMTEXTA*/,(IntPtr)i,hdr,64,true));
         }
+        var ih=new byte[64]; // LVIF_IMAGE: the row's icon (error, warning, note)
+        BitConverter.GetBytes(2).CopyTo(ih,0); BitConverter.GetBytes(i).CopyTo(ih,4);
+        Remote(lv,0x1005/*LVM_GETITEMA*/,IntPtr.Zero,ih,64,false);
+        var back=new byte[64]; IntPtr rd; ReadProcessMemory(proc,buf,back,64,out rd);
+        row.Add("IMG"+BitConverter.ToInt32(back,28));
         Console.WriteLine("ROW\t"+li+"\t"+string.Join("\t",row.ToArray()));
       }
     }

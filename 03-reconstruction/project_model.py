@@ -114,6 +114,17 @@ def read_44(records):
             'value_list': unq(f[9]).split('_') if unq(f[9]) != '' else [],
             'flags': f[10:14], 'remanent_key': f[19], 'gateway': f[20:22],
             'unmapped': {str(k): f[k] for k in range(14, 19) if (unq(f[k]) != '' if k < 18 else f[k] != '0')}})
+        if len(f) >= 26:
+            # Expert 4.13 layout (26 fields, measured on the vendor sample: 313 of 313 objects): 14 = source field 9,
+            # 15 = the object's name (last part of the source name, after its folder), 16 = source field 10,
+            # 18 = 1, 22 = the source object number
+            o = m['objects'][-1]
+            o.update({'name': unq(f[15]), 'source_field_9': unq(f[14]), 'source_field_10': unq(f[16]),
+                      'source_id': f[22]})
+            for k in ('14', '15', '16'):
+                o['unmapped'].pop(k, None)
+            if f[18] == '1':
+                o['unmapped'].pop('18', None)
     slots = rec.get('4005', [])
     if slots:
         m['status_slots'] = fields(slots[0])[1:]
@@ -293,12 +304,14 @@ def read_44(records):
         m['ip_requests'].append(req)
 
     # --- HomeServer users (permission fields keyed by their Expert 4.4 runtime position: semantics partly unknown)
+    # Expert 4.13 exports a user's password apart, in stammpw.dat (8010|user|"password"), and leaves 8005 field 4 empty
+    separate_pw = {fields(l)[1]: unq(fields(l)[2]) for l in rec.get('8010', []) if len(fields(l)) >= 3}
     for l in rec.get('8005', []):
         r = fields(l)
         u = {'id': r[1], 'raw_length': len(r)}
         if len(r) >= 25:
-            u.update({'login': unq(r[2]), 'name': unq(r[3]), 'password': unq(r[4]), 'pin': unq(r[18]),
-                      'fields_44': {str(k): r[k] for k in range(5, len(r)) if k != 18}})
+            u.update({'login': unq(r[2]), 'name': unq(r[3]), 'password': unq(r[4]) or separate_pw.get(r[1], ''),
+                      'pin': unq(r[18]), 'fields_44': {str(k): r[k] for k in range(5, len(r)) if k != 18}})
         m['hs_users'].append(u)
 
     m['records'] = [l for l in records if l.split('|', 1)[0] not in MODELLED_44]
@@ -369,6 +382,14 @@ def run_self_test():
          and m['ip_requests'][0]['segments'][0]['direction'] == 'send'),
         ('user with PIN', m['hs_users'][0]['pin'] == '1234' and m['hs_users'][0]['login'] == 'u'),
         ('families not modelled kept as records', m['records'] == ['8999|1|2']),
+        ('Expert 4.13 object layout: name, source fields 9 and 10, source number; nothing left unmapped',
+         [(x['name'], x['source_field_9'], x['source_field_10'], x['source_id'], x['unmapped'])
+          for x in read(['4000|7|2|1|""|"0"|"0"|"1"|"0"|""|0|0|0|1|"S9"|"Leaf"|""|""|1|0|0|0|1234|0|1|0'])
+          ['objects']] == [('Leaf', 'S9', '', '1234', {})]),
+        ('Expert 4.13: an empty 8005 password comes from stammpw.dat (8010 user "password")',
+         [u['password'] for u in read(['8005|4|"v"|"w"|""' + '|0' * 13 + '|""' + '|0' * 7, '8010|4|"pw4"',
+                                       '8005|5|"x"|"y"|"own"' + '|0' * 13 + '|""' + '|0' * 7, '8010|5|"other"'])
+          ['hs_users']] == ['pw4', 'own']),
     ]
     for name, ok in checks:
         print('%s %s' % ('ok  ' if ok else 'FAIL', name))

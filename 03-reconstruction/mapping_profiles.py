@@ -169,9 +169,10 @@ RULES_44 = [
          'endpoint and segments (%s, settings); segment types round-trip' % FN,
          notes='endpoint layouts other than the observed one are reported'),
     # --- users, visualisation, QuadClient
-    rule('hs_users', ['8005', '8006', '8013'], ['13001'], 'compiler_confirmed',
+    rule('hs_users', ['8005', '8006', '8013', '8010'], ['13001'], 'compiler_confirmed',
          'controlled compiles, one source field at a time (%s, users)' % FN,
-         notes='two runtime permission flags have no known source field'),
+         notes='two runtime permission flags have no known source field; Expert 4.13 exports the password apart '
+               '(stammpw.dat, 8010)'),
     rule('design', ['8012', '8015', '8016', '8018', '8019', '8021', '8040', '8041', '8044', '8074', '8043', '8065'],
          ['10005', '17101', '17102', '17201', '17202', '17301', '17401', '17402', '17501', '17502'],
          'round_trip_confirmed', 'all 15 design families equal a hand-verified reconstruction (%s, design)' % FN),

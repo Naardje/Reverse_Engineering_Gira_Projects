@@ -458,3 +458,54 @@ Question: does the tooling work with HST exports of newer Expert versions? No pu
   - A complete rebuild needs a profile for the newer version: its field layouts, a writer for the `.hs4` source format, and compiling with that Expert.
   - Rebuilding a newer program as a 4.4 project fails as soon as it uses modules or features newer than 4.4.
 - **Side finding.** The 4.4 layout table lacked 1072 (3 fields, measured on the 4.4 references); added.
+
+### Rebuilding a 4.13 project (.hs4) and what Gira documents about moving to newer versions
+
+**What Gira documents.**
+
+- *Readme of the 4.13 setup.* The readme ships with Expert. Its order for a firmware update is:
+  1. note the firmware version;
+  2. back up the remanent memory;
+  3. archive the project in the old Expert;
+  4. install the new Expert and import the archive ("Projekt importieren");
+  5. install the new firmware;
+  6. transfer the full project with the new Expert.
+
+  Gira's only route between versions is therefore archive → import. No converter for source files or HSTs exists.
+- *Release notes 4.13.0 (partner.gira.de).* Nothing in them on the project format. Two points matter here:
+  - Several features are supported for the last time in 4.13: HSL 2 modules, week timers, the HTML 3.2/Ajax visualisation and the HS Client, ISDN, SNMP, and some KNX interfaces.
+  - Logic modules can now be written in HSL 3 with Python 3.
+
+  A program that uses those features cannot be moved past 4.13.
+- *QuadConfig manual (shipped, V 4.11).* QuadClient content (plug-ins, templates, symbols) must be imported into each Expert installation with "QuadClient Import". The symbol selection dialog exists from 4.7.
+- *Not read.* Expert names its online help at hs-help.net. That host could not be read from this environment.
+
+**From the 4.13 HST to a project that 4.13 accepts.**
+
+- **Design.** 4.13 ships each design's icons as `ico.zip`. Projects hold them unpacked in `ico/` and hold no `ico.zip`. Without the unpacked icons, Expert asks to delete the "missing" symbols. The generator now:
+  - unpacks `ico.zip` (`unpack_design_icons`);
+  - counts the icons in it as installed (`design_images`).
+- **Project folder.** 4.13 keeps a project as `Projekte/<name>/<name>.hs4`, with its data next to it in `<name>/`.
+- **Scenes.** 19101/19102 occur only in 4.13 templates. Their actors name objects by number. Kept from the template they named objects that the generator numbers anew ("Aktor enthält ungültiges Kommunikationsobjekt"), so they are now left out and reported. Scenes are not yet rebuilt from the input.
+- **Passwords.** A 4.13 HST leaves the user's password empty in `8005` field 4. The password is in `stammpw.dat` as `8010|<user>|"<password>"` (one of one users in the vendor sample). Without it Expert reports that the password does not meet the requirements.
+- **Objects (runtime `4000`, 26 fields in 4.13).** Measured on 313 of 313 objects of the vendor sample:
+  - field 14 = source field 9;
+  - field 15 = the object's name (the last part of the source name, after its folder);
+  - field 16 = source field 10;
+  - field 22 = the source object number.
+
+  The generator now uses the name and both fields, and keeps the source number. Template system objects are matched by source number, not by position: projects created with different Expert versions hold different system objects (a fresh 4.13 project and the 4.12 sample share 27 of 38 by number).
+- **Expert 4.13 check under automation.** The check writes no count in the status bar:
+  - the messages are a list view below the page, where error rows carry icon 0 and warnings icon 3;
+  - a clean project gives a box "Keine Fehler gefunden.".
+
+  `expert_env.py check` and `expert_check.cs` read both.
+- **Result on the vendor sample (4.13 HST → .hs4 → Expert 4.13 → HST).**
+  - The generator reports 75 problems (was 877).
+  - Expert 4.13 reports 0 errors, plus one warning: a KNX interface is announced as discontinued.
+  - The export through "Über USB-Speicher → Als Datei:" passes the structure check.
+  - Audit against the original export:
+    - 69 of 86 record types have equal counts, and 47 of 81 are line-for-line equal;
+    - 267 of 313 objects are identical, and the rest are mostly the system objects that differ between Expert versions;
+    - logic, lists and the visualisation differ, because these still use the 4.4 mappings.
+- **Still open for a full 4.13 profile.** The field layouts of the other changed record types (lists, logic, visualisation, 8039/8042, 8401–8410) and rebuilding scenes.
