@@ -2,7 +2,9 @@
 
 [Back to project overview](../README.md)
 
-One window for the three steps that need the most input: **reconstruct** ([step 03](../03-reconstruction/)), **convert 4.4 → 4.13** ([step 06](../06-conversion/)) and **compare** ([step 04](../04-validation/)). Steps 01, 02 and 05 keep their own launchers: 01 and 05 talk to a HomeServer and ask for every confirmation on purpose.
+One window with four tabs: **decode** ([step 02](../02-decoding/)), **reconstruct** ([step 03](../03-reconstruction/)), **convert 4.4 → 4.13** ([step 06](../06-conversion/)) and **compare** ([step 04](../04-validation/)).
+
+Steps 01 and 05 are not in it. They talk to a HomeServer, keep their own launchers, and ask for every confirmation on purpose. Step 02 also keeps its launcher, `PRG-Decode.bat`.
 
 The window runs the same command lines the step READMEs describe and shows their output. It has no logic of its own ([gui_core.py](gui_core.py) builds the commands). Nothing is sent to a HomeServer.
 
@@ -17,6 +19,7 @@ It needs Python 3.8 or newer with tkinter. The installer from python.org include
 
 | Tab | You choose | It runs |
 | --- | --- | --- |
+| **Decode** | the PRG.DAT; where to save the JSON (filled in as `<name>-projection.json` next to it) | `prg_decode.py -o`. **Convert** writes the JSON, a new file only. |
 | **Reconstruct** | the PRG.DAT or HST; a template project made in Expert from its vendor sample; the Expert folder (found in Program Files when installed); one **supplied files** folder; what to do when something is missing | `reconstruct.py`. **1. Generate project** writes the project and stops: then check and export it in Expert. **2. Audit saved HST…** audits the file you saved. |
 | **Convert 4.4 → 4.13** | the `.hs3`; a blank project saved by Expert 4.13; the output folder | `hs3_to_hs4.py`. Optionally adds the QuadClient templates and plug-ins that Expert 4.13 lacks. It only adds, never replaces, and the option is off by default. |
 | **Compare** | the exported HST and the reference (PRG.DAT or HST) | `hst_audit.py --strict`. When the two files come from different Expert versions (firmware 145 and 207), it compares by source object ID (`--migration`). The report is written next to the export, under a new name. |

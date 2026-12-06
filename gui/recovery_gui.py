@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Gira HomeServer Recovery: one window with three tabs for steps 03 (reconstruct), 06 (convert 4.4 to 4.13) and
-04 (compare). It runs the same command lines as the README describes and shows their output; it has no logic of
+"""Gira HomeServer Recovery: one window with four tabs for steps 02 (decode), 03 (reconstruct), 06 (convert 4.4 to
+4.13) and 04 (compare). It runs the same command lines as the README describes and shows their output; it has no logic of
 its own (see gui_core.py). Nothing is sent to a HomeServer.
 
   Double-click Gira-Recovery.bat, or: python3 recovery_gui.py      (--self-test runs the offline tests)
@@ -39,6 +39,7 @@ class App:
         self.proc, self.lines, self.buttons = None, queue.Queue(), []
         book = ttk.Notebook(root)
         book.pack(fill='x', padx=8, pady=(8, 4))
+        self.decode_tab(book)
         self.reconstruct_tab(book)
         self.convert_tab(book)
         self.compare_tab(book)
@@ -85,6 +86,9 @@ class App:
         folder = str(start if start and start.is_dir() else start.parent if start else pathlib.Path.home())
         if kind == 'folder':
             path = filedialog.askdirectory(initialdir=folder)
+        elif kind == 'save':
+            path = filedialog.asksaveasfilename(initialdir=folder, initialfile=start.name if start else '',
+                                                defaultextension='.json', filetypes=[('JSON', '*.json')])
         else:
             path = filedialog.askopenfilename(initialdir=folder, filetypes=kind)
         if path:
@@ -105,6 +109,28 @@ class App:
     @staticmethod
     def text(path):
         return str(path) if path else ''
+
+    # ---- tab 0: step 02
+    def decode_tab(self, book):
+        tk = self.tk
+        f = self.frame(book, 'Decode')
+        self.d_prg, self.d_json = tk.StringVar(), tk.StringVar()
+        self.d_prg.trace_add('write', lambda *_: self.d_prg.get() and self.d_json.set(
+            str(core.decode_json(self.d_prg.get()))))
+        self.row(f, 'PRG.DAT', self.d_prg, [('PRG.DAT', '*.dat *.DAT'), ('All', '*')], 0,
+                 'the program download of your HomeServer (step 01)')
+        self.row(f, 'Save JSON as', self.d_json, 'save', 2, 'a new file; nothing is overwritten')
+        self.button(f, 'Convert', self.decode, 4)
+
+    def decode(self):
+        from tkinter import messagebox
+        if not self.require({'PRG.DAT': self.d_prg, 'Save JSON as': self.d_json}, files=('PRG.DAT',)):
+            return
+        if pathlib.Path(self.d_json.get()).exists():
+            messagebox.showerror('Gira HomeServer Recovery', 'This file already exists; choose a new name:\n%s'
+                                 % self.d_json.get())
+            return
+        self.run('decode', core.decode_command(self.d_prg.get(), self.d_json.get()))
 
     # ---- tab 1: step 03
     def reconstruct_tab(self, book):

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The part of the Gira Recovery window that needs no screen: default folders, the command lines of steps 03, 04
-and 06, and what their exit codes mean. The window (recovery_gui.py) only shows fields and runs these commands.
+"""The part of the Gira Recovery window that needs no screen: default folders, the command lines of steps 02, 03,
+04 and 06, and what their exit codes mean. The window (recovery_gui.py) only shows fields and runs these commands.
 
   python3 gui_core.py --self-test
 """
@@ -11,6 +11,7 @@ import sys
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+DECODE = ROOT / '02-decoding' / 'prg_decode.py'
 RECONSTRUCT = ROOT / '03-reconstruction' / 'reconstruct.py'
 AUDIT = ROOT / '04-validation' / 'hst_audit.py'
 CONVERT = ROOT / '06-conversion' / 'hs3_to_hs4.py'
@@ -82,6 +83,17 @@ def work_folder(source):
     return s.parent / (s.stem + '-reconstruction')
 
 
+def decode_json(prg):
+    """Default JSON file of a decoded PRG.DAT: '<name>-projection.json' next to it, under a new name."""
+    p = pathlib.Path(prg)
+    return new_path(p.with_name(p.stem + '-projection.json'))
+
+
+def decode_command(prg, json_out):
+    """Step 02: PRG.DAT to its JSON projection (read-only; the output must be a new file)."""
+    return python(DECODE, prg, '-o', json_out)
+
+
 def reconstruct_command(source, template, out, name, work, expert=None, supplied=None, blank=None, rebuild=True):
     """Step 03, up to the generated project (the Expert check and export are done in Expert afterwards)."""
     args = [source, '--base', template, '--out', out, '--name', name, '--work', work,
@@ -113,6 +125,8 @@ def compare_command(export, reference, report, migration):
 
 
 MEANING = {
+    'decode': {0: ('ok', 'Decoded. Problems in the data, if any, are listed under "problems" in the JSON.'),
+               1: ('error', 'Error: not a readable PRG.DAT, or the JSON file already exists. Nothing was written.')},
     'reconstruct': {0: ('ok', 'Passed: the audit found no differences.'),
                     1: ('error', 'Failed. See the messages above and the report in the work folder.'),
                     2: ('warn', 'Done, with differences to review (work folder: report.json, audit.json).'),
@@ -186,7 +200,11 @@ def run_self_test():
                    and compare_command('e', 'r', 'o.json', True)[n:] == ['--strict', '--migration', 'e', 'r', '-o',
                                                                           'o.json']
                    and compare_command('e', 'r', 'o.json', False)[n:] == ['--strict', 'e', 'r', '-o', 'o.json']))
-    checks.append(('every tool script exists', all(p.is_file() for p in (RECONSTRUCT, AUDIT, CONVERT))))
+    checks.append(('decode command and its default JSON name next to the input',
+                   decode_command('PRG.DAT', 'out.json')[n - 1:] == [str(DECODE), 'PRG.DAT', '-o', 'out.json']
+                   and decode_json('/x/PRG.DAT') == pathlib.Path('/x/PRG-projection.json')
+                   and outcome('decode', 0)[0] == 'ok'))
+    checks.append(('every tool script exists', all(p.is_file() for p in (DECODE, RECONSTRUCT, AUDIT, CONVERT))))
     checks.append(('exit codes explained; unknown codes and a stop by the user too',
                    outcome('reconstruct', 4)[0] == 'next' and outcome('convert', 2)[0] == 'warn'
                    and outcome('compare', 9)[0] == 'error' and outcome('compare', None)[1] == 'Stopped by you.'))
