@@ -77,7 +77,7 @@ Placeholders are internal objects for QuadClient links to objects that the compi
 
 ### 6. Logic modules
 
-Done in the preparation of this pass (commit `6d1240e`, after `efb9af8`). The definition of every module the runtime uses is compared with the local installation's modules; see [step 03](../03-reconstruction/README.md#logic-modules-and-expert-versions).
+Done in the preparation of this pass (commit `6d1240e`, after `efb9af8`). The definition of every module the runtime uses is compared with the local installation's modules; see [step 03](../03-reconstruction/README.md#logic-modules-and-expert-versions-logic_librarypy).
 
 A module missing from the installation is rebuilt as `hs_logic/<id>_Recovered_<id>.hsl`. It is now reported with `status: candidate`. The control experiment was inconclusive: Expert also refused the project when the original HSL file was in place. So no rebuilt module has been confirmed by a controlled recompilation yet.
 

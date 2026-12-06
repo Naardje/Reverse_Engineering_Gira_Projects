@@ -22,6 +22,7 @@ Only continue if all offline tests pass. On Windows, drag a `prg.dat` onto `PRG-
 | `-o FILE` | Writes the JSON projection (described below). |
 | `--records FILE` | Writes the runtime records, one per line. The format is compatible with [`logic_isomorphism_check.py`](../04-validation/logic_isomorphism_check.py) and [`hst_audit.py`](../04-validation/hst_audit.py). |
 | `--extract DIR` | Writes every embedded file into a new directory. Names that could escape it, or that are not valid on Windows (`NUL.PNG`, `COM1.X`, `a<b`, a trailing dot, ...), refuse the whole extraction. |
+| `--auto` | Writes `projection.json`, `records.txt` and `files/` into a new `PRG-Decode-<time>` folder next to the input (what the Windows launcher does). Cannot be combined with `-o`, `--records` or `--extract`. This folder is the input of [step 03](../03-reconstruction/). |
 | `--redact` | Leaves out user data and the record types listed under [Redaction](#redaction) (and the user file when extracting). Reduces what output contains; it does **not** make it safe to publish. See below. |
 
 Output files and directories must not exist yet. The tool never overwrites anything, including the input. Each output appears only when it is complete:
@@ -98,7 +99,7 @@ An input over a limit is refused with an error; nothing is guessed. Pass a `Limi
   - the input size check and its agreement with the extractor's limit;
   - group-address ranges;
   - a CLI that never overwrites.
-- `python tests/run_all.py` runs these tests together with those of steps 01 and 04; GitHub Actions runs it on Linux and Windows.
+- `python tests/run_all.py` runs these tests together with those of the other steps; GitHub Actions runs it on Linux and Windows.
 - Against one real Gira HomeServer 4.4 program download (kept private), version 0.1.0 of the decoder:
   - verified all embedded extents;
   - decoded every object, alias, logic instance and client function without problems;

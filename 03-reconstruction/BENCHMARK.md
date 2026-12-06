@@ -49,7 +49,7 @@ Functional equivalence is never claimed. Only a test on an installation can show
 
 ## Results
 
-See [benchmark results](#measured) below. Results that come from the vendor sample are not independent: the generator's template is derived from the same installation.
+See [benchmark results](#measured-expert-44) below. Results that come from the vendor sample are not independent: the generator's template is derived from the same installation.
 
 <a id="measured"></a>
 ### Measured (Expert 4.4)

@@ -64,7 +64,7 @@ The decompressed payload contains embedded files with their paths, among them `P
 
 The stand-alone HS Transfer program (shipped with Expert under `tools\hstransfer`) transfers an HST that Expert saved with "Save in file", without Expert being installed.
 
-- Its documentation describes no command-line options. Scripted use therefore needs UI automation or a reimplementation of the protocol.
+- Its documentation describes no command-line options. Scripted use therefore needs UI automation or a reimplementation of the protocol. [Step 05](../05-transfer/) is such a reimplementation for the upload; it is experimental and not yet tested against a device.
 - It connects to the device's configured HTTP port. The login user must have administrator rights, and the user name and password are case-sensitive.
 - Use the mode "images + data + voice messages" for a first transfer, or after design or QuadConfig changes. "Delete retentive memory" also deletes user-entered QuadClient settings.
 

@@ -6,7 +6,10 @@ Exit codes, output files, backup types, compatibility and troubleshooting for:
 
 - [`hs_transfer_readonly.py`](../01-extraction/) (step 01);
 - [`prg_decode.py`](../02-decoding/) (step 02);
-- [`hst_audit.py` and `logic_isomorphism_check.py`](../04-validation/) (step 04).
+- [`hst_audit.py` and `logic_isomorphism_check.py`](../04-validation/) (step 04);
+- [`hs_transfer_upload.py`](../05-transfer/) (step 05, experimental).
+
+Step 03 has its own exit codes and report; see its [README](../03-reconstruction/README.md).
 
 ## Exit codes
 
@@ -16,6 +19,7 @@ Exit codes, output files, backup types, compatibility and troubleshooting for:
 | `prg_decode.py` | decoded (data problems are listed in the projection, not in the status); or self-test passed | error; nothing written | wrong usage | — |
 | `hst_audit.py` | done. Without `--strict` always 0. With `--strict`: nothing differs, or only unjudged differences with `--ignore-unjudged` | error | `--strict` and a judged difference; also wrong usage | `--strict`, only unjudged differences (for example 6001 instance keys) |
 | `logic_isomorphism_check.py` | same circuit of logic instances (instance keys are not judged) | error | different or undetermined | — |
+| `hs_transfer_upload.py` | upload accepted (`WRITE OK`); `--check`: the file passed; or `--self-test` passed | stopped: invalid or refused HST, cancellation, refused login, connection error, report without `WRITE OK`, failed self-test | — | — |
 | `tests/run_all.py` | every suite passed | at least one suite failed | — | — |
 
 Judged and unjudged differences are explained in the [step 04 README](../04-validation/README.md#judged-and-unjudged-differences).
@@ -38,6 +42,8 @@ If a run is killed at the wrong moment, such a hidden `.partial` file or folder 
 | 02 | `--extract DIR` (`files/`) | Every embedded file under its stored path |
 | 02 | `--auto` | All three in a new `PRG-Decode-<time>/` folder next to the input |
 | 04 | `-o FILE` | JSON audit report, schema `gira-hst-audit` v1 |
+| 05 | `HS-Upload-<time>/prg/`, `rem/` | Backup of the program and the retentive memory, downloaded before the upload |
+| 05 | `HS-Upload-<time>/prot.dat`, `manifest.json` | The device's signed report; the HST check, hashes, steps done and result; no credentials |
 
 Every output except `manifest.json` describes your installation. By default the decoder output includes user names, passwords and PINs. Keep it local. `--redact` reduces what the decoder output contains but [does not make it safe to publish](../02-decoding/README.md#redaction).
 
@@ -48,18 +54,19 @@ These files are often confused. Only the editable project is a real project back
 | What | Made by | Contains | Can restore |
 | --- | --- | --- | --- |
 | Editable project (`.hs3`/`.hs4` plus companion folders: designs, `quadconfig`, ...) | Gira Expert, Save | The engineering source | Everything; the only full backup |
-| HST "Save in file" export | Gira Expert, HomeServer > Transfer project > Save in file | Compiled project for transfer (`hs.dat` with `stamm.dat`, client files, images, voice messages) | Transfer with HS Transfer, without Expert. Not editable in Expert. |
+| HST "Save in file" export | Gira Expert, HomeServer > Transfer project > Save in file | Compiled project for transfer (`hs.dat` with `stamm.dat`, client files, images, voice messages) | Transfer with HS Transfer or step 05 (experimental), without Expert. Not editable in Expert. |
 | PRG.DAT program download | Step 01, or the device's own download | The compiled program running on the device | Nothing directly. It is the reference for decoding (step 02), reconstruction (step 03) and the audit (step 04). |
 | Retentive-memory backup (`.dat`) | HS Transfer, "Save retentive memory" | Retentive values, plug-in user configuration, QuadClient user-group settings ([format notes](../04-validation/AUDIT.md#retentive-memory-backup)) | Only while the same project runs on the device. Take it before every transfer. |
 | Decoder output (`projection.json`, `records.txt`, `files/`) | Step 02 | A readable view of PRG.DAT | Nothing. It is a derived view, not a backup. |
 | Debug page (Debug-Liste) | The device's web interface | Runtime counters, record counts, logic checksums | Nothing. Useful as an independent before/after check. |
 
-The extractor's code also has a retentive-memory download mode (`rem`), but its interactive client only offers PRG.DAT. Use HS Transfer for the retentive-memory backup.
+The extractor's code also has a retentive-memory download mode (`rem`), but its interactive client only offers PRG.DAT. Step 05 uses that mode for its backup before an upload; whether such a download can be restored has not been examined, and no tool here restores it. Use HS Transfer for the retentive-memory backup you may need to restore.
 
 ## Compatibility
 
 | Item | Status | Evidence |
 | --- | --- | --- |
+| Step 05 upload | Transfer version 145 (firmware 4.4) only; Expert 4.4 HSTs. Not tested against a real HomeServer | Offline tests against a simulated HomeServer |
 | Python | 3.8–3.14 | GitHub Actions, see below |
 | Linux | Ubuntu 22.04 (Python 3.8, 3.9) and the current `ubuntu-latest`, reported by the runner as Ubuntu 26.04 (Python 3.10–3.14) | GitHub Actions |
 | Windows | `windows-latest`, Python 3.8–3.14 | GitHub Actions. The `.bat` launchers run without input, started by a relative path ([`tests/check_launchers.py`](../tests/check_launchers.py)). |
@@ -94,4 +101,6 @@ Run [47475654378](https://github.com/Naardje/Reverse_Engineering_Gira_Projects/a
 | Audit exit status 3 | Only unjudged differences (6001 instance keys) under `--strict` | Review them. Use `--ignore-unjudged` once you have accepted them. |
 | `unexpected_group_address` under `problems` | A group address outside main 0–31, middle 0–7, sub 0–255 | Kept as written. Check the object in the original project. |
 | Step 01 `Antwoordhandtekening ongeldig` / `HTTP-aanvraag niet aanvaard` | Wrong password or user, a non-admin user, or the wrong port | Use the Expert admin account and the Expert transfer port. Nothing was saved. |
+| Step 05 `flat layout of a newer Expert` | The HST was saved by a newer Expert (seen with 4.13) | Not supported. Export with Expert 4.4, or transfer with Gira's own tools. |
+| Step 05 report without `WRITE OK` (`CHECK ERR`, `Projekt zu gross`, ...) | The device refused the project | Nothing was stored. Read `prot.dat` in the run folder; the backup is next to it. |
 | Self-test fails | Damaged download of the repository, or an unsupported Python | Download the repository again. Use Python 3.8 or newer. Do not continue. |

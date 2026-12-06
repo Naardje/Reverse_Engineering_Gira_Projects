@@ -15,7 +15,7 @@ Goal: a public tool that reconstructs decoded project data as an editable HS3/HS
 
 ## How to use step 03
 
-You need the decoded program download from [step 02](../02-decoding/) and a Windows PC with the Gira HS/FS Expert installed (the version that [versions.py](versions.py) names). The Expert check and the export are done by you, in your own Expert; the tools write the project before and audit the result after.
+You need the decoded program download from [step 02](../02-decoding/) and the Gira HS/FS Expert (a free download from Gira) in the version that [versions.py](versions.py) names: on Windows, or under Wine on Linux (`--mode wine`, see `expert_env.py` below). By default the Expert check and the export are done by you, in your own Expert; the tools write the project before and audit the result after.
 
 ```
 python3 reconstruct.py DECODED/ --reference PRG.DAT --base TEMPLATE.hs3 --blank BLANK.hs3 \
@@ -29,7 +29,7 @@ python3 reconstruct.py DECODED/ --reference PRG.DAT --base TEMPLATE.hs3 --blank 
    It names the visualisation design (name and title) and every logic module the logic uses, each *installed*, *supplied* or *missing*, with the number, inputs and outputs of each module. A missing design or module can be supplied before generating: `--design-dir FOLDER` (a design folder with `client.hsc`, `ico/` and `visubg/`, or a folder of such folders, such as an old project folder) and `--hsl-dir FOLDER` (module files named `<number>_<name>.hsl`, as in a project's `hs_logic` folder); both options work for `prg_to_hs3.py` and `reconstruct.py`. Without them the generator rebuilds what the input allows: a candidate module file from the compiled definition, and the template design for a design that is neither installed nor supplied. A supplied module file is compared with the definition in the input and the report says whether it matches.
 1. **Generate.** The project `NAME.hs3` and its folder are written to `--out`, and the workflow stops (exit status 4). `WORK/NEXT-STEPS.txt` says what to do next.
 2. **Check in Expert.** Open `NAME.hs3` and click **Check** (*Prüfen*) in the toolbar. It must report "No errors found." (*Keine Fehler gefunden.*). If it reports errors, keep the list and report it rather than changing the project by hand.
-3. **Export in Expert.** **Transfer** (*Übertragen*) → tab **Save in file** (*In Datei speichern*) → choose a file name → **Start** (*Starten*), until "File successfully saved." (*Datei erfolgreich gespeichert.*). Never use **Via network** (*Über Netzwerk*): nothing is sent to a HomeServer here.
+3. **Export in Expert.** **Transfer** (*Übertragen*) → tab **Save in file** (*In Datei speichern*) → choose a file name → **Start** (*Starten*), until "File successfully saved." (*Datei erfolgreich gespeichert.*). Expert 4.13 instead has the tab **Über USB-Speicher** with **Als Datei:**. Never use **Via network** (*Über Netzwerk*): nothing is sent to a HomeServer here.
 4. **Audit.** Give the saved file back to the workflow:
    ```
    python3 reconstruct.py --resume --work WORK --hst SAVED.hst --checked

@@ -69,4 +69,6 @@ The client constructs only allowlisted read requests, validates the response sig
 
 **A compiled PRG.DAT is not a complete editable Expert project backup.** Never publicly share project exports, credentials, manifests containing private information, or device-specific logs. Generated recovery folders are ignored by Git.
 
-Independent project; not affiliated with or endorsed by Gira. No reconstruction or production project upload is supported at this stage.
+This tool never uploads. Uploading a project is the separate, experimental [step 05](../05-transfer/). Step 05 uses this client's login and read requests for its backup before an upload.
+
+Independent project; not affiliated with or endorsed by Gira.

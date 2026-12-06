@@ -2,7 +2,7 @@
 
 [Back to project overview](../README.md)
 
-Goal: check whether a reconstructed project matches the available source data before anything is transferred, and document omissions and uncertainties. Offline validation only. Nothing is uploaded to a HomeServer.
+Goal: check whether a reconstructed project matches the available source data before anything is transferred, and document omissions and uncertainties. Offline validation only. Nothing is uploaded to a HomeServer; transferring a checked HST is [step 05](../05-transfer/).
 
 ## HST audit v0.3.0
 
@@ -11,6 +11,12 @@ Goal: check whether a reconstructed project matches the available source data be
 - another HST, for example the previous version of your reconstruction.
 
 It implements the method in [AUDIT.md](AUDIT.md).
+
+Both HST layouts are read:
+- the nested layout of Expert 4.4: `info.dat` plus `hs.dat`;
+- the flat layout of Expert 4.13: `project/…` members, each with a `.hash` file holding its SHA-256, and the password records in separate files.
+
+A hash that does not match its file, or a hash without a file, is a finding. Only Expert 4.4 inputs have been compared against a device.
 
 Requires Python 3.8 or newer (standard library only) and `prg_decode.py` from [step 02](../02-decoding/). Keep the repository layout, or put both files in one folder.
 
@@ -67,7 +73,7 @@ Before v0.3.0, `--strict` exited 0 when only instance keys differed, although th
 
 ### Verification
 
-- 29 offline tests on synthetic fixtures run under `--self-test`. They cover:
+- 31 offline tests on synthetic fixtures run under `--self-test`. They cover:
   - an identical export that differs only in Expert's comments;
   - renumbered, changed and symmetric logic, plus a regression test for the defect described in AUDIT.md;
   - regression tests for the v0.2.0 corrections: duplicate object and instance IDs, decoder diagnostics, formula order, unmodelled logic fields, same-named QuadClient functions that swap connections or places, navigation order, counts beyond the example limit, and withheld credential records;
@@ -75,6 +81,7 @@ Before v0.3.0, `--strict` exited 0 when only instance keys differed, although th
   - object, alias, record, navigation, user and archive differences;
   - path normalisation;
   - HST against HST;
+  - the flat HST layout of Expert 4.13, including a wrong hash;
   - damaged archives;
   - the CLI.
 - Tens of thousands of randomly corrupted inputs produced only clean error messages, never a crash.

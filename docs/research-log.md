@@ -509,3 +509,17 @@ Question: does the tooling work with HST exports of newer Expert versions? No pu
     - 267 of 313 objects are identical, and the rest are mostly the system objects that differ between Expert versions;
     - logic, lists and the visualisation differ, because these still use the 4.4 mappings.
 - **Still open for a full 4.13 profile.** The field layouts of the other changed record types (lists, logic, visualisation, 8039/8042, 8401–8410) and rebuilding scenes.
+
+## Step 05: the HST upload — 2026-12-06
+
+Goal: put an HST on a HomeServer without Gira's HS Transfer program, so that a recovered project can be transferred with the same open tools that made it.
+
+- **Source of the protocol.** The 4.4 firmware that ships with Expert was analysed offline; nothing of it is in the repository.
+  - The upload is an admin request with a handle and a signature, like the read requests of step 01.
+  - The body is one frame: a 4-byte length, a ZIP and a 32-character signature over the ZIP. While receiving, the device sends progress marks.
+  - The device unpacks the ZIP only after the whole frame has arrived and the signature is correct. It then checks the transfer version (145), stores the project files and answers with a signed ZIP holding `prot.dat` (`WRITE OK`, or an error such as `CHECK ERR`). Then it restarts.
+  - Marker files in the ZIP make the device restart, delete the retentive memory, accept firmware or answer with a download. None of them are in an Expert export.
+- **The HST is already the frame payload.** An HST's `hs.dat` is exactly the ZIP the device expects. HS Transfer holds none of the marker names, so it sends `hs.dat` unchanged. In `info.dat`, `HS1` and `HS2` are both the MD5 of `hs.dat`, checked on two Expert exports.
+- **Tool.** `05-transfer/hs_transfer_upload.py` checks the HST offline (layout, hashes, optional signature, known members only, no markers), downloads a backup through the step 01 read protocol, asks for a typed confirmation, sends `hs.dat` and accepts only a correctly signed report with `WRITE OK`.
+- **Tests.** Offline only, against a simulated HomeServer: acceptance, refusals, a forged reply, and one run over real sockets. Both Expert 4.4 HSTs at hand pass the check; a 4.13 HST (flat layout, firmware 207) is refused.
+- **Open.** No upload to a real device yet. The protocol of newer firmware (4.13) has not been examined.

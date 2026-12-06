@@ -2,7 +2,7 @@
 """Run the Windows .bat launchers the way a user can start them, without any input.
 
 Windows only (skips elsewhere). Synthetic input only; nothing contacts a HomeServer:
-HS-Transfer-ReadOnly.bat gets end-of-input at its first question and stops.
+HS-Transfer-ReadOnly.bat and HS-Transfer-Upload.bat get end-of-input at their first question and stop.
 
 Both launchers are started by a relative path from the repository root, with a relative input
 path, so that a launcher which resolves its own folder or the input after "cd /d" fails here.
@@ -68,6 +68,23 @@ def main():
     created = set(p.name for p in (ROOT / '01-extraction').iterdir()) - before
     if created:
         fail.append('HS-Transfer-ReadOnly.bat: created %s' % sorted(created))
+    if len(fail) > n:
+        print(log)
+
+    # HS-Transfer-Upload.bat: relative launcher path, no input at all; stops at the file question.
+    n = len(fail)
+    before5 = set(p.name for p in (ROOT / '05-transfer').iterdir())
+    rc, log = run(['call', r'05-transfer\HS-Transfer-Upload.bat'], ROOT)
+    print('HS-Transfer-Upload.bat exit %d' % rc)
+    if not self_test_passed(log):
+        fail.append('HS-Transfer-Upload.bat: self-test did not run or did not pass')
+    if rc != 1:
+        fail.append('HS-Transfer-Upload.bat: exit %d, expected 1 without input' % rc)
+    if 'Stopped' not in log:
+        fail.append('HS-Transfer-Upload.bat: did not stop at the first question')
+    created = set(p.name for p in (ROOT / '05-transfer').iterdir()) - before5
+    if created:
+        fail.append('HS-Transfer-Upload.bat: created %s' % sorted(created))
     if len(fail) > n:
         print(log)
 

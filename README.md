@@ -18,15 +18,19 @@ HomeServer
 03  Reconstruct editable HS3 / HS4
     |
     v
-04  Validate in Gira Expert (offline)
+04  Audit the Expert export (HST) against PRG.DAT
+    |
+    v
+05  Upload the HST to the HomeServer (experimental)
 ```
 
 | Step | Component | Status |
 | --- | --- | --- |
 | 01 | [PRG.DAT extraction](01-extraction/) | Available — experimental v0.1.0 (with the v0.3.0 maintenance fixes); LAN hardware test pending |
 | 02 | [Project data decoding](02-decoding/) | Available — experimental v0.3.0 decoder (PRG.DAT → JSON); v0.1.0 verified on one 4.4 installation, later versions on synthetic fixtures |
-| 03 | [Editable project reconstruction](03-reconstruction/) | Available — experimental v0.3.0 generator (decoded PRG.DAT or HST → Expert 4.4 project with QuadConfig; object, worksheet and block names from the QuadClient semantic model); verified on one 4.4 installation (private result) and the vendor sample project; refuses unverified versions and damaged inputs by default |
-| 04 | [Offline Expert validation](04-validation/) | Available — experimental v0.3.0 HST audit (HST vs PRG.DAT or HST); v0.1.0 verified on one 4.4 installation, later versions on synthetic fixtures |
+| 03 | [Editable project reconstruction](03-reconstruction/) | Available — experimental v0.3.0 generator (decoded PRG.DAT or HST → Expert 4.4 project with QuadConfig, or a signed `.hs4` project from a 4.13 template; object, worksheet and block names from the QuadClient semantic model); verified on one 4.4 installation (private result) and the vendor sample project; refuses unverified versions and damaged inputs by default |
+| 04 | [Offline HST audit](04-validation/) | Available — experimental v0.3.0 HST audit (HST vs PRG.DAT or HST; reads the 4.4 and the flat 4.13 HST layout); v0.1.0 verified on one 4.4 installation, later versions on synthetic fixtures |
+| 05 | [HST upload](05-transfer/) | Experimental v0.1.0 — puts an Expert 4.4 HST on the HomeServer, as HS Transfer does, after an offline check and a backup; tested only against a simulated HomeServer, not yet on a device |
 
 ### Result so far
 
@@ -51,6 +55,7 @@ This shows that the method works for that installation. That private result has 
 - [QuadClient as a semantic reconstruction source](03-reconstruction/SEMANTICS.md)
 - [QuadConfig addon diagnostics](04-validation/ADDON-DIAGNOSTICS.md)
 - [Auditing an HST export against a program download](04-validation/AUDIT.md)
+- [Generic audit of the step 03 generator](docs/audit-tool03-generic.md)
 - [Tool reference: exit codes, output files, backup types, compatibility, troubleshooting](docs/reference.md)
 - Corrective maintenance of tools 01, 02 and 04: [v0.2.0](docs/maintenance-v0.2.0.md), [v0.3.0](docs/maintenance-v0.3.0.md)
 - Corrective maintenance of tool 03 (generator): [v0.2.0](docs/maintenance-tool03-v0.2.0.md)
@@ -59,23 +64,25 @@ These notes record verified observations and unresolved hypotheses separately. T
 
 ## Getting started
 
-The first tool is available in [01-extraction](01-extraction/).
+Start with [01-extraction](01-extraction/).
 
 1. [Download the repository ZIP](https://github.com/Naardje/Reverse_Engineering_Gira_Projects/archive/refs/heads/main.zip) and extract it into a writable directory.
 2. Open the `01-extraction` folder.
 3. Read the [extractor instructions](01-extraction/README.md).
 4. On Windows, run `HS-Transfer-ReadOnly.bat`. Python 3.8+ is required; no third-party packages are needed.
 
-After extraction, decode the PRG.DAT with [02-decoding](02-decoding/) (`PRG-Decode.bat` on Windows). Rebuild an editable Expert project with [03-reconstruction](03-reconstruction/), let Expert check and export it, then audit the HST export against the PRG.DAT with [04-validation](04-validation/) before any transfer.
+After extraction, decode the PRG.DAT with [02-decoding](02-decoding/) (`PRG-Decode.bat` on Windows). Rebuild an editable Expert project with [03-reconstruction](03-reconstruction/), let Expert check and export it, then audit the HST export against the PRG.DAT with [04-validation](04-validation/) before any transfer. Transfer the audited HST with Gira's HS Transfer, or with the experimental [05-transfer](05-transfer/) (`HS-Transfer-Upload.bat` on Windows).
 
-Each step has its own README, implementation and tests when available. Step 03 needs a licensed Gira Expert 4.4 installation (it runs under Wine on Linux; see its README) and is experimental: always validate the result with step 04. `python tests/run_all.py` runs every offline test. GitHub Actions runs it on Linux and Windows for Python 3.8 to 3.14, with synthetic fixtures only and no device access (see [compatibility](docs/reference.md#compatibility)).
+Each step has its own README, implementation and tests. Step 03 needs Gira Expert, a free download from Gira, in the version the project needs (4.4 is verified; it runs under Wine on Linux; see its README). It is experimental: always validate the result with step 04. `python tests/run_all.py` runs every offline test. GitHub Actions runs it on Linux and Windows for Python 3.8 to 3.14, with synthetic fixtures only and no device access (see [compatibility](docs/reference.md#compatibility)).
 
 ## Safety and privacy
 
-Use only with permission, on a trusted local network. Read the extractor's warnings before connecting to hardware. Even a read request may cause a legacy device to restart on internal errors. Direct LAN execution on hardware remains unverified.
+Use only with permission, on a trusted local network. Read the extractor's warnings before connecting to hardware. Even a read request may cause a legacy device to restart on internal errors. Direct LAN execution of step 01 on hardware remains unverified.
+
+Step 05 writes to the device: an upload replaces the running project and restarts the HomeServer. It has not yet been tested against a real device. Use it only on an installation you own or may maintain, after the step 04 audit, in a maintenance window, with someone on site and a way back (Gira's documented serial restore). Take HS Transfer's retentive-memory backup first.
 
 A compiled PRG.DAT is not necessarily a complete editable project backup. Do not upload real project exports, device logs, credentials or other installation-specific information to this repository or public issues. Recovery output is ignored by Git; this is not a substitute for reviewing every commit.
 
 ## License
 
-[MIT](LICENSE) applies to the original tools and documentation in this repository. Independent research; not affiliated with or endorsed by Gira. No production project upload or modification is supported.
+[MIT](LICENSE) applies to the original tools and documentation in this repository. Independent research; not affiliated with or endorsed by Gira. No vendor software, firmware or project data is included. The tools come without warranty; the upload of step 05 is experimental and used at your own risk.
