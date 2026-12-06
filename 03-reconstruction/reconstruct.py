@@ -40,11 +40,16 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import prg_to_hs3  # noqa: E402
 import recon_checks  # noqa: E402
+import dependencies  # noqa: E402
 
 RUN_STAGES = recon_checks.STAGES[:4]
 MODES = ('manual', 'wine')
 WAITING = 4                                     # exit status: the manual Expert steps are next
-CANCELLED = 5                                   # exit status: cancelled in the dependency step (--interactive)
+CANCELLED = dependencies.CANCELLED              # exit status: cancelled at the dependency step
+
+
+class Cancelled(Exception):
+    pass
 
 NEXT_STEPS = """Next steps in your own Gira HS/FS Expert ({version})
 
@@ -84,7 +89,6 @@ class Workflow:
         self.report_path = self.work / 'report.json'
         self.report = None
         self.env = env                          # expert_env module (replaceable in tests)
-        self.ask = input                        # answers of the dependency step (replaceable in tests)
 
     def save(self):
         tmp = self.report_path.with_suffix('.tmp')
@@ -109,31 +113,45 @@ class Workflow:
     # --- stages
     def generated(self):
         a = self.a
-        cat = getattr(a, 'catalogue', 'default')
-        dd, hd, tpl = getattr(a, 'design_dir', None) or (), getattr(a, 'hsl_dir', None) or (), a.templates
-        dec = None
-        if getattr(a, 'interactive', False):
-            # first the checklist of source files; the user supplies folders, rescans, or decides
-            dec = prg_to_hs3.resolve_dependencies(a.input, a.expert, dd, hd, tpl, cat, self.work / 'dependencies.json',
-                                                  ask=self.ask)
-            if dec['decision'] == 'cancel':
-                print('%-22s %-12s %s' % ('dependencies', 'cancelled', 'nothing generated; decisions in %s'
-                                          % (self.work / 'dependencies.json')))
-                return 'cancelled'
-            dd, hd, tpl = dec['design_dirs'], dec['hsl_dirs'], dec['templates']
-        # what the input needs from outside (design, logic modules, QuadClient packages): shown first, so a user can
-        # stop and supply it
-        need = prg_to_hs3.requirements(a.input, a.expert, dd, hd, tpl, cat)
-        if dec is None:
-            for line in prg_to_hs3.catalogue_lookup.checklist_text(need['checklist']).splitlines():
-                print('%-22s %-12s %s' % ('needs', 'checklist', line))
-            for ask in need['asks']:
-                print('%-22s %-12s %s' % ('needs', 'optional', ask))
-        self.report = prg_to_hs3.generate(a.input, a.base, a.out, a.name, a.expert, tpl, a.blank,
+        # what the input needs from outside (logic modules, designs, QuadClient templates, plug-ins, symbols):
+        # inventoried from the input and resolved before anything is written (dependencies.py)
+        design_dirs = list(getattr(a, 'design_dir', None) or ())
+        hsl_dirs = list(getattr(a, 'hsl_dir', None) or ())
+        deps = pathlib.Path(getattr(a, 'deps', None) or self.work / 'dependencies')
+        dependencies.init_folder(deps)
+        policy = getattr(a, 'deps_policy', None) or dependencies.default_policy()
+        records, files, _ = prg_to_hs3.load_source(a.input)      # loaded once; every rescan reuses these
+        catalogue = getattr(a, 'catalogue', 'default')
+
+        def scan():
+            items = dependencies.inventory(records, files, a.expert, deps, design_dirs, hsl_dirs)
+            if catalogue != 'none':     # classification only (catalogue/README.md); never changes what is written
+                need = prg_to_hs3.requirements(a.input, a.expert, design_dirs + [deps / 'designs'],
+                                               hsl_dirs + [deps / 'hsl'], catalogue=catalogue, loaded=(records, files))
+                dependencies.annotate(items, need.get('checklist'))
+            return items
+        items, decision, chosen = dependencies.resolve(scan, policy)
+        manifest = dependencies.manifest(items, a.input, a.expert, deps, policy, chosen)
+        manifest['decision'] = decision
+        (self.work / 'dependencies.json').write_text(json.dumps(manifest, indent=1, ensure_ascii=False), 'utf-8')
+        for it in items:
+            if it['state'] not in ('available', 'generated'):
+                print('%-22s %-12s %s %s: %s' % ('dependency', it['state'], it['kind'], it['id'], it['resolution']))
+        if decision == 'cancel':
+            raise Cancelled('cancelled at the dependency step (policy %s); see %s' % (policy, self.work /
+                                                                                     'dependencies.json'))
+        need = prg_to_hs3.requirements(a.input, a.expert, design_dirs + [deps / 'designs'], hsl_dirs + [deps / 'hsl'],
+                                       catalogue=catalogue, loaded=(records, files))
+        tpl = dependencies.supplied_template_dir(deps, self.work / 'supplied-templates')
+        self.report = prg_to_hs3.generate(a.input, a.base, a.out, a.name, a.expert, a.templates, a.blank,
                                           a.allow_damaged_input, a.allow_unverified_version, a.placeholders,
-                                          getattr(a, 'names', 'observed'), getattr(a, 'lang', 'en'), dd, hd,
-                                          dec['rejected_supplied'] if dec else (),
-                                          dec['use_input_definitions'] if dec else (), dec)
+                                          getattr(a, 'names', 'observed'), getattr(a, 'lang', 'en'),
+                                          design_dirs + [deps / 'designs'], hsl_dirs + [deps / 'hsl'],
+                                          rebuild_modules=decision != 'continue',
+                                          extra_template_dirs=[tpl] if tpl else (),
+                                          quad_packages=dependencies.supplied_packages(deps))
+        self.report['dependencies'] = {'manifest': 'dependencies.json', 'decision': decision, 'policy': policy,
+                                       'open': manifest['open']}
         self.report.pop('semantics_model', None)
         self.report['requirements'] = need
         self.report['workflow'] = {'input': str(a.input), 'reference': str(self.reference().resolve()),
@@ -214,8 +232,6 @@ class Workflow:
         manual = getattr(self.a, 'mode', 'wine') == 'manual'
         for name in RUN_STAGES:
             status = getattr(self, name)()
-            if status == 'cancelled':
-                return CANCELLED
             if status != 'passed' or name == self.a.stop_after:
                 break
             if manual and name == 'generated':
@@ -285,11 +301,12 @@ def parser():
                     help='design folder the user supplies (see prg_to_hs3.py --needs); repeatable')
     ap.add_argument('--hsl-dir', action='append', default=[],
                     help='folder of logic module files <ID>_<name>.hsl the user supplies; repeatable')
+    ap.add_argument('--deps', help='dependency folder (default: WORK/dependencies); rescanned on every run')
     ap.add_argument('--catalogue', default='default',
-                    help='dependency catalogue (default: catalogue/catalogue.json; "none" for none)')
-    ap.add_argument('--interactive', action='store_true',
-                    help='first show the checklist of source files and ask: supply a folder, rescan, continue, '
-                         'experimental reconstruction or cancel (decisions in WORK/dependencies.json)')
+                    help="dependency catalogue for the classification (default: catalogue/catalogue.json; 'none')")
+    ap.add_argument('--deps-policy', choices=dependencies.POLICIES,
+                    help='missing dependencies: ask (default on a terminal), continue (report them as '
+                         'unsupported), rebuild (default otherwise: experimental rebuild where possible) or stop')
     ap.add_argument('--stop-after', choices=RUN_STAGES)
     ap.add_argument('--accept', help='file of reviewed and accepted audit findings')
     ap.add_argument('--placeholders', choices=prg_to_hs3.PLACEHOLDER_POLICIES, default='create')
@@ -349,29 +366,11 @@ def run_self_test():
         checks += [('clean round trip: four stages pass, functional verification not set',
                     code == 0 and st == {'generated': 'passed', 'expert_checked': 'passed', 'compiled': 'passed',
                                          'structurally_audited': 'passed', 'functionally_verified': 'not done'})]
-        # interactive dependency step: the checklist comes first; cancelling generates nothing
-        (tmp / 'dep.dat').write_bytes(prg_to_hs3.prg_decode.build_prg(
-            records + ['6001|77|90001|0|0', '5001|90001|1|1|0|0|1', '5002|90001|1|0']))
-        a = parser().parse_args([str(tmp / 'dep.dat'), '--reference', str(tmp / 'dep.dat'), '--base', str(base), '--out', str(tmp / 'out_c'), '--name', 'c',
-                                 '--work', str(tmp / 'w_c'), '--mode', 'wine', '--interactive'])
-        wf = Workflow(a, Env())
-        wf.ask = lambda prompt: '5'
-        import contextlib
-        import io
-        with contextlib.redirect_stdout(io.StringIO()) as shown:
-            code = wf.run()
-        dec = json.loads((tmp / 'w_c' / 'dependencies.json').read_text('utf-8'))
-        checks += [('interactive dependency step: checklist first, cancel generates nothing (exit 5)',
-                    code == CANCELLED and dec['decision'] == 'cancel' and not (tmp / 'out_c' / 'c.hs3').exists()
-                    and shown.getvalue().startswith('source files to supply'))]
-        wf = Workflow(parser().parse_args([str(tmp / 'dep.dat'), '--base', str(base), '--out', str(tmp / 'out_i'),
-                                           '--name', 'i', '--work', str(tmp / 'w_i'), '--mode', 'wine',
-                                           '--interactive', '--stop-after', 'generated']), Env())
-        wf.ask = lambda prompt: '3'
-        with contextlib.redirect_stdout(io.StringIO()):
-            code = wf.run()
-        checks += [('interactive dependency step: continue with documented limitations, recorded in the report',
-                    code == 0 and wf.report['dependencies']['decision'] == 'continue')]
+        man = json.loads((tmp / 'w_clean' / 'dependencies.json').read_text('utf-8'))
+        checks += [('dependency manifest written; without --expert nothing is claimed as available',
+                    man['schema'] == dependencies.SCHEMA and man['decision'] == 'complete'
+                    and (tmp / 'w_clean' / 'dependencies' / 'hsl').is_dir()
+                    and all(i['state'] in ('unknown', 'generated') for i in man['items']))]
         code, rep = run('errs', Env(errors=2))
         checks += [('Expert check errors stop the workflow', code == 1
                     and rep['stages']['expert_checked']['status'] == 'failed'
@@ -457,6 +456,9 @@ def main(argv=None):
         parser().error('required: %s' % ', '.join(missing))
     try:
         return Workflow(a).run()
+    except Cancelled as exc:
+        print('CANCELLED:', exc, file=sys.stderr)
+        return CANCELLED
     except prg_to_hs3.ResearchCase as exc:
         print('RESEARCH CASE:', exc, file=sys.stderr)
         pathlib.Path(a.work).mkdir(parents=True, exist_ok=True)

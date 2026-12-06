@@ -571,8 +571,10 @@ Assumed, not verified:
 - version keys taken from archive names;
 - completeness of any inventory: none is verified, so a module missing from the catalogue is *unknown*, never *custom*;
 - that 4.13 HSL files compile by the 4.4 rules;
-- that Expert prefers a project's `hs_logic` module to an installed one with the same ID. The experimental option relies on this and is marked as such.
+- that Expert prefers a project's `hs_logic` module to an installed one with the same ID. The experimental rebuild relies on this and is marked as such.
 
-Tests: 23 unit checks (`catalogue_lookup.py`) and 38 integration checks (`test_dependencies.py`, synthetic data only). They include:
+Merged with the dependency step of `dependencies.py` (developed in parallel): that is the only interactive step. The catalogue classifies its items (`catalogue_class`, `expected_versions` in `WORK/dependencies.json`) and gives the `--needs` checklist; a separate `--interactive` mode was dropped.
+
+Tests: 23 unit checks (`catalogue_lookup.py`) and 35 integration checks (`test_dependencies.py`, synthetic data only). They include:
 - that the generated project is byte-identical with no catalogue, the catalogue, or a newly imported version;
 - an end-to-end run of the inventory script on a ZIP.

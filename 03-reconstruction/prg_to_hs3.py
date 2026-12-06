@@ -1623,93 +1623,6 @@ def needs_text(need):
     return '\n'.join(out)
 
 
-DECISIONS = ('continue', 'experimental', 'cancel')
-
-
-def folder_kind(folder):
-    """What a folder the user supplies holds: 'hsl' (logic module files), 'design' (client.hsc, itself or one level
-    down), 'templates' (quad/templates/data: */interface.xml) or None."""
-    f = pathlib.Path(folder)
-    if not f.is_dir():
-        return None
-    if any(f.glob('*.hsl')) or any(f.glob('*.HSL')):
-        return 'hsl'
-    if (f / 'client.hsc').is_file() or any(f.glob('*/client.hsc')):
-        return 'design'
-    if any(f.glob('*/interface.xml')):
-        return 'templates'
-    return None
-
-
-def resolve_dependencies(source, expert_root=None, design_dirs=(), hsl_dirs=(), templates_dir=None,
-                         catalogue='default', decisions=None, ask=input, say=print):
-    """The interactive dependency step, before anything is generated: the checklist of source files, then until
-    the user decides: supply a folder (then rescan), rescan, continue with the documented limitations,
-    experimental reconstruction, or cancel. The input is read once; a rescan only reads the supplied folders and
-    the installation again. A supplied file that defines a module differently from the input is used only when
-    the user accepts it; a module the local installation holds in another version is never replaced silently.
-    decisions: JSON file the outcome is written to (and read back by reconstruct.py --resume).
-    Returns {'decision', 'hsl_dirs', 'design_dirs', 'templates', 'accepted_supplied', 'rejected_supplied',
-    'use_input_definitions', 'limitations', 'checklist'}."""
-    loaded = load_source(source)[:2]
-    cat = open_catalogue(catalogue)
-    state = {'hsl_dirs': [str(d) for d in hsl_dirs or ()], 'design_dirs': [str(d) for d in design_dirs or ()],
-             'templates': str(templates_dir) if templates_dir else None,
-             'accepted_supplied': [], 'rejected_supplied': [], 'use_input_definitions': []}
-    while True:
-        need = requirements(source, expert_root, state['design_dirs'], state['hsl_dirs'], state['templates'], cat,
-                            loaded)
-        for m in need['logic_modules']:
-            if m.get('supplied_differs') and m['module'] not in state['accepted_supplied'] + state['rejected_supplied']:
-                say('logic module %s: the supplied file %s defines it differently from the input (%s).'
-                    % (m['module'], m.get('supplied'), m.get('reason')))
-                a = (ask('  [a] use the supplied file (Expert compiles that definition)  [r] reject it: ') or '').strip()
-                state['accepted_supplied' if a.lower().startswith('a') else 'rejected_supplied'].append(m['module'])
-        for m in need['logic_modules']:
-            if m['module'] in state['accepted_supplied']:
-                m['accepted'] = True
-        need['checklist'] = catalogue_lookup.checklist(need)
-        say(needs_text(need))
-        open_items = [i for i in need['checklist'] if i['needed']]
-        if not open_items:
-            choice = 'continue'
-            say('every dependency is available: continuing')
-        else:
-            say('')
-            say('[1] supply a folder  [2] rescan  [3] continue with the documented limitations  '
-                '[4] experimental reconstruction  [5] cancel')
-            choice = {'1': 'supply', '2': 'rescan', '3': 'continue', '4': 'experimental', '5': 'cancel'}.get(
-                (ask('choice: ') or '').strip(), 'rescan')
-        if choice == 'supply':
-            folder = (ask('folder: ') or '').strip().strip('"')
-            kind = folder_kind(folder)
-            if kind == 'hsl':
-                state['hsl_dirs'].append(folder)
-            elif kind == 'design':
-                state['design_dirs'].append(folder)
-            elif kind == 'templates':
-                state['templates'] = folder
-            say('%s: %s' % (folder, {'hsl': 'logic module files', 'design': 'design folder',
-                                     'templates': 'QuadClient template folder'}.get(kind, 'nothing usable found '
-                                                                                          '(no *.hsl, client.hsc or '
-                                                                                          '*/interface.xml)')))
-            continue
-        if choice == 'rescan':
-            continue
-        if choice == 'experimental':
-            # the input's own definition is used where the installation holds another version of a module
-            state['use_input_definitions'] = [m['module'] for m in need['logic_modules']
-                                              if m['state'] == 'differs' and m.get('defined_in_input')
-                                              and m['module'] not in state['accepted_supplied']]
-        out = dict(state, decision=choice, checklist=need['checklist'],
-                   limitations=['%s %s: %s; %s' % (i['kind'].replace('_', ' '), i['id'],
-                                                   catalogue_lookup.CLASS_TEXT[i['class']], i.get('can_continue'))
-                                for i in open_items])
-        if decisions:
-            pathlib.Path(decisions).write_text(json.dumps(out, indent=1, ensure_ascii=False) + '\n', 'utf-8')
-        return out
-
-
 def find_templates(expert_root):
     """QuadConfig device templates of an Expert installation: <drive>/users/<Public|user>/Documents/Gira/
     <Expert folder, e.g. HS+FS Experte 4.4>/quad/templates/data (the installer puts them in the shared documents
@@ -1791,11 +1704,12 @@ def check_version(records, files, report, allow_unverified):
 
 def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=None, blank_hs3=None,
              allow_damaged_input=False, allow_unverified_version=False, placeholders='create', names='observed',
-             lang='en', design_dirs=(), hsl_dirs=(), reject_supplied=(), use_input_definitions=(),
-             dependencies=None):
-    """reject_supplied: modules whose supplied file (hsl_dirs) the user rejected; use_input_definitions: modules
-    the installation holds in another version, for which the input's own definition is written to hs_logic
-    (experimental); dependencies: resolve_dependencies() outcome, recorded in the report."""
+             lang='en', design_dirs=(), hsl_dirs=(), rebuild_modules=True, extra_template_dirs=(),
+             quad_packages=()):
+    """Rebuild an editable Expert project from a program download.
+    rebuild_modules=False leaves missing custom logic modules out (dependency policy 'continue');
+    extra_template_dirs: supplied QuadClient templates (<id>/interface.xml) for ids the installation lacks;
+    quad_packages: [(qc_hst|qc_hsp|qc_hsm, package file)] copied into the project folder, never replacing one."""
     report = {'tool': TOOL, 'tool_version': TOOL_VERSION, 'problems': [], 'assumptions': [],
               'left_out_record_types': {}, 'reconstructed': {}, 'quadclient': None,
               'stages': recon_checks.new_stages()}
@@ -1843,6 +1757,13 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
                                       '"slot not connected" and refuse the project')
         else:
             templates = quad_project.load_templates(templates_dir)
+        for extra in extra_template_dirs or ():
+            for tid, tpl in quad_project.load_templates(extra).items():
+                if templates is None:
+                    templates = {}
+                if tid not in templates:          # an installed template is never replaced by a supplied one
+                    templates[tid] = tpl
+                    report.setdefault('supplied_templates', []).append(tid)
     tags = quad_tags(files)
     labels = quad_labels(qin['client']) if qin else {}
     # Semantic model (quad_semantics.py): names, hierarchies and worksheet titles. It never changes a binding;
@@ -2077,7 +1998,7 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
         for m in modules:
             if m in present:
                 continue
-            if m in user and m not in reject_supplied and state.get(m) in ('missing', 'differs'):
+            if m in user and state.get(m) in ('missing', 'differs'):
                 # a module file the user supplied (--hsl-dir) goes before a rebuilt candidate; it is compared
                 # with the definition compiled into the input
                 hsl.mkdir(exist_ok=True)
@@ -2092,22 +2013,17 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
                                               'the input does (another version of it?); used as supplied'
                                               % (m, user[m]['path'].name))
                 continue
-            if state.get(m) == 'differs' and m in use_input_definitions and m in defs:
-                hsl.mkdir(exist_ok=True)
-                (hsl / ('%s_Recovered_%s.hsl' % (m, m))).write_bytes(logic_library.hsl_from_runtime(m, defs[m]))
-                report.setdefault('recovered_logic_modules', []).append(
-                    {'module': m, 'file': 'hs_logic/%s_Recovered_%s.hsl' % (m, m), 'status': 'experimental',
-                     'note': 'the input\'s definition, chosen over the other version in the installation; whether '
-                             'Expert prefers a project module to an installed one of the same ID is unverified'})
-                report['problems'].append('logic module %s: the installation holds another version; the input\'s '
-                                          'definition was written to hs_logic (experimental reconstruction, chosen '
-                                          'by the user)' % m)
-            elif state.get(m) == 'differs':
+            if state.get(m) == 'differs':
                 report['problems'].append('logic module %s: the definition in the input differs from the one of this '
                                           'Expert installation (%s); Expert will compile its own version. Use the '
                                           'Expert version that compiled the input (versions.py) or check the module '
                                           'behaviour' % (m, library[m]['source']))
             elif m not in library:
+                if not rebuild_modules:
+                    report.setdefault('unsupported_logic_modules', []).append(m)
+                    report['problems'].append('logic module %s is not installed and was not rebuilt (dependency '
+                                              'policy continue): Expert will report it as unknown' % m)
+                    continue
                 if m not in defs:
                     report['problems'].append('logic module %s is used but neither installed nor defined in the '
                                               'input' % m)
@@ -2121,6 +2037,15 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
                                           'hs_logic/%s_Recovered_%s.hsl (its name and input/output names are not in '
                                           'the input; unconfirmed until Expert compiles it back to the same rows)'
                                           % (m, m, m))
+    for sub, pkg in quad_packages or ():
+        dest = target_dir / sub / pathlib.Path(pkg).name
+        if dest.exists():
+            report['problems'].append('supplied package %s not copied: the project already holds %s/%s'
+                                      % (pathlib.Path(pkg).name, sub, dest.name))
+            continue
+        dest.parent.mkdir(exist_ok=True)
+        shutil.copyfile(pkg, dest)
+        report.setdefault('supplied_packages', []).append('%s/%s' % (sub, dest.name))
     for pkg in quad_project.repair_packages(target_dir):
         report['problems'].append('QuadConfig package %s: unescaped "&" in its XML escaped (Expert 4.4 ships it '
                                   'so; QuadConfig on Windows would otherwise ask to import it on every transfer)'
@@ -2128,15 +2053,16 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
     # QuadClient object rights (USER_KO): compiled by QuadConfig from the rebuilt project, so they are compared
     # after compilation (recon_checks.py rights ORIGINAL EXPORT); recorded here as the reference.
     report['quadclient_rights'] = recon_checks.rights_summary(recon_checks.object_rights(files))
-    if dependencies is not None:
-        report['dependencies'] = {k: dependencies.get(k) for k in (
-            'decision', 'limitations', 'accepted_supplied', 'rejected_supplied', 'use_input_definitions')}
-        if dependencies.get('decision') == 'experimental':
-            report['problems'].append('experimental reconstruction chosen in the dependency step: %d open '
-                                      'dependenc(ies), see dependencies' % len(dependencies.get('limitations') or []))
     report['assets'] = asset_inventory(files, base_dir, target_dir, report)
     report['coverage'] = coverage(records, handled, report, profile)
     report['unknown_records'] = unknown_records(records, counts, objects, profile)
+    # What the project uses but the generator does not rebuild, stated plainly (not only as unknown records)
+    report['unsupported_functions'] = [{'family': c, 'meaning': u['meaning'], 'records': u['records']}
+                                       for c, u in report['unknown_records'].items() if u['impact'] == 'function']
+    if report['unsupported_functions']:
+        report['problems'].append('not rebuilt (unsupported): %s. These functions are missing from the project; '
+                                  'rebuild them in Expert' % '; '.join('%s %s (%d record(s))' % (
+                                      u['family'], u['meaning'], u['records']) for u in report['unsupported_functions']))
     target_hs3.write_bytes(hs3_source.write(header, body, name + ext))
     recon_checks.set_stage(report, 'generated', 'passed', '%s written; %d problem(s) reported'
                            % (target_hs3.name, len(report['problems'])))
@@ -2347,6 +2273,12 @@ def run_self_test():
                     and rep['coverage']['_summary']['records'] == len(records)),
                    ('unknown records kept with meaning and impact', rep['unknown_records']['1005']['lines'] == [records[0]]
                     and rep['unknown_records']['1005']['impact'] == 'none')]
+        checks.append(('unsupported functions listed plainly (none in the fixture)', rep['unsupported_functions'] == []))
+        (tmp / 'menu.dat').write_bytes(prg_decode.build_prg(records + ['8014|1' + '|0' * 9, '8014|2' + '|0' * 9]))
+        rep = generate(tmp / 'menu.dat', tmp / 'base.hs3', tmp / 'out', 'menu')
+        checks.append(('menu visualisation (8014) reported as an unsupported function',
+                       [(u['family'], u['records']) for u in rep['unsupported_functions']] == [('8014', 2)]
+                       and any(p.startswith('not rebuilt (unsupported): 8014') for p in rep['problems'])))
         damaged = bytearray(prg)
         damaged[0] ^= 0xff
         (tmp / 'bad.dat').write_bytes(bytes(damaged))
@@ -2394,6 +2326,18 @@ def run_self_test():
         rec = rep.get('recovered_logic_modules') or [{}]
         checks.append(('rebuilt logic module marked as candidate', rec[0].get('module') == '9001'
                        and rec[0].get('status') == 'candidate' and rep['logic_module_check']['missing'] == ['9001']))
+        # dependency policy 'continue': the module is reported as unsupported, not rebuilt; a supplied package is
+        # copied into the project folder and never replaces one
+        (tmp / 'pk').mkdir()
+        (tmp / 'pk' / '9-9.hst').write_bytes(b'PK')
+        rep = generate(tmp / 'lg.dat', tmp / 'base.hs3', tmp / 'out', 'lgc', expert_root=expert, rebuild_modules=False,
+                       quad_packages=[('qc_hst', tmp / 'pk' / '9-9.hst')])
+        checks.append(('policy continue: missing module unsupported, not rebuilt',
+                       rep.get('unsupported_logic_modules') == ['9001'] and not rep.get('recovered_logic_modules')
+                       and not list((tmp / 'out' / 'lgc').glob('hs_logic/*Recovered*'))))
+        checks.append(('supplied package copied into the project folder',
+                       rep.get('supplied_packages') == ['qc_hst/9-9.hst']
+                       and (tmp / 'out' / 'lgc' / 'qc_hst' / '9-9.hst').read_bytes() == b'PK'))
         # Naming policies change names only: every binding and the QuadConfig project stay byte-identical.
         sem_templates, sem_expert = quad_semantics._fixture(tmp / 'sem')
         (sem_expert / 'dat' / 'logik.dat').write_bytes(b'')
@@ -2673,10 +2617,6 @@ def main(argv=None):
     ap.add_argument('--catalogue', default='default',
                     help='dependency catalogue (default: catalogue/catalogue.json; "none" for none). It classifies '
                          'the dependencies; it never changes what is generated')
-    ap.add_argument('--interactive', action='store_true',
-                    help='before generating, show the checklist of source files and ask: supply a folder, rescan, '
-                         'continue, experimental reconstruction or cancel')
-    ap.add_argument('--decisions', help='write the outcome of --interactive to this JSON file')
     ap.add_argument('--base', help='HS3 of a project created by Expert from the sample template')
     ap.add_argument('--out', help='folder for the new project')
     ap.add_argument('--name', default='Recovered', help='project name (default %(default)s)')
@@ -2701,25 +2641,7 @@ def main(argv=None):
     if argv is None and '--self-test' in sys.argv[1:] or argv and '--self-test' in argv:
         return run_self_test()
     args = ap.parse_args(argv)
-    dec = None
-    if args.interactive:
-        try:
-            dec = resolve_dependencies(args.source, args.expert, args.design_dir, args.hsl_dir, args.templates,
-                                       args.catalogue, args.decisions)
-        except (GenerateError, prg_decode.DecodeError, OSError, ValueError) as exc:
-            print('ERROR:', exc, file=sys.stderr)
-            return 1
-        except (EOFError, KeyboardInterrupt):
-            print('\ncancelled', file=sys.stderr)
-            return 2
-        if dec['decision'] == 'cancel':
-            print('cancelled: nothing generated')
-            return 2
-        if args.needs or not (args.base and args.out):
-            print('decision: %s' % dec['decision'])
-            return 0
-        args.design_dir, args.hsl_dir, args.templates = dec['design_dirs'], dec['hsl_dirs'], dec['templates']
-    elif args.needs:
+    if args.needs:
         try:
             need = requirements(args.source, args.expert, args.design_dir, args.hsl_dir, args.templates,
                                 args.catalogue)
@@ -2736,8 +2658,7 @@ def main(argv=None):
     try:
         report = generate(args.source, args.base, args.out, args.name, args.expert, args.templates, args.blank,
                           args.allow_damaged_input, args.allow_unverified_version, args.placeholders, args.names,
-                          args.lang, args.design_dir, args.hsl_dir,
-                          dec['rejected_supplied'] if dec else (), dec['use_input_definitions'] if dec else (), dec)
+                          args.lang, args.design_dir, args.hsl_dir)
     except ResearchCase as exc:
         print('RESEARCH CASE:', exc, file=sys.stderr)
         if args.report:

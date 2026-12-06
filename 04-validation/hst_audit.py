@@ -21,6 +21,8 @@ into the report.
 Usage:
     python3 hst_audit.py --self-test
     python3 hst_audit.py export.hst reference.prg_or_hst [-o audit.json] [--strict [--ignore-unjudged]]
+    python3 hst_audit.py --migration export.hst reference.prg_or_hst [--reference-source P.hs3]
+                         [--export-source P.hs4] [-o audit.json] [--strict]   (across Expert versions)
 
 Exit status: 0 done (no differences, or differences without --strict); 1 error (unreadable input,
 output exists, ...); 2 with --strict, at least one judged difference (report "findings"); 3 with
@@ -949,6 +951,10 @@ def main(argv=None):
                         help='exit with status 2 when a judged difference is found, else 3 when an unjudged one is')
     parser.add_argument('--ignore-unjudged', action='store_true',
                         help='with --strict: do not fail on unjudged differences (such as 6001 instance keys)')
+    parser.add_argument('--migration', action='store_true',
+                        help='compare across Expert versions by source object ID (migration.py), not by runtime ID')
+    parser.add_argument('--reference-source', help='with --migration: the .hs3/.hs4 project of the reference')
+    parser.add_argument('--export-source', help='with --migration: the .hs3/.hs4 project of the export')
     parser.add_argument('--self-test', action='store_true', help='run the offline tests and exit')
     args = parser.parse_args(argv)
     if args.self_test:
@@ -959,8 +965,18 @@ def main(argv=None):
         out = pathlib.Path(args.output).resolve()
         if out in (pathlib.Path(args.export).resolve(), pathlib.Path(args.reference).resolve()):
             parser.error('refusing to overwrite an input file')
+    if (args.reference_source or args.export_source) and not args.migration:
+        parser.error('--reference-source and --export-source need --migration')
     try:
-        report = audit(prg.read_input(args.export, MAX_INPUT), prg.read_input(args.reference, MAX_INPUT))
+        if args.migration:
+            sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+            import migration
+            report = migration.migration_audit(
+                prg.read_input(args.export, MAX_INPUT), prg.read_input(args.reference, MAX_INPUT),
+                prg.read_input(args.reference_source, MAX_INPUT) if args.reference_source else None,
+                prg.read_input(args.export_source, MAX_INPUT) if args.export_source else None)
+        else:
+            report = audit(prg.read_input(args.export, MAX_INPUT), prg.read_input(args.reference, MAX_INPUT))
         if args.output:
             prg.write_new(args.output, json.dumps(report, ensure_ascii=False, indent=1) + '\n')
     except (DecodeError, OSError) as exc:
@@ -1471,6 +1487,20 @@ def run_self_test():
                 self.assertEqual(main([exp, ref, '--strict']), 2)
                 self.assertEqual(main([exp, ref, '-o', out]), 1)      # never overwrites
                 self.assertEqual(main([exp, exp, '--strict']), 0)
+
+        def test_migration_mode(self):
+            sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+            import migration
+            self.assertTrue(migration.run_self_test())
+            with tempfile.TemporaryDirectory() as tmp:
+                exp = os.path.join(tmp, 'x.hst')
+                with open(exp, 'wb') as fh:
+                    fh.write(build_hst(base, files))
+                # 4.4 layout without a source project: no source IDs, so nothing is matched by key (unjudged)
+                self.assertEqual(main([exp, exp, '--migration', '--strict']), 3)
+                self.assertEqual(main([exp, exp, '--migration', '--strict', '--ignore-unjudged']), 0)
+                with self.assertRaises(SystemExit):
+                    main([exp, exp, '--reference-source', exp])        # needs --migration
 
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(Tests)
     result = unittest.TextTestRunner(verbosity=2).run(suite)

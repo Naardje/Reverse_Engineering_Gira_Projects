@@ -141,7 +141,7 @@ re-exported and compared with `hst_audit.py`. Field numbers are zero-based and i
 | 6003 field 3 | 20105 last field | connection flag of a block input (0/1) |
 | 6005 commands | 20200 `entry|0|0|object|op|value|type` | runtime kind 1 → op 0 type 2 (fixed value); 2 → op 1 type 2 (value of another object, the value field is that object's ID); 4 → op 3 type 4; 5 → op 4 type 4 (no value field in the runtime) |
 | 4000 field 9 | 11001/11002 field 8 | value list; runtime separator `_`, source `,` |
-| 4010/4011 | 19001/19002 | list header / entry (`19002|list|0|0|index|0|0|object|0|value|1`); names are not compiled |
+| 4010/4011 | 19001/19002 | list header / entry (`19002|list|0|0|index|0|0|object|0|value|1`); Expert 4.4 does not compile the name (4.13 keeps source ID and name in 4010 fields 3 and 5) |
 | 4100/4101 | 16200/16201 | data archive and its members; number format `%.0f`/`%0.Nf` ↔ decimals N |
 | 4121/4122 | 16300/16301 | message archive and its messages |
 | 4110/4111 | 16400/16401 | status list entries (object, decimals, name) |

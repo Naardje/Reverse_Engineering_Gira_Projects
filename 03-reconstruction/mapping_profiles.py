@@ -236,6 +236,7 @@ CATALOGUE_44 = {
     '8014': ('HomeServer menu visualisation', 'function'),
     '8017': ('HomeServer menu visualisation', 'function'),
     '8020': ('HomeServer menu visualisation: element commands', 'function'),
+    '8021': ('HomeServer menu visualisation (seen with 8014, 8017 and 8020; layout not decoded)', 'function'),
     '8037': ('image elements on visualisation pages', 'function'),
 }
 

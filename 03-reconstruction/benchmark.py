@@ -16,7 +16,9 @@ For every project of a local corpus (third-party HS3 projects, kept local, never
 
 Levels of the test, each implying the ones before:
   L1 reconstructed   generated, Expert check 0 errors, compiled (HST structure verified)
-  L2 audited         step 04 finds no difference with reference.hst, or only findings listed as accepted
+  L2 audited         the workflow's structural audit stage passed: step 04 finds no open difference with
+                     reference.hst (accepted findings are weighed there) and the QuadClient rights do not differ.
+                     An accepted-findings list never overrides a stage that needs review.
   (functional equivalence is never claimed: only a test on an installation can show it)
 
 Results: <bench>/<id>/result.json (sanitized: counts, record codes, datatype codes, module numbers, stage
@@ -193,10 +195,12 @@ def inventory(report):
     }
 
 
-def level(stages, accepted_ok):
+def level(stages):
+    """L2 only when the structural audit stage itself passed. That stage already weighs the accepted findings
+    and fails on differing QuadClient rights; nothing here can override a stage that needs review."""
     st = {k: (v or {}).get('status') for k, v in (stages or {}).items()}
     l1 = all(st.get(s) == 'passed' for s in ('generated', 'expert_checked', 'compiled'))
-    l2 = l1 and (st.get('structurally_audited') == 'passed' or accepted_ok)
+    l2 = l1 and st.get('structurally_audited') == 'passed'
     return 'L2 audited' if l2 else ('L1 reconstructed' if l1 else 'not reconstructed')
 
 
@@ -255,6 +259,8 @@ def run_project(bench, pid, entry, a, env=None, workflow=None):
             out=str(projects), name=recname, work=str(work / 'workflow'), home=a.home, stop_after=None,
             accept=a.accept, placeholders='create', allow_damaged_input=False, allow_unverified_version=False,
             mode='wine', names='observed', lang='en',
+            # non-interactive: the benchmark never prompts; missing modules get the experimental rebuild
+            deps=str(work / 'dependencies'), deps_policy='rebuild',
             # --supplied: what a user would supply from the original project folder (its design folders and its
             # hs_logic module files); without it the generator sees reference.hst only
             design_dir=[str(orig.with_suffix(''))] if getattr(a, 'supplied', False) else [],
@@ -268,7 +274,8 @@ def run_project(bench, pid, entry, a, env=None, workflow=None):
         audit = report.get('audit_summary', {})
         r['audit'] = {'findings': audit.get('findings'), 'unjudged': audit.get('unjudged_findings'),
                       'open': sorted({sanitize(f) for f in audit.get('open', [])})}
-        r['level'] = level(report.get('stages'), bool(a.accept) and not audit.get('open'))
+        r['level'] = level(report.get('stages'))
+        r['rights_changed'] = bool(audit.get('rights_changed'))
         r['firmware'] = (report.get('version') or {}).get('firmware')
         r['inventory'] = inventory(report)
         # 3 independent comparison with the retained original
@@ -397,6 +404,11 @@ def run_self_test():
                        and not any(str(orig) in str(x) for x in seen['inputs'])))
         checks.append(('the original is compiled to the reference', 'bench_demo_1_0_ref.hs3' in seen['ref_from']))
         checks.append(('level: compiled with open audit findings is L1', res['level'] == 'L1 reconstructed'))
+        passed = {s: {'status': 'passed'} for s in ('generated', 'expert_checked', 'compiled')}
+        checks.append(('level: an audit stage that needs review stays L1, whatever was accepted (e.g. rights differ)',
+                       level(dict(passed, structurally_audited={'status': 'needs_review'})) == 'L1 reconstructed'
+                       and level(dict(passed, structurally_audited={'status': 'passed'})) == 'L2 audited'
+                       and level(dict(passed, structurally_audited={'status': 'not done'})) == 'L1 reconstructed'))
         text = json.dumps(full)
         checks.append(('results hold no project text, but the public source', 'Kitchen' not in text
                        and full['source'] == 'https://example.invalid/demo'))

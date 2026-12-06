@@ -6,9 +6,9 @@
 Covers: inventory and import (identical definitions stored once, different definitions under one ID, runtime
 fingerprint propagation, idempotent re-import, no paths in the catalogue, uploaded v1/v2 formats), classification
 through prg_to_hs3.requirements() (missing, modified, external, generated, uncatalogued, unknown Expert version,
-missing design, incompatible QuadClient template), the interactive step (supply, rescan without decoding again,
-accept/reject a differing supplied file, cancel, experimental), and that neither the catalogue nor a newly imported
-version changes what is generated or the non-interactive --needs output and exit codes.
+missing design, incompatible QuadClient template), the catalogue class on the items of the dependency step
+(dependencies.py), and that neither the catalogue nor a newly imported version changes what is generated or the
+--needs output and exit codes.
 """
 import contextlib
 import hashlib
@@ -259,47 +259,18 @@ def run_self_test():
         code = prg_to_hs3.main([str(clean), '--needs', '--expert', str(prog), '--catalogue', 'none'])
     checks.append(('--needs exits 0 when nothing is asked', code == 0))
 
-    # ---- interactive step
-    supply = tmp / 'supply'
-    supply.mkdir()
-    (supply / '90001_Sum.hsl').write_bytes(hsl(A))
-    calls = []
-    real = prg_to_hs3.load_source
-
-    def counting(path):
-        calls.append(path)
-        return real(path)
-    answers = iter(['1', str(supply), '3'])
-    prg_to_hs3.load_source = counting
-    try:
-        with contextlib.redirect_stdout(io.StringIO()) as out:
-            dec = prg_to_hs3.resolve_dependencies(src, str(prog), catalogue=catfile, decisions=tmp / 'dec.json',
-                                                  ask=lambda prompt: next(answers))
-    finally:
-        prg_to_hs3.load_source = real
-    checks.append(('interactive: a supplied folder is recognised and rescanned without decoding again',
-                   dec['decision'] == 'continue' and dec['hsl_dirs'] == [str(supply)] and len(calls) == 1
-                   and 'logic module files' in out.getvalue()))
-    checks.append(('interactive: decisions saved, open items documented as limitations',
-                   json.loads((tmp / 'dec.json').read_text('utf-8'))['decision'] == 'continue'
-                   and dec['limitations'] and not any('logic module 90001' in l for l in dec['limitations'])))
-    other = tmp / 'other'
-    other.mkdir()
-    (other / '90001_Sum.hsl').write_bytes(hsl(B))
-    answers = iter(['r', '5'])
-    with contextlib.redirect_stdout(io.StringIO()):
-        dec = prg_to_hs3.resolve_dependencies(src, str(prog), hsl_dirs=[other], catalogue=catfile,
-                                              ask=lambda prompt: next(answers))
-    checks.append(('interactive: a supplied file that differs is rejected explicitly; cancel',
-                   dec['decision'] == 'cancel' and dec['rejected_supplied'] == ['90001']))
-    # experimental: the installation holds another version of 90001 -> the input's definition is used
-    prog_b = installed(tmp / 'inst_b', {'90001': B, '90002': A}, slots=('s1', 's2'))
-    answers = iter(['4'])
-    with contextlib.redirect_stdout(io.StringIO()):
-        dec = prg_to_hs3.resolve_dependencies(src, str(prog_b), catalogue=catfile, ask=lambda prompt: next(answers))
-    checks.append(('interactive: another version installed is never replaced silently; experimental uses the input',
-                   dec['decision'] == 'experimental' and dec['use_input_definitions'] == ['90001']
-                   and any(i['id'] == '90001' and i['class'] == cl.STANDARD_OTHER_VERSION for i in dec['checklist'])))
+    # ---- the interactive step is dependencies.py (reconstruct.py); the catalogue only annotates its items
+    import dependencies
+    records, files = prg_to_hs3.load_source(src)[:2]
+    items = dependencies.inventory(records, files, str(prog))
+    before = json.dumps(items, sort_keys=True, default=str)
+    dependencies.annotate(items, need['checklist'])
+    m90001 = next(i for i in items if i['kind'] == 'logic_module' and i['id'] == '90001')
+    checks.append(('dependencies.py items get the catalogue class, states unchanged',
+                   m90001.get('catalogue_class') == next(c['class'] for c in need['checklist']
+                                                         if c['kind'] == 'logic_module' and c['id'] == '90001')
+                   and [i['state'] for i in items] == [i['state'] for i in json.loads(before)]))
+    checks.append(('the class is shown in the dependency step', 'catalogue:' in dependencies.describe(m90001)))
 
     # ---- the inventory script, as someone with an uncatalogued Expert version runs it
     import zipfile
@@ -350,10 +321,6 @@ def run_self_test():
     outs.append(digest(tmp / 'g3'))
     checks.append(('generated project byte-identical with no catalogue, the catalogue, or a newly imported version',
                    len(set(outs)) == 1))
-    rep = prg_to_hs3.generate(gsrc, base, tmp / 'g4', 'x', dependencies={'decision': 'continue', 'limitations': []})
-    checks.append(('decision recorded in the report only when given', rep['dependencies']['decision'] == 'continue'
-                   and digest(tmp / 'g4') == outs[0]))
-
     import shutil
     shutil.rmtree(tmp, ignore_errors=True)
     failed = [n for n, ok in checks if not ok]

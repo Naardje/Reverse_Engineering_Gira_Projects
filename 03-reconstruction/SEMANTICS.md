@@ -162,7 +162,7 @@ The generator was run on the program download of the private reference installat
 The semantic model left 276 objects without a name and reported 3 unresolved references. Logic was written as 19 worksheets with 32 blocks under every policy.
 
 - **Names.** Expert accepted names of up to 167 characters, including non-ASCII CP1252 characters. The generator's own limit is 200 characters. Names between 168 and 200 characters have not been seen by Expert yet.
-- **Bindings.** The audit is the same for all three policies, as expected: names are not compiled into the runtime.
+- **Bindings.** The audit is the same for all three policies, as expected: Expert 4.4 compiles no names into the runtime (Expert 4.13 does keep object names: [retention study](../docs/expert-4.13-runtime-retention.md)).
 - **QuadClient.** Users and rights are equal under every policy.
 
 ## Open points

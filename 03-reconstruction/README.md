@@ -22,23 +22,13 @@ python3 reconstruct.py DECODED/ --reference PRG.DAT --base TEMPLATE.hs3 --blank 
         --expert "<Expert program folder>" --out "<Expert project folder>" --name NAME --work WORK
 ```
 
-0. **What the input needs: the checklist.** Before converting, list the source files the program download needs from outside:
+0. **Dependencies.** Before anything is written, the workflow lists what the program download needs from outside: logic modules, the visualisation design, QuadClient templates, plug-ins, symbols and designs. Each is compared with your Expert installation and with files you supplied. When something is missing or different, it asks what to do: supply the files and rescan, continue and report what is unsupported, rebuild experimentally, or cancel. See [Dependencies](#dependencies-what-the-input-needs-dependenciespy) below.
+
+   The same list is available without generating, as a checklist of the source files to supply:
    ```
    python3 prg_to_hs3.py DECODED/ --needs --expert "<Expert program folder>"
-   python3 prg_to_hs3.py DECODED/ --needs --interactive --expert "<Expert program folder>"   # supply, rescan, decide
    ```
-   The checklist comes first. It covers:
-   - the visualisation design;
-   - every logic module the logic uses;
-   - the QuadClient device templates and plug-ins.
-
-   Each item has a class (standard and available, standard of another Expert version, standard but missing locally, known external, custom or modified, generated, unknown, or manual review), the Expert versions that ship that exact definition, where to get the file and where to put it, and whether reconstruction can continue without it. The classes come from the [dependency catalogue](catalogue/): metadata and fingerprints of what Expert 4.0 to 4.13 ship. For a version that is not covered, download its installer from Gira and add it with `catalogue/Expert-Catalogue.bat`. An item that is not in the catalogue is *unknown*, never automatically *custom*, because the catalogue is not verified complete.
-
-   A missing design or module can be supplied before generating:
-   - `--design-dir FOLDER`: a design folder with `client.hsc`, `ico/` and `visubg/`, or a folder of such folders, such as an old project folder;
-   - `--hsl-dir FOLDER`: module files named `<number>_<name>.hsl`, as in a project's `hs_logic` folder.
-
-   Both options work for `prg_to_hs3.py` and `reconstruct.py`. With `--interactive` (both tools) you supply folders one by one and rescan without decoding the input again, then continue with the documented limitations, choose an experimental reconstruction, or cancel. A supplied file that differs from the input, or a module the installation holds in another version, is never used silently. Without supplied files the generator rebuilds what the input allows: a candidate module file from the compiled definition, and the template design for a design that is neither installed nor supplied. A supplied module file is compared with the definition in the input, and the report says whether it matches.
+   Each item gets a class from the [dependency catalogue](catalogue/) (metadata and fingerprints of what Expert 4.0 to 4.13 ship): standard and available, standard of another Expert version, standard but missing locally, known external, custom or modified, generated, unknown, or manual review. It also gets the Expert versions that ship that exact definition, where to get the file, and whether reconstruction can continue without it. The workflow's dependency step shows the same class per item. An item that is not in the catalogue is *unknown*, never automatically *custom*, because the catalogue is not verified complete. For a version that is not covered, download its installer from Gira and add it with `catalogue/Expert-Catalogue.bat`.
 1. **Generate.** The project `NAME.hs3` and its folder are written to `--out`, and the workflow stops (exit status 4). `WORK/NEXT-STEPS.txt` says what to do next.
 2. **Check in Expert.** Open `NAME.hs3` and click **Check** (*Prüfen*) in the toolbar. It must report "No errors found." (*Keine Fehler gefunden.*). If it reports errors, keep the list and report it rather than changing the project by hand.
 3. **Export in Expert.** **Transfer** (*Übertragen*) → tab **Save in file** (*In Datei speichern*) → choose a file name → **Start** (*Starten*), until "File successfully saved." (*Datei erfolgreich gespeichert.*). Expert 4.13 instead has the tab **Über USB-Speicher** with **Als Datei:**. Never use **Via network** (*Über Netzwerk*): nothing is sent to a HomeServer here.
@@ -65,6 +55,87 @@ Expert's labels in its English and German versions (from the installed `dat/en/l
 | Important → Transfer | Achtung → Übertragen | Warning box before a transfer |
 
 `TEMPLATE.hs3` is a project made from the vendor sample of your Expert installation, `BLANK.hs3` a new empty project made by the same Expert. Both stay on your machine.
+
+## Dependencies: what the input needs: [dependencies.py](dependencies.py)
+
+A program download refers to things that are not part of it in editable form. The workflow takes stock of them from the input itself before anything is written: the decoded records and the files compiled into it. No KNX or ETS export is needed.
+
+| Kind | Found in the input | Compared with | What decides "available" |
+| --- | --- | --- | --- |
+| Logic module | instances (6001) and definitions (5001–5012) | `dat/logik.dat`, Expert's `logic/*.hsl`, supplied `.hsl` | the definition rows equal those in the input; the ID alone is not enough |
+| Visualisation design | design name and title (8012) | Expert's `designs/<lang>/`, supplied design folders | a `client.hsc` that names the design |
+| QuadClient template | `<template id version>` and the devices built from it | `quad/templates/data/<id>/`, supplied packages | same version, and every slot the devices connect is defined in `interface.xml` |
+| QuadClient plug-in | `<plugin id version>` and its instances | `quad/plugins/data/<id>/`, supplied packages | same version |
+| QuadClient symbol | icons named by menu items and buttons | Expert's icon sets in `quad/client/design_<n>/`, supplied packages | the icon file exists (by name; the compiled copy in the input is noted) |
+| QuadClient design | `CLIENT/DESIGN_<n>/CLIENT_DESIGN.XML` | `quad/client/design_<n>/client_design.xml` | the XML content is equal |
+
+Each logic module also gets a category: *native* (in `logik.dat`), *external* (an installed `.hsl`), *custom* (only in the input) or *generated* (used only by logic that QuadConfig writes on every compile).
+
+States: *available*, *supplied*, *generated*, *missing*, *differs* (installed, but another definition or version), *supplied_differs* (you supplied it, but it does not match the input) and *unknown* (no `--expert` given, so nothing is claimed).
+
+### The dependency folder
+
+The workflow creates `WORK/dependencies/` (or the folder named by `--deps`):
+
+```
+dependencies/
+  README.txt
+  hsl/                    logic modules: <number>_<name>.hsl, e.g. from the original project's hs_logic folder
+  designs/                visualisation designs: <Design>/client.hsc with ico/ and visubg/
+  quadclient/templates/   <id>.hst packages (from a project's qc_hst folder) or unpacked <id>/ folders
+  quadclient/plugins/     <id>.hsp packages (qc_hsp) or unpacked <id>/ folders
+  quadclient/symbols/     <id>.hsm packages (qc_hsm) or .zip icon sets
+```
+
+The folder is scanned again on every run and after every "rescan". The input is loaded once; a rescan neither extracts nor decodes it again. A supplied file is checked against the definition in the input like an installed one. A file that does not match is reported as *supplied_differs* and is used only because you put it there. Nothing is ever downloaded, and an installed template is never replaced by a supplied one.
+
+### What the prompt looks like
+
+On a terminal the workflow stops at every open item and says what is needed, why, what depends on it, where to put it and what happens without it. Example from a public demo project whose design Expert 4.4 does not install:
+
+```
+1 dependency item(s) need attention:
+
+visualisation design GIRA1366x768V "GIRA 1366x768 Vollbild": MISSING
+  why:        the HomeServer visualisation uses design GIRA1366x768V (428 image(s) in the input)
+  place in:   WORK/dependencies/designs
+  without it: the template's design is kept: design and visualisation records differ from the original
+              (measured on a demo project, BENCHMARK.md)
+  continue:   yes
+
+What now?
+  1  I have put the files in the dependency folder: rescan
+  2  continue; what is missing is reported as unsupported
+  3  continue with an experimental rebuild where possible (logic modules defined in the input)
+  4  cancel
+```
+
+With the design folder copied into `designs/` and answer 1, the rescan reports the design as *supplied* and the workflow goes on.
+
+| Choice | What happens |
+| --- | --- |
+| 1 rescan | The dependency folder is scanned again and the prompt repeats while something is open. |
+| 2 continue | Missing custom logic modules are left out; Expert's check will report them as unknown. Every open item is recorded as *unsupported* in the manifest and the report. |
+| 3 experimental rebuild | A missing custom logic module that the input defines is rebuilt as `hs_logic/<n>_Recovered_<n>.hsl`, a *candidate*: its module name and input/output names are not compiled, so they are invented. Other open items are handled as in 2. |
+| 4 cancel | No project is written; only the manifest `WORK/dependencies.json`. Exit status 5. |
+
+Where an effect has not been measured, the prompt says so ("not measured"). Measured consequences: Expert 4.13 does not open a project whose QuadClient templates are not installed ([step 06](../06-conversion/)); without its design, a project keeps the template design ([benchmark](BENCHMARK.md)).
+
+### Without a terminal (benchmarks, CI)
+
+`--deps-policy` decides without asking: `continue`, `rebuild` (the default when there is no terminal, the earlier behaviour) or `stop` (exit 5 as soon as something is open). `ask` is the default on a terminal. The benchmark always uses `rebuild`.
+
+### The manifest
+
+`WORK/dependencies.json` (schema `gira-dependency-manifest`, version 1) holds every item with its kind, ID, name, version, category, state, where it was found, the definition check, what requires it (logic instances and linked objects, devices, plug-in instances, menu items), why, where to place it, the consequence without it, whether a rebuild is possible, and the resolution. It also holds the policy, the answers given and the counts per kind and state. `report.json` points to it.
+
+The same check runs on its own:
+
+```
+python3 dependencies.py DECODED/ --expert "<Expert program folder>" --deps DEPS --init --manifest deps.json
+```
+
+`prg_to_hs3.py --needs` still gives the shorter list of design and logic modules.
 
 ## Optional: Expert under Wine, automated (development and tests): [expert_env.py](expert_env.py)
 
@@ -118,7 +189,7 @@ Not yet rebuilt:
 
 Everything left out, and every assumption made, is listed in the JSON report.
 
-Object, worksheet and block names are not compiled. Since v0.3.0 they are proposed from the QuadClient semantic model ([SEMANTICS.md](SEMANTICS.md)):
+Expert 4.4 does not compile object, worksheet and block names. An Expert 4.13 runtime keeps object names and source IDs; step 03 uses them ([retention study](../docs/expert-4.13-runtime-retention.md)). For 4.4 input, since v0.3.0 they are proposed from the QuadClient semantic model ([SEMANTICS.md](SEMANTICS.md)):
 - an object that fills a QuadClient slot is named after its floor, room, function and slot, for example `Recovered\QuadClient\Attic\Bedroom\Ceiling light - Brightness value (KO 57)`;
 - worksheets are titled after the places and functions of the objects they use;
 - logic blocks are named after their installed module.
@@ -168,7 +239,7 @@ The generator is being turned from the automation of one recovery into a reconst
 | --- | --- |
 | [mapping_profiles.py](mapping_profiles.py) | Version-specific rules, kept out of the generator. Each rule has an id, the runtime and source record families it covers, an evidence status, the Expert versions it holds for and the tests that cover it. `python3 mapping_profiles.py --markdown` lists them, with the stored experiment verdicts |
 | [project_model.py](project_model.py) | Version-independent intermediate model (`gira-project-model` v1): objects by datatype name, aliases, lists, logic instances and commands, archives, IP requests, HomeServer users. Runtime families it does not model are kept as raw records |
-| [reconstruct.py](reconstruct.py) | One workflow: generate → Expert project check → offline compilation → structural audit (step 04). The check and the export are done by you in Expert (default, `--resume` continues) or by `expert_env.py` (`--mode wine`). Stage results in `report.json`; exit 0 passed, 2 needs review, 1 failed, 3 research case, 4 the Expert steps are next, 5 cancelled in the dependency step (`--interactive`) |
+| [reconstruct.py](reconstruct.py) | One workflow: generate → Expert project check → offline compilation → structural audit (step 04). The check and the export are done by you in Expert (default, `--resume` continues) or by `expert_env.py` (`--mode wine`). Stage results in `report.json`; exit 0 passed, 2 needs review, 1 failed, 3 research case, 4 the Expert steps are next, 5 cancelled at the dependency step |
 | [experiments.py](experiments.py) | Controlled native experiments: a blank project made by the local Expert, small synthetic records, one source property changed per variant, compiled offline, runtime compared |
 | [catalogue/](catalogue/) | Version-aware catalogue of the standard Expert dependencies (logic modules, designs, QuadClient packages, Expert 4.0–4.13), by fingerprint; classifies what an input needs and gives the checklist of source files. Metadata only; it never changes what is generated |
 | [benchmark.py](benchmark.py) | Blind offline round trip on real third-party projects: the original HS3 is kept as an independent reference that the generator never sees; sanitized results only. See [BENCHMARK.md](BENCHMARK.md) |

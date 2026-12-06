@@ -29,37 +29,28 @@ The catalogue complements [logic_library.py](../logic_library.py) and `prg_to_hs
 | [catalogue_lookup.py](catalogue_lookup.py) | Fingerprints, classification, version evidence, checklist. `--summary` shows the coverage, `--self-test` runs the unit tests |
 | [Expert-Catalogue.bat](Expert-Catalogue.bat), [expert_catalogue.py](expert_catalogue.py) | Inventory of Expert installer ZIPs (unpacked with 7-Zip, never executed), merged into `catalogue.json`. See [Adding an Expert version](#adding-an-expert-version) |
 | [import_catalogue.py](import_catalogue.py) | Merges inventories (and an existing catalogue) into `catalogue.json`; idempotent |
-| [test_dependencies.py](test_dependencies.py) | Regression tests of the integration in `prg_to_hs3.py` and `reconstruct.py` |
+| [test_dependencies.py](test_dependencies.py) | Regression tests of the integration in `prg_to_hs3.py` and `dependencies.py` |
 
 ## Use
 
 ```
 python3 prg_to_hs3.py DECODED/ --needs --expert "<Expert program folder>"          # checklist first, then the details
-python3 prg_to_hs3.py DECODED/ --needs --interactive --expert "<Expert program folder>" [--decisions dec.json]
-python3 reconstruct.py DECODED/ --interactive ... --work WORK                       # same step, then the workflow
+python3 reconstruct.py DECODED/ ... --work WORK                                     # dependency step, then the workflow
 python3 catalogue/catalogue_lookup.py --summary                                     # what the catalogue covers
 ```
 
-`--catalogue FILE` uses another catalogue; `--catalogue none` uses none. Without `--interactive` nothing changes for scripts: `--needs` keeps its exit codes (0 nothing to supply, 2 something can be supplied, 1 error), and the existing JSON keys (`design`, `logic_modules`, `asks`) keep their meaning. New keys are only added:
+`--catalogue FILE` uses another catalogue; `--catalogue none` uses none (both tools). `--needs` keeps its exit codes (0 nothing to supply, 2 something can be supplied, 1 error), and the existing JSON keys (`design`, `logic_modules`, `asks`) keep their meaning. New keys are only added:
 - per item: `class`, `reason`, `catalogue`, `available`, `can_continue`, `where`, `instances`;
 - `generated_logic_modules`, `quadclient_templates`, `quadclient_plugins`;
 - `expert_version`, `catalogue`, `checklist`.
 
-### The interactive step
+### In the dependency step
 
-The checklist is shown first; then you choose until you decide:
+The interactive step of `reconstruct.py` is [dependencies.py](../dependencies.py) (dependency folder, rescan, continue, experimental rebuild, cancel; `--deps-policy`). The catalogue adds to each logic module, design, QuadClient template and plug-in of that step:
+- `catalogue_class` and `catalogue_reason`;
+- `expected_versions`: the Expert versions that ship that definition.
 
-1. **supply a folder**: a folder of `<ID>_<name>.hsl` files, a design folder (with `client.hsc`) or a QuadClient template folder (`quad/templates/data`). It is recognised by what it contains, and the checklist is rescanned;
-2. **rescan**, after copying files into folders already given;
-3. **continue with the documented limitations**: every open item is written to the report (`dependencies.limitations`);
-4. **experimental reconstruction**: as 3, and where the installation holds another version of a module, the input's own definition is written to the project's `hs_logic`. Whether Expert prefers a project module to an installed one with the same ID is unverified, so the report marks it `experimental`;
-5. **cancel**: nothing is generated. `prg_to_hs3.py` exits 2, `reconstruct.py` exits 5.
-
-Rules:
-- The input is read and decoded once; a rescan only reads the supplied folders and the installation again.
-- A supplied file that defines a module differently from the input is used only after you accept it, and a rejected one is ignored.
-- A module that the installation holds in another version is never replaced silently: it stays an open item until you supply the matching file, accept the difference (3) or choose 4.
-- The decisions are saved (`--decisions FILE`; `reconstruct.py`: `WORK/dependencies.json`) and recorded in the report.
+These are shown with each open item and written to `WORK/dependencies.json`. They change no state, decision or generated file.
 
 ## Classes
 
