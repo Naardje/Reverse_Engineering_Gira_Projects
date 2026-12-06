@@ -43,7 +43,7 @@ For each project, the run does the following:
 | Level | Meaning |
 | --- | --- |
 | L1 reconstructed | Generated, the Expert check finds 0 errors, and the result is compiled with a verified HST structure |
-| L2 audited | L1, and step 04 finds no difference with `reference.hst`, or only findings listed as accepted |
+| L2 audited | L1, and the structural audit stage passed: step 04 finds no open difference with `reference.hst` (reviewed findings in `--accept` are weighed by that stage) and the QuadClient rights do not differ. An accepted-findings list never overrides a stage that needs review |
 
 Functional equivalence is never claimed. Only a test on an installation can show it.
 
@@ -87,14 +87,14 @@ The first run of demo project A found 40 findings and these gaps, now fixed:
 8. **Diagrams.** Diagrams (source 25201, runtime 8090–8094) are rebuilt. On the vendor sample the rebuilt record equals the original field for field, except the name, which is not compiled. Controlled experiment: `experiments.py diagram` (78 variants, one field each).
 9. **Decoder.** Step 02 reported logic commands with six fields (valueless commands, archive and camera commands) as `malformed_binding`. It now reads the target class.
 10. **Demo project A.** System and internal objects with a group address, IP telegrams (source 22500/22501 and 22000/22004, runtime 8140/8141 and 8150/8151), and commands and list entries that send a telegram or run a list. Controlled experiment: `experiments.py ip_telegram` (40 variants).
-12. **Demo project C.** Four gaps, now fixed:
+11. **Demo project C.** Four gaps, now fixed:
     - A program without a visualisation design (no 8012) got the template design. The template design is now removed, and users get start point 0.
     - Internet access mode 5 (runtime) ↔ source value 7.
     - The object gateway's address entries (runtime 8180 fields 2–16 ↔ source 10044, one flag and three texts per entry). They are written only when present.
     - User field 8005.24 ↔ source 13001 field 21.
 
     Results: 24 findings on the first run, 5 now.
-11. **What the input needs.** `prg_to_hs3.py --needs` lists the design and the logic modules that the installation lacks. `--design-dir` and `--hsl-dir` take them from the user before conversion.
+12. **What the input needs.** `prg_to_hs3.py --needs` lists the design and the logic modules that the installation lacks. `--design-dir` and `--hsl-dir` take them from the user before conversion.
 
 **Open for L2** (step 04 against `reference.hst`):
 
@@ -104,4 +104,4 @@ The first run of demo project A found 40 findings and these gaps, now fixed:
 | Visualisation images | 8037, 8038 | Image elements on visualisation pages |
 | Archive members | — | 42 visualisation images only in the reference (see visualisation) |
 
-The independent comparison with the original HS3 shows the same picture: objects, datatypes, logic modules, lists, archives and settings are rebuilt, while the source families of the HomeServer menu visualisation (12001, 12101), cameras (16100), diagrams and image elements (18002, 18004) are not.
+The independent comparison with the original HS3 shows the same picture. Objects, datatypes, logic modules, lists, archives, cameras (15000, 16100), diagrams (25201) and settings are rebuilt. The source families of the HomeServer menu visualisation (12001, 12101) and the image elements (18002, 18004) are not. (An earlier version of this paragraph also listed cameras and diagrams as not rebuilt; items 7 and 8 above closed those gaps.)
