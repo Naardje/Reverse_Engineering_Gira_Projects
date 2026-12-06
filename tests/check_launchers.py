@@ -6,6 +6,7 @@ HS-Transfer-ReadOnly.bat and HS-Transfer-Upload.bat get end-of-input at their fi
 
 Both launchers are started by a relative path from the repository root, with a relative input
 path, so that a launcher which resolves its own folder or the input after "cd /d" fails here.
+Gira-Recovery.bat runs the tests of the recovery window with --self-test (no window is opened).
 """
 import os
 import pathlib
@@ -85,6 +86,15 @@ def main():
     created = set(p.name for p in (ROOT / '05-transfer').iterdir()) - before5
     if created:
         fail.append('HS-Transfer-Upload.bat: created %s' % sorted(created))
+    if len(fail) > n:
+        print(log)
+
+    # Gira-Recovery.bat: relative launcher path; --self-test runs the window's offline tests without a window.
+    n = len(fail)
+    rc, log = run(['call', 'Gira-Recovery.bat', '--self-test'], ROOT)
+    print('Gira-Recovery.bat --self-test exit %d' % rc)
+    if rc != 0 or not self_test_passed(log):
+        fail.append('Gira-Recovery.bat: self-test did not run or did not pass (exit %d)' % rc)
     if len(fail) > n:
         print(log)
 

@@ -35,6 +35,8 @@ HomeServer
 | 05 | [HST upload](05-transfer/) | Experimental v0.1.0 — puts an Expert 4.4 HST on the HomeServer, as HS Transfer does, after an offline check and a backup; tested only against a simulated HomeServer, not yet on a device |
 | 06 | [HS3 → HS4 conversion](06-conversion/) | Experimental v0.1.0 — converts an Expert 4.4 project (`.hs3`) into an Expert 4.13 project (`.hs4`) offline, with rules measured with Expert 4.13 on the vendor sample; the QuadClient part is not yet compiled under Wine |
 
+**Easiest start on Windows:** double-click [Gira-Recovery.bat](Gira-Recovery.bat): one window with tabs for reconstruct (03), convert 4.4 → 4.13 (06) and compare (04) ([details](gui/README.md)).
+
 ### Result so far
 
 One Gira HomeServer 4.4 installation without its original project was recovered end to end (2026-12-04):
