@@ -259,6 +259,8 @@ def run_project(bench, pid, entry, a, env=None, workflow=None):
             out=str(projects), name=recname, work=str(work / 'workflow'), home=a.home, stop_after=None,
             accept=a.accept, placeholders='create', allow_damaged_input=False, allow_unverified_version=False,
             mode='wine', names='observed', lang='en',
+            # non-interactive: the benchmark never prompts; missing modules get the experimental rebuild
+            deps=str(work / 'dependencies'), deps_policy='rebuild',
             # --supplied: what a user would supply from the original project folder (its design folders and its
             # hs_logic module files); without it the generator sees reference.hst only
             design_dir=[str(orig.with_suffix(''))] if getattr(a, 'supplied', False) else [],

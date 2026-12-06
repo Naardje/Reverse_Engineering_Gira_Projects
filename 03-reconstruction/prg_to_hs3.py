@@ -1610,7 +1610,12 @@ def check_version(records, files, report, allow_unverified):
 
 def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=None, blank_hs3=None,
              allow_damaged_input=False, allow_unverified_version=False, placeholders='create', names='observed',
-             lang='en', design_dirs=(), hsl_dirs=()):
+             lang='en', design_dirs=(), hsl_dirs=(), rebuild_modules=True, extra_template_dirs=(),
+             quad_packages=()):
+    """Rebuild an editable Expert project from a program download.
+    rebuild_modules=False leaves missing custom logic modules out (dependency policy 'continue');
+    extra_template_dirs: supplied QuadClient templates (<id>/interface.xml) for ids the installation lacks;
+    quad_packages: [(qc_hst|qc_hsp|qc_hsm, package file)] copied into the project folder, never replacing one."""
     report = {'tool': TOOL, 'tool_version': TOOL_VERSION, 'problems': [], 'assumptions': [],
               'left_out_record_types': {}, 'reconstructed': {}, 'quadclient': None,
               'stages': recon_checks.new_stages()}
@@ -1658,6 +1663,13 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
                                       '"slot not connected" and refuse the project')
         else:
             templates = quad_project.load_templates(templates_dir)
+        for extra in extra_template_dirs or ():
+            for tid, tpl in quad_project.load_templates(extra).items():
+                if templates is None:
+                    templates = {}
+                if tid not in templates:          # an installed template is never replaced by a supplied one
+                    templates[tid] = tpl
+                    report.setdefault('supplied_templates', []).append(tid)
     tags = quad_tags(files)
     labels = quad_labels(qin['client']) if qin else {}
     # Semantic model (quad_semantics.py): names, hierarchies and worksheet titles. It never changes a binding;
@@ -1913,6 +1925,11 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
                                           'Expert version that compiled the input (versions.py) or check the module '
                                           'behaviour' % (m, library[m]['source']))
             elif m not in library:
+                if not rebuild_modules:
+                    report.setdefault('unsupported_logic_modules', []).append(m)
+                    report['problems'].append('logic module %s is not installed and was not rebuilt (dependency '
+                                              'policy continue): Expert will report it as unknown' % m)
+                    continue
                 if m not in defs:
                     report['problems'].append('logic module %s is used but neither installed nor defined in the '
                                               'input' % m)
@@ -1926,6 +1943,15 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
                                           'hs_logic/%s_Recovered_%s.hsl (its name and input/output names are not in '
                                           'the input; unconfirmed until Expert compiles it back to the same rows)'
                                           % (m, m, m))
+    for sub, pkg in quad_packages or ():
+        dest = target_dir / sub / pathlib.Path(pkg).name
+        if dest.exists():
+            report['problems'].append('supplied package %s not copied: the project already holds %s/%s'
+                                      % (pathlib.Path(pkg).name, sub, dest.name))
+            continue
+        dest.parent.mkdir(exist_ok=True)
+        shutil.copyfile(pkg, dest)
+        report.setdefault('supplied_packages', []).append('%s/%s' % (sub, dest.name))
     for pkg in quad_project.repair_packages(target_dir):
         report['problems'].append('QuadConfig package %s: unescaped "&" in its XML escaped (Expert 4.4 ships it '
                                   'so; QuadConfig on Windows would otherwise ask to import it on every transfer)'
@@ -2193,6 +2219,18 @@ def run_self_test():
         rec = rep.get('recovered_logic_modules') or [{}]
         checks.append(('rebuilt logic module marked as candidate', rec[0].get('module') == '9001'
                        and rec[0].get('status') == 'candidate' and rep['logic_module_check']['missing'] == ['9001']))
+        # dependency policy 'continue': the module is reported as unsupported, not rebuilt; a supplied package is
+        # copied into the project folder and never replaces one
+        (tmp / 'pk').mkdir()
+        (tmp / 'pk' / '9-9.hst').write_bytes(b'PK')
+        rep = generate(tmp / 'lg.dat', tmp / 'base.hs3', tmp / 'out', 'lgc', expert_root=expert, rebuild_modules=False,
+                       quad_packages=[('qc_hst', tmp / 'pk' / '9-9.hst')])
+        checks.append(('policy continue: missing module unsupported, not rebuilt',
+                       rep.get('unsupported_logic_modules') == ['9001'] and not rep.get('recovered_logic_modules')
+                       and not list((tmp / 'out' / 'lgc').glob('hs_logic/*Recovered*'))))
+        checks.append(('supplied package copied into the project folder',
+                       rep.get('supplied_packages') == ['qc_hst/9-9.hst']
+                       and (tmp / 'out' / 'lgc' / 'qc_hst' / '9-9.hst').read_bytes() == b'PK'))
         # Naming policies change names only: every binding and the QuadConfig project stay byte-identical.
         sem_templates, sem_expert = quad_semantics._fixture(tmp / 'sem')
         (sem_expert / 'dat' / 'logik.dat').write_bytes(b'')
