@@ -30,8 +30,7 @@ semantics*.json
 # local index of the logic modules of an Expert installation (vendor content)
 *logic-library*.json
 
-# local Expert fingerprint inventories (they carry installer paths) and dependency decisions of a run;
-# the shipped catalogue/catalogue.json holds metadata only
-inventory-*.json
+# local Expert inventories (expert_catalogue.py output lists installer paths), installers, and dependency
+# decisions of a run; the shipped catalogue/catalogue.json holds metadata only
 *expert-catalogue*.json
 dependencies.json

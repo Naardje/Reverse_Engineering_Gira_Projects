@@ -32,7 +32,7 @@ python3 reconstruct.py DECODED/ --reference PRG.DAT --base TEMPLATE.hs3 --blank 
    - every logic module the logic uses;
    - the QuadClient device templates and plug-ins.
 
-   Each item has a class (standard and available, standard of another Expert version, standard but missing locally, known external, custom or modified, generated, unknown, or manual review), the Expert versions that ship that exact definition, where to get the file and where to put it, and whether reconstruction can continue without it. The classes come from the [dependency catalogue](catalogue/): metadata and fingerprints of what Expert 4.0 to 4.13 ship. An item that is not in the catalogue is *unknown*, never automatically *custom*, because the catalogue is not verified complete.
+   Each item has a class (standard and available, standard of another Expert version, standard but missing locally, known external, custom or modified, generated, unknown, or manual review), the Expert versions that ship that exact definition, where to get the file and where to put it, and whether reconstruction can continue without it. The classes come from the [dependency catalogue](catalogue/): metadata and fingerprints of what Expert 4.0 to 4.13 ship. For a version that is not covered, download its installer from Gira and add it with `catalogue/Expert-Catalogue.bat`. An item that is not in the catalogue is *unknown*, never automatically *custom*, because the catalogue is not verified complete.
 
    A missing design or module can be supplied before generating:
    - `--design-dir FOLDER`: a design folder with `client.hsc`, `ico/` and `visubg/`, or a folder of such folders, such as an old project folder;

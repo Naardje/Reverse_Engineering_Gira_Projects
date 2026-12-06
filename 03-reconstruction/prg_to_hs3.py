@@ -1526,6 +1526,8 @@ def requirements(source, expert_root=None, design_dirs=(), hsl_dirs=(), template
     states = logic_library.check(records, library) if expert_root else {}
     defs = logic_library.runtime_modules(records)
     user = supplied_modules(hsl_dirs)
+    local_raw = catalogue_lookup.installation_raw_fingerprints(expert_root) if cat and expert_root else {}
+    resolved = {}
     for m in used:
         st = states.get(m, 'unknown (no --expert)' if not expert_root else 'missing')
         row = defs.get(m, [''])[0].split('|')
@@ -1541,9 +1543,15 @@ def requirements(source, expert_root=None, design_dirs=(), hsl_dirs=(), template
                            'otherwise %s' % (m, m, item['inputs'], item['outputs'],
                                              'a candidate is rebuilt from the input' if st == 'missing' else
                                              'Expert compiles its own, different version'))
-        sup = {'name': user[m]['path'].name, 'matches_input': item['supplied_matches_input']} if m in user else None
+        sup = {'name': user[m]['path'].name, 'matches_input': item['supplied_matches_input'],
+               'raw': catalogue_lookup.file_raw_fingerprints(user[m]['path']).get(m) if cat else None} \
+            if m in user else None
         item.update(catalogue_lookup.classify_module(m, defs.get(m), cat, st if expert_root else None,
-                                                     library.get(m, {}).get('rows'), sup, False, expect))
+                                                     library.get(m, {}).get('rows'), sup, False, expect,
+                                                     local_raw.get(m)))
+        if item.get('recognised_by'):
+            resolved[m] = cat.module_raw_match(m, local_raw.get(m) if 'installed' in item['recognised_by']
+                                               else sup and sup['raw'])
         item['instances'] = len(instances[m])
         out['logic_modules'].append(item)
     out['generated_logic_modules'] = [{'module': m, 'class': catalogue_lookup.GENERATED, 'instances': len(ids)}
@@ -1562,7 +1570,7 @@ def requirements(source, expert_root=None, design_dirs=(), hsl_dirs=(), template
             item['reason'] += ' (no template folder checked: --expert or --templates)'
         out['quadclient_%ss' % kind].append(item)
     out['expert_version'] = {'firmware': det['firmware'], 'recommended': det['recommended'],
-                             'catalogue_evidence': catalogue_lookup.version_evidence(cat, records)}
+                             'catalogue_evidence': catalogue_lookup.version_evidence(cat, records, resolved)}
     out['catalogue'] = None if cat is None else {
         'versions': cat.versions, 'complete': cat.complete,
         'expected_version': cat.versions[expect] if expect is not None else None}

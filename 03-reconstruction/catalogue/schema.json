@@ -3,34 +3,104 @@
   "$id": "gira-expert-catalogue-db/1",
   "title": "Version-aware catalogue of the standard Gira Expert dependencies (metadata only)",
   "type": "object",
-  "required": ["schema", "schema_version", "versions", "logic_modules", "designs", "quad_packages", "known_external"],
+  "required": [
+    "schema",
+    "schema_version",
+    "versions",
+    "logic_modules",
+    "designs",
+    "quad_packages",
+    "known_external"
+  ],
   "additionalProperties": false,
   "$defs": {
-    "fp": {"type": "string", "pattern": "^[0-9a-f]{32}$",
-           "description": "first 32 hex digits of a sha256 (see catalogue_lookup.py)"},
-    "mask": {"type": "integer", "minimum": 1,
-             "description": "bit set over versions: bit i set = versions[i] ships this variant"},
-    "fps": {"oneOf": [{"$ref": "#/$defs/fp"}, {"type": "array", "items": {"$ref": "#/$defs/fp"}, "minItems": 2}]}
+    "fp": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$",
+      "description": "first 32 hex digits of a sha256 (see catalogue_lookup.py)"
+    },
+    "mask": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "bit set over versions: bit i set = versions[i] ships this variant"
+    },
+    "fps": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/fp"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fp"
+          },
+          "minItems": 2
+        }
+      ]
+    }
   },
   "properties": {
-    "schema": {"const": "gira-expert-catalogue-db"},
-    "schema_version": {"const": 1},
-    "notes": {"type": "array", "items": {"type": "string"}},
+    "schema": {
+      "const": "gira-expert-catalogue-db"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "versions": {
       "type": "array",
       "description": "sorted by version number; the order defines the bits of every 'v'",
       "items": {
         "type": "object",
-        "required": ["key", "complete"],
+        "required": [
+          "key",
+          "complete"
+        ],
         "properties": {
-          "key": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$"},
-          "evidence": {"type": "array", "items": {"type": "string"},
-                       "description": "where the version key comes from (archive or folder name)"},
-          "archive_sha256": {"type": "array", "items": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
-          "status": {"oneOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}}]},
-          "runtime_fingerprints": {"type": "string",
-                                   "description": "'all', 'none' or 'n of m': logic definitions comparable at run time"},
-          "complete": {"type": "boolean", "description": "true only if the inventory was verified complete"}
+          "key": {
+            "type": "string",
+            "pattern": "^\\d+\\.\\d+\\.\\d+$"
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "where the version key comes from (archive or folder name)"
+          },
+          "archive_sha256": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          "status": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "runtime_fingerprints": {
+            "type": "string",
+            "description": "'all', 'none' or 'n of m': logic definitions comparable at run time"
+          },
+          "complete": {
+            "type": "boolean",
+            "description": "true only if the inventory was verified complete"
+          }
         }
       }
     },
@@ -41,19 +111,43 @@
         "type": "array",
         "items": {
           "type": "object",
-          "required": ["raw", "v"],
+          "required": [
+            "raw",
+            "v"
+          ],
           "additionalProperties": false,
           "properties": {
-            "name": {"type": "string"},
-            "category": {"type": "string"},
-            "bundling": {"enum": ["built_in", "bundled_hsl"],
-                         "description": "built_in: dat/logik.dat; bundled_hsl: logic/<id>_<name>.hsl in Expert's documents folder"},
-            "raw": {"$ref": "#/$defs/fps", "description": "raw fingerprint(s): rows as written, comments kept"},
-            "runtime": {"$ref": "#/$defs/fp",
-                        "description": "runtime fingerprint; absent = known by raw fingerprint only, not compared"},
-            "lang": {"type": "array", "items": {"type": "string"},
-                     "description": "language subfolders (logic/de, logic/en) the definition was found in"},
-            "v": {"$ref": "#/$defs/mask"}
+            "name": {
+              "type": "string"
+            },
+            "category": {
+              "type": "string"
+            },
+            "bundling": {
+              "enum": [
+                "built_in",
+                "bundled_hsl"
+              ],
+              "description": "built_in: dat/logik.dat; bundled_hsl: logic/<id>_<name>.hsl in Expert's documents folder"
+            },
+            "raw": {
+              "$ref": "#/$defs/fps",
+              "description": "raw fingerprint(s): rows as written, comments kept"
+            },
+            "runtime": {
+              "$ref": "#/$defs/fp",
+              "description": "runtime fingerprint; absent = known by raw fingerprint only: recognised through a local or supplied module file, not in a PRG.DAT alone"
+            },
+            "lang": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "language subfolders (logic/de, logic/en) the definition was found in"
+            },
+            "v": {
+              "$ref": "#/$defs/mask"
+            }
           }
         }
       }
@@ -65,16 +159,33 @@
         "type": "array",
         "items": {
           "type": "object",
-          "required": ["descriptor", "v"],
+          "required": [
+            "descriptor",
+            "tree",
+            "v"
+          ],
           "additionalProperties": false,
           "properties": {
-            "descriptor": {"$ref": "#/$defs/fp", "description": "sha256 of client.hsc"},
-            "tree": {"$ref": "#/$defs/fp", "description": "our tree fingerprint of the design folder"},
-            "tree_x": {"$ref": "#/$defs/fp",
-                       "description": "tree hash of the uploaded inventory (formula not documented): opaque marker"},
-            "files": {"type": "integer"},
-            "lang": {"type": "array", "items": {"type": "string"}},
-            "v": {"$ref": "#/$defs/mask"}
+            "descriptor": {
+              "$ref": "#/$defs/fp",
+              "description": "sha256 of client.hsc"
+            },
+            "tree": {
+              "$ref": "#/$defs/fp",
+              "description": "tree_sha256 of expert_catalogue.py: JSON list of {path, sha256} of every file of the design folder, in Windows path order"
+            },
+            "files": {
+              "type": "integer"
+            },
+            "lang": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "v": {
+              "$ref": "#/$defs/mask"
+            }
           }
         }
       }
@@ -82,21 +193,36 @@
     "quad_packages": {
       "type": "object",
       "description": "'template:<id>', 'plugin:<id>' or 'symbol:<id>' -> one entry per distinct package",
-      "propertyNames": {"pattern": "^(template|plugin|symbol):"},
+      "propertyNames": {
+        "pattern": "^(template|plugin|symbol):"
+      },
       "additionalProperties": {
         "type": "array",
         "items": {
           "type": "object",
-          "required": ["v"],
+          "required": [
+            "v"
+          ],
           "additionalProperties": false,
           "properties": {
-            "version": {"type": "string", "description": "<version> of the package's version.xml"},
-            "content": {"$ref": "#/$defs/fp",
-                        "description": "tree fingerprint of the package members = of its unpacked data folder"},
-            "interface": {"$ref": "#/$defs/fp", "description": "sha256 of interface.xml"},
-            "package": {"type": "array", "items": {"$ref": "#/$defs/fp"},
-                        "description": "sha256 of the package file(s) (.hst/.hsp/.hsm); changes per version"},
-            "v": {"$ref": "#/$defs/mask"}
+            "version": {
+              "type": "string",
+              "description": "<version> of the package's version.xml"
+            },
+            "content": {
+              "$ref": "#/$defs/fp",
+              "description": "tree fingerprint of the package members = of its unpacked data folder"
+            },
+            "package": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/fp"
+              },
+              "description": "sha256 of the package file(s) (.hst/.hsp/.hsm); changes per version"
+            },
+            "v": {
+              "$ref": "#/$defs/mask"
+            }
           }
         }
       }
@@ -108,8 +234,20 @@
         "type": "array",
         "items": {
           "type": "object",
-          "required": ["runtime"],
-          "properties": {"name": {"type": "string"}, "source": {"type": "string"}, "runtime": {"$ref": "#/$defs/fp"}}
+          "required": [
+            "runtime"
+          ],
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "source": {
+              "type": "string"
+            },
+            "runtime": {
+              "$ref": "#/$defs/fp"
+            }
+          }
         }
       }
     }

@@ -3,22 +3,21 @@
 nothing, and every input is merged with the existing catalogue (--base), never replacing it.
 
 Accepted inputs (any number, in any order):
-  * inventories written by inventory_expert.py (schema gira-expert-inventory): raw and runtime fingerprints;
-  * expert-catalogue JSON v1 (per archive) and v2 (deduplicated, with per-archive inventory pairs): raw logic
-    fingerprints, design descriptor/tree hashes, QuadClient package file hashes;
+  * the output of expert_catalogue.py / Expert-Catalogue.bat (schema gira-expert-catalogue v1, per archive), also
+    the deduplicated v2 form (with per-archive inventory pairs). Fields runtime_sha256, content_sha256,
+    package_version and title are used when present (older inventories lack them);
+  * an existing catalogue.json (gira-expert-catalogue-db);
   * known external modules: {"known_external": {"<module ID>": [{"name", "source", "runtime"}]}}.
 
 What is merged, and how:
   * one variant per distinct definition; identical definitions of several versions are stored once, with a bit per
     version ("v": bit i = versions[i]);
-  * a logic definition known only by its raw fingerprint gets the runtime fingerprint of a definition with the same
-    module ID and raw fingerprint (the runtime form is a function of the raw rows); otherwise it stays raw-only and
-    is never compared at run time (catalogue_lookup reports such modules for manual review);
-  * a design known only by the uploaded tree hash (whose formula is not documented) is linked to our own tree
-    fingerprint through an inventory of the same version with the same client.hsc and file count;
-  * a QuadClient package known only by its file hash is linked the same way (the file hash changes per version,
-    the content fingerprint does not);
-  * paths, installer names and per-archive file lists are left out: they stay in the local inputs.
+  * a logic definition without runtime fingerprint gets that of a definition with the same module ID and raw
+    fingerprint (the runtime form is a function of the raw rows); otherwise it stays raw-only. Such a definition
+    is still recognised through a local or supplied module file (raw fingerprint), not in a PRG.DAT alone;
+  * a QuadClient package without content fingerprint gets that of an inventory of the same version with the same
+    package file hash (the file hash changes per version, the content fingerprint does not);
+  * paths, installer names and per-archive file lists are left out: they stay in the local inventories.
 
   python3 import_catalogue.py INPUT... [--base catalogue.json] --out catalogue.json
 """
@@ -67,21 +66,6 @@ class Store:
         return key
 
     # ---- inputs
-    def add_inventory(self, inv, label):
-        key = self.version(cl.version_key(inv['version']), evidence='fingerprint inventory of %s (version from %s)'
-                           % (inv.get('source', {}).get('name') or label, inv.get('version_evidence', '?')), archive_sha256=inv.get('source', {}).get('sha256'),
-                           status='inventory_found_not_completeness_verified')
-        for m in inv['logic_modules']:
-            self.logic.append(dict(m, version=key, prio=0))
-        for d in inv['designs']:
-            self.designs.append({'name': d['name'], 'language': d.get('language'), 'descriptor': d['descriptor'],
-                                 'tree': d.get('tree'), 'tree_x': None, 'files': d.get('files'), 'version': key,
-                                 'prio': 0})
-        for p in inv['quad_packages']:
-            self.packages.append({'kind': p['kind'], 'id': p['id'], 'version_str': p.get('version'),
-                                  'package': p.get('package'), 'content': p.get('content'),
-                                  'interface': p.get('interface'), 'version': key, 'prio': 0})
-
     def add_archive(self, archive, entries):
         """entries: (category, entry, path) of one archive of an uploaded v1/v2 catalogue."""
         key = self.version(cl.version_key(archive.get('version_hint') or archive.get('archive')),
@@ -92,20 +76,25 @@ class Store:
             if cat == 'logic_modules':
                 name, category = _split(e.get('name'))
                 built = e.get('kind') == 'built_in'
+                if name is None and e.get('title'):
+                    name = e['title']
+                if not e.get('id'):
+                    continue
                 self.logic.append({'id': e['id'], 'name': name, 'category': category,
                                    'bundling': 'built_in' if built else 'bundled_hsl',
                                    'language': None if built else _lang(path, 'logic'),
-                                   'raw': _fp(e.get('definition_sha256')), 'runtime': None, 'version': key, 'prio': 1})
+                                   'raw': _fp(e.get('definition_sha256')), 'runtime': _fp(e.get('runtime_sha256')),
+                                   'version': key, 'prio': 0 if e.get('runtime_sha256') else 1})
             elif cat == 'designs':
                 self.designs.append({'name': e['name'], 'language': _lang(path, 'designs'),
-                                     'descriptor': _fp(e.get('descriptor_sha256')), 'tree': None,
-                                     'tree_x': _fp(e.get('tree_sha256')), 'files': e.get('file_count'),
+                                     'descriptor': _fp(e.get('descriptor_sha256')),
+                                     'tree': _fp(e.get('tree_sha256')), 'files': e.get('file_count'),
                                      'version': key, 'prio': 1})
             elif cat == 'quad_packages':
                 pid = e['name'].rsplit('.', 1)[0]
-                self.packages.append({'kind': e.get('kind'), 'id': pid, 'version_str': None,
-                                      'package': _fp(e.get('sha256')), 'content': None, 'interface': None,
-                                      'version': key, 'prio': 1})
+                self.packages.append({'kind': e.get('kind'), 'id': pid, 'version_str': e.get('package_version'),
+                                      'package': _fp(e.get('sha256')), 'content': _fp(e.get('content_sha256')),
+                                      'version': key, 'prio': 0 if e.get('content_sha256') else 1})
 
     def add_uploaded(self, doc):
         if doc.get('schema_version') == 2 or 'catalogue' in doc:
@@ -151,16 +140,16 @@ class Store:
                 for key in cat.names(x['v']):
                     for lang in x.get('lang') or [None]:
                         self.designs.append({'name': name, 'language': lang, 'descriptor': x.get('descriptor'),
-                                             'tree': x.get('tree'), 'tree_x': x.get('tree_x'), 'files': x.get('files'),
-                                             'version': key, 'prio': 2})
+                                             'tree': x.get('tree'), 'files': x.get('files'), 'version': key,
+                                             'prio': 2})
         for kid, variants in cat.packages.items():
             kind, pid = kid.split(':', 1)
             for x in variants:
                 for key in cat.names(x['v']):
                     for pkg in x.get('package') or [None]:
                         self.packages.append({'kind': kind, 'id': pid, 'version_str': x.get('version'),
-                                              'package': pkg, 'content': x.get('content'),
-                                              'interface': x.get('interface'), 'version': key, 'prio': 2})
+                                              'package': pkg, 'content': x.get('content'), 'version': key,
+                                              'prio': 2})
         for mid, entries in cat.external.items():
             self.add_external(mid, entries)
 
@@ -197,29 +186,11 @@ class Store:
             if o.get('language'):
                 var['lang'].add(o['language'])
             var['v'] |= bit[o['version']]
-        # designs: link the uploaded tree hash with our tree fingerprint (same version, client.hsc, file count)
-        link = {}
-        for o in self.designs:
-            if o.get('tree') and o.get('tree_x') is None:
-                link.setdefault((o['version'], o['name'], o['language'], o['descriptor'], o['files']), o['tree'])
-        for o in self.designs:
-            if o.get('tree_x') and not o.get('tree'):
-                o['tree'] = link.get((o['version'], o['name'], o['language'], o['descriptor'], o['files']))
-        xlink = {o['tree_x']: o['tree'] for o in self.designs if o.get('tree_x') and o.get('tree')}
-        for o in self.designs:
-            if o.get('tree_x') and not o.get('tree'):
-                o['tree'] = xlink.get(o['tree_x'])
-        # and the other way round, so a design known by both stays one variant
-        back = {o['tree']: o['tree_x'] for o in self.designs if o.get('tree_x') and o.get('tree')}
-        for o in self.designs:
-            if o.get('tree') and not o.get('tree_x'):
-                o['tree_x'] = back.get(o['tree'])
         designs = {}
         for o in sorted(self.designs, key=lambda o: o['prio']):
-            vkey = (o['descriptor'], o['tree'] or 'x:%s' % o['tree_x'])
+            vkey = (o['descriptor'], o['tree'])
             var = designs.setdefault(o['name'], {}).setdefault(vkey, {'descriptor': o['descriptor'], 'tree': o['tree'],
-                                                                      'tree_x': o['tree_x'], 'files': o['files'],
-                                                                      'lang': set(), 'v': 0})
+                                                                      'files': o['files'], 'lang': set(), 'v': 0})
             if o.get('language'):
                 var['lang'].add(o['language'])
             var['v'] |= bit[o['version']]
@@ -232,13 +203,12 @@ class Store:
             if not o.get('content'):
                 hit = plink.get((o['version'], o['kind'], o['id'], o['package']))
                 if hit:
-                    o.update(content=hit['content'], interface=hit['interface'], version_str=hit['version_str'])
+                    o.update(content=hit['content'], version_str=hit['version_str'])
         packages = {}
         for o in sorted(self.packages, key=lambda o: o['prio']):
             vkey = o['content'] or 'p:%s' % o['package']
             var = packages.setdefault('%s:%s' % (o['kind'], o['id']), {}).setdefault(
-                vkey, {'version': o['version_str'], 'content': o['content'], 'interface': o['interface'],
-                       'package': set(), 'v': 0})
+                vkey, {'version': o['version_str'], 'content': o['content'], 'package': set(), 'v': 0})
             if var['version'] is None and o.get('version_str'):
                 var['version'] = o['version_str']
             if o.get('package'):
@@ -279,10 +249,10 @@ class Store:
                           '"v" is a bit set over "versions" (bit i = versions[i]).',
                           'Version keys come from archive or folder names, not verified build numbers.',
                           'No version is verified complete: absence from the catalogue proves nothing.',
-                          'Logic definitions without "runtime" are known only by their raw fingerprint and are not '
-                          'compared at run time.',
-                          '"tree" is our own design fingerprint (catalogue_lookup.tree_fingerprint); "tree_x" is the '
-                          'uploaded inventory\'s tree hash (formula not documented), kept as an opaque marker.'],
+                          'Logic definitions without "runtime" are known only by their raw fingerprint: they are '
+                          'recognised through a local or supplied module file, not in a PRG.DAT alone.',
+                          'Fingerprint formulas: catalogue_lookup.py and README.md; raw, descriptor, tree and package '
+                          'are those of expert_catalogue.py.'],
                 'versions': versions,
                 'logic_modules': {mid: order(logic[mid]) for mid in sorted(logic, key=lambda m: (len(m), m))},
                 'designs': {n: order(designs[n]) for n in sorted(designs)},
@@ -321,9 +291,7 @@ def build(inputs, base=None):
     if base:
         st.add_catalogue(base)
     for label, doc in inputs:
-        if doc.get('schema') == 'gira-expert-inventory':
-            st.add_inventory(doc, label)
-        elif doc.get('schema') == cl.SCHEMA:
+        if doc.get('schema') == cl.SCHEMA:
             st.add_catalogue(doc)
         elif 'archives' in doc:
             st.add_uploaded(doc)

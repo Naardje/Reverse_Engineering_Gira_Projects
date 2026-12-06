@@ -552,22 +552,20 @@ Method: convert the Expert 4.4 vendor sample, let Expert 4.13 (under Wine) check
 
 ## Step 03: a version-aware dependency catalogue — 2026-12-06
 
-Goal: before a project is rebuilt, tell the user which source files it needs (designs, logic modules, QuadClient packages), which of them are standard in which Expert version, and which are available locally. Basis:
-- an inventory of the six Expert installers (4.0, 4.3, 4.4, 4.5, 4.9, 4.13) made by the repository owner, in two formats;
-- our own inventory of the 4.4 installer.
-
-Only metadata is kept. The catalogue is in `03-reconstruction/catalogue/`.
+Goal: before a project is rebuilt, tell the user which source files it needs (designs, logic modules, QuadClient packages), which of them are standard in which Expert version, and which are available locally. Basis: an inventory of the six Expert installers (4.0, 4.3, 4.4, 4.5, 4.9, 4.13), made by the repository owner with `expert_catalogue.py` (now in `03-reconstruction/catalogue/`, with `Expert-Catalogue.bat`). Only metadata is kept.
 
 Observed:
-- **Raw fingerprints reproduced.** The uploaded `definition_sha256` is the SHA-256 of the definition rows (5001–5012) as written, comments kept, joined by `\n`, UTF-8 over text read as Latin-1. It is reproduced for all 199 modules of 4.4: 81 from `logik.dat`, 118 HSL files.
-- **Raw is not runtime.** A raw fingerprint differs from that of the definition compiled into a PRG.DAT: comments, spacing, extra fields, and HSL rows lack the module ID. A runtime fingerprint over `logic_library.norm` rows is equal for the file and the compiled definition. Raw-only definitions of other versions inherit it when their ID and raw rows equal an inventoried one. That makes 4.0–4.5 fully comparable, 4.9 186 of 201 and 4.13 181 of 246.
+- **Script output reproduced.** Run on Linux on the 4.4 installer, the script gives the owner's Windows output field for field for 199 modules, 20 designs and 79 packages. Two things needed handling:
+  - the installers are now taken in Windows order;
+  - the design file lists are sorted as Windows sorts paths, case-insensitively. That order enters `tree_sha256`.
+- **Raw is not runtime.** `definition_sha256` hashes the rows as written: comments, spacing and extra fields included, and HSL rows lack the module ID. It therefore differs from the definition compiled into a PRG.DAT. The script now also writes `runtime_sha256` over `logic_library.norm` rows, which is equal for the file and the compiled definition.
+- **Without the installers.** A definition known only by its raw hash is still recognised through an installed or supplied module file. When the file has that raw hash and defines the module as the input does, the input holds that standard definition. Only a definition that is in the PRG.DAT alone needs the runtime hash. That hash was propagated to every definition whose ID and raw hash equal a 4.4 definition: all of 4.0–4.5, 186 of 201 in 4.9 and 181 of 246 in 4.13.
 - **Language variants.** Three 4.4 modules exist in `logic/de` and `logic/en` with different definitions. They are kept as separate variants.
-- **Designs.** The uploaded `descriptor_sha256` is the SHA-256 of `client.hsc` (all 20 of 4.4). Its `tree_sha256` could not be reproduced with any of the path/hash serialisations tried. Our own tree fingerprint is used, and theirs is kept as an opaque marker.
-- **QuadClient packages.** The package file hash differs between every pair of versions for all 407 packages. The members of each 4.4 `.hst`/`.hsp` equal its unpacked `data` folder (79 of 79). So a content fingerprint over the members identifies a package across versions and against an installation; the file hash identifies only that file.
-- **Size.** The uploaded files are 598 KB (per archive) and 424 KB (deduplicated). The catalogue is 94 KB (32 KB compressed). The size was reduced by:
+- **QuadClient packages.** The package file hash differs between every pair of versions for all 407 packages. The members of each 4.4 `.hst`/`.hsp` equal its unpacked `data` folder (79 of 79). So the script now also writes a content hash over the members, which identifies a package across versions and against an installation.
+- **Size.** The script's per-archive JSON is 598 KB, and its deduplicated form 424 KB. The catalogue is 89 KB. The size was reduced by:
   - one entry per distinct definition, with a version bit set;
   - 128-bit fingerprints;
-  - no paths, installer names or per-archive file lists. These stay in the local inventories.
+  - no paths, installer names or per-archive file lists.
 
 Assumed, not verified:
 - version keys taken from archive names;
@@ -575,4 +573,6 @@ Assumed, not verified:
 - that 4.13 HSL files compile by the 4.4 rules;
 - that Expert prefers a project's `hs_logic` module to an installed one with the same ID. The experimental option relies on this and is marked as such.
 
-Tests: 23 unit checks (`catalogue_lookup.py`) and 31 integration checks (`test_dependencies.py`, synthetic data only). They include that the generated project is byte-identical with no catalogue, the catalogue, or a newly imported version.
+Tests: 23 unit checks (`catalogue_lookup.py`) and 38 integration checks (`test_dependencies.py`, synthetic data only). They include:
+- that the generated project is byte-identical with no catalogue, the catalogue, or a newly imported version;
+- an end-to-end run of the inventory script on a ZIP.

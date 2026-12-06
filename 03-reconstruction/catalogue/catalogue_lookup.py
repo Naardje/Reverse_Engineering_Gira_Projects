@@ -8,16 +8,23 @@ It holds metadata only: identifiers, names, fingerprints and version association
 The local Expert installation (--expert) and the folders the user supplies say what is available; the input says
 what is used. This module compares the three; it never changes what the generator writes.
 
-Fingerprints (sha256, first 32 hex digits):
-  raw      logic definition rows as written in logik.dat / an HSL file (comments kept), '\\n'-joined, UTF-8
-           (text read as Latin-1); the "definition_sha256" of the uploaded inventories
-  runtime  the same rows as Expert compiles them (logic_library.norm: comments removed, fields stripped and cut to
-           the runtime field count, HSL rows with the module ID inserted), '|'-joined per row, '\\n'-joined;
-           equal for a module file and the definition compiled into a PRG.DAT, so it is the one compared
-  tree     every file of a folder: sorted lines "<relative path, lower case>\\0<sha256 of the bytes>\\n"
-  content  the same over the members of a QuadClient package (.hst/.hsp/.hsm ZIP), equal to the tree of its
-           unpacked quad/<kind>/data/<id> folder
-Two modules are never taken as equal by ID or file name alone: only an equal runtime fingerprint (and ID) counts.
+Fingerprints (sha256; the catalogue keeps the first 32 hex digits). The first three are those of the inventory
+script expert_catalogue.py (Expert-Catalogue.bat), so its output can be imported as it is:
+  raw        logic definition rows (5001, then 5002-5012) as written in logik.dat / an HSL file, comments kept,
+             '\n'-joined, UTF-8 ("definition_sha256")
+  descriptor client.hsc of a design ("descriptor_sha256")
+  tree       a design folder: JSON list of {"path", "sha256"} of every file, in Windows path order
+             ("tree_sha256")
+  package    a QuadClient package file (.hst/.hsp/.hsm); changes with every version ("sha256")
+  runtime    the logic rows as Expert compiles them (logic_library.norm: comments removed, fields stripped and cut
+             to the runtime field count, HSL rows with the module ID inserted), '|'-joined per row, '\n'-joined;
+             equal for a module file and the definition compiled into a PRG.DAT ("runtime_sha256")
+  content    the members of a package: sorted lines "<path, lower case>\0<sha256>\n"; equal for the package file
+             and its unpacked quad/<kind>s/data/<id> folder ("content_sha256")
+A definition compiled into a PRG.DAT can only be compared by its runtime fingerprint. A local or supplied module
+file can also be compared by its raw fingerprint: when it equals a catalogued definition and the file defines the
+module as the input does, the input holds that standard definition. Two modules are never taken as equal by ID or
+file name alone.
 
   python3 catalogue_lookup.py --summary [--catalogue FILE]
   python3 catalogue_lookup.py --self-test
@@ -70,21 +77,121 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def raw_fingerprint(raw_rows):
-    return sha('\n'.join(raw_rows).encode('utf-8'))[:FP]
+def raw_fingerprint(raw_rows, full=False):
+    h = sha('\n'.join(raw_rows).encode('utf-8'))
+    return h if full else h[:FP]
 
 
-def runtime_fingerprint(rows):
+def runtime_fingerprint(rows, full=False):
     """Of definition rows in runtime form (a PRG.DAT's, logik.dat's, or logic_library.parse_hsl's rows)."""
-    return sha('\n'.join('|'.join(logic_library.norm(r)) for r in rows).encode('utf-8'))[:FP]
+    h = sha('\n'.join('|'.join(logic_library.norm(r)) for r in rows).encode('utf-8'))
+    return h if full else h[:FP]
 
 
-def hsl_raw_rows(text):
-    return [line for line in text.splitlines() if logic_library.ROW.match(line)]
+def read_text(raw):
+    """Text of a logic file as the inventory script reads it: UTF-16 with a BOM, else UTF-8, else cp1252."""
+    if raw.startswith((b'\xff\xfe', b'\xfe\xff')):
+        return raw.decode('utf-16')
+    try:
+        return raw.decode('utf-8-sig')
+    except UnicodeDecodeError:
+        return raw.decode('cp1252', errors='replace')
+
+
+_SPLIT = re.compile(r'\|(?=(?:[^"]*"[^"]*")*[^"]*$)')
+_MORE = re.compile(r'^50(?:0[2-9]|1[0-2])\|')
+
+
+def logic_definitions(raw, is_hsl, stem=''):
+    """The definitions of logik.dat or of an HSL file, as the inventory script reads them: [{'id', 'name',
+    'kind', 'rows' (as written), 'runtime_rows'}]. A block starts at 5001 and takes the 5002-5012 rows after it;
+    a 5000 header names the blocks after it."""
+    out, name, cur = [], None, None
+    mid = re.match(r'^(\d+)', stem) if is_hsl else None
+    for line in read_text(raw).splitlines():
+        if line.startswith('5000|'):
+            f = _SPLIT.split(line)
+            name = f[1].strip('"') if len(f) > 1 else None
+            cur = None
+        elif line.startswith('5001|'):
+            f = _SPLIT.split(line)
+            cur = {'id': mid.group(1) if mid else (None if is_hsl else f[1]), 'name': name,
+                   'kind': 'bundled_hsl' if is_hsl else 'built_in', 'rows': [line]}
+            out.append(cur)
+        elif cur and _MORE.match(line):
+            cur['rows'].append(line)
+    for d in out:
+        if is_hsl and d['id']:
+            d['runtime_rows'] = ['%s|%s|%s' % (r.split('|', 1)[0], d['id'], logic_library.strip_comment(r.split('|', 1)[1]))
+                                 for r in d['rows']]
+        else:
+            d['runtime_rows'] = list(d['rows'])
+    return out
+
+
+def file_raw_fingerprints(path):
+    """{module ID: raw fingerprint} of logik.dat or an HSL file."""
+    path = pathlib.Path(path)
+    is_hsl = path.suffix.lower() == '.hsl'
+    return {d['id']: raw_fingerprint(d['rows']) for d in logic_definitions(path.read_bytes(), is_hsl, path.stem)
+            if d['id']}
+
+
+def installation_raw_fingerprints(expert_root):
+    """{module ID: raw fingerprint} of the modules logic_library.build() takes from an installation: logik.dat
+    first, then logic/*.hsl of the documents folders."""
+    out = {}
+    if not expert_root:
+        return out
+    dat = pathlib.Path(expert_root, 'dat', 'logik.dat')
+    if dat.is_file():
+        out.update(file_raw_fingerprints(dat))
+    for d in logic_library.documents_dirs(expert_root):
+        for f in sorted(pathlib.Path(d, 'logic').glob('*.hsl')):
+            mid = f.name.split('_', 1)[0]
+            if mid.isdigit() and mid not in out:
+                out.update({k: v for k, v in file_raw_fingerprints(f).items() if k == mid})
+    return out
+
+
+def builtin_titles(dat):
+    """{module ID: name} of the built-in modules, from <dat>/en|de/logstruc.txt ('item|name|subname|icon|id|...');
+    logik.dat itself does not name most of them."""
+    out = {}
+    for code in ('en', 'de'):
+        p = pathlib.Path(dat, code, 'logstruc.txt')
+        if not p.is_file():
+            continue
+        for line in p.read_bytes().decode('cp1252', 'replace').splitlines():
+            f = [x.strip().strip('"') for x in logic_library.split_fields(line.strip())]
+            if len(f) > 4 and f[0] == 'item' and f[4].isdigit():
+                out.setdefault(f[4], ' '.join(x for x in f[1:3] if x) or None)
+    return out
+
+
+def _text_name(name):
+    """A file name as text: names unpacked from an installer are often not UTF-8."""
+    import os
+    b = os.fsencode(name)
+    try:
+        return b.decode('utf-8')
+    except UnicodeDecodeError:
+        return b.decode('cp1252', errors='replace')
+
+
+def design_tree(folder, full=False):
+    """(tree fingerprint, file count) of a design folder, as the inventory script computes it on Windows: JSON
+    list of {"path", "sha256"} in Windows path order (case-insensitive, backslash separators)."""
+    folder = pathlib.Path(folder)
+    files = sorted((f for f in folder.rglob('*') if f.is_file()),
+                   key=lambda f: _text_name(str(f.relative_to(folder))).replace('/', '\\').lower())
+    manifest = [{'path': _text_name(f.relative_to(folder).as_posix()), 'sha256': sha(f.read_bytes())} for f in files]
+    h = sha(json.dumps(manifest, sort_keys=True).encode())
+    return (h if full else h[:FP]), len(files)
 
 
 def tree_fingerprint(pairs):
-    """pairs: (relative path, sha256 hex of the bytes). Returns (fingerprint, file count)."""
+    """Content fingerprint of a package. pairs: (relative path, sha256 hex). Returns (fingerprint, file count)."""
     pairs = sorted((p.replace('\\', '/').lower(), h) for p, h in pairs)
     return sha(''.join('%s\0%s\n' % ph for ph in pairs).encode('utf-8'))[:FP], len(pairs)
 
@@ -146,6 +253,13 @@ class Catalogue:
         """Catalogue variant of module mid with this runtime fingerprint, or None."""
         return next((v for v in self.modules.get(mid, []) if v.get('runtime') == fp), None)
 
+    def module_raw_match(self, mid, raw):
+        """Catalogue variant of module mid with this raw fingerprint (of a module file), or None."""
+        if not raw:
+            return None
+        return next((v for v in self.modules.get(mid, [])
+                     if raw in (v['raw'] if isinstance(v['raw'], list) else [v['raw']])), None)
+
     def module_mask(self, mid):
         """Versions holding module mid in any form."""
         m = 0
@@ -191,7 +305,7 @@ def expected_index(cat, detected):
 
 # --------------------------------------------------------------------------- version evidence
 
-def version_evidence(cat, records):
+def version_evidence(cat, records, resolved=None):
     """Per catalogued version: how many logic definitions of the input it supports (ships that exact definition),
     contradicts (ships the module with another definition), lacks (does not ship the module) or cannot judge (only
     raw fingerprints known). Supplementary evidence: firmware and record layout (versions.py) come first."""
@@ -206,11 +320,13 @@ def version_evidence(cat, records):
         for mid, r in defs.items():
             fp = runtime_fingerprint(r)
             variants = cat.modules.get(mid, [])
-            if any(v.get('runtime') == fp and v['v'] & bit for v in variants):
+            known = (resolved or {}).get(mid)          # recognised through an available file
+            if known is not None and known['v'] & bit or any(v.get('runtime') == fp and v['v'] & bit for v in variants):
                 n['supports'] += 1
             elif not any(v['v'] & bit for v in variants):
                 n['absent'] += 1
-            elif cat.comparable_mask(mid) & bit:
+            elif cat.comparable_mask(mid) & bit or known is not None and known.get('runtime') and \
+                    any(v.get('runtime') and v['v'] & bit for v in variants):
                 n['contradicts'] += 1
             else:
                 n['not_comparable'] += 1
@@ -247,11 +363,15 @@ def _short(key):
     return re.sub(r'\.0$', '', key)
 
 
-def classify_module(mid, rows, cat, local_state, local_rows=None, supplied=None, generated=False, expect=None):
+def classify_module(mid, rows, cat, local_state, local_rows=None, supplied=None, generated=False, expect=None,
+                    local_raw=None):
     """One logic module. rows: its definition in the input (None if not defined there); local_state: as
     logic_library.check ('built-in', 'installed', 'differs', 'missing'), None when no installation was checked;
-    local_rows: the local definition; supplied: {'name', 'matches_input', 'rows'} of a file the user supplied;
-    expect: catalogue index of the probable Expert version. Returns a dict with 'class' and the explanation."""
+    local_rows: the local definition; local_raw: raw fingerprint of the local module file; supplied: {'name',
+    'matches_input', 'raw'} of a file the user supplied; expect: catalogue index of the probable Expert version.
+    A definition the catalogue knows only by raw fingerprint is recognised through an available file: the file
+    has that raw fingerprint and defines the module as the input does. Returns a dict with 'class' and the
+    explanation."""
     out = {'class': UNKNOWN, 'reason': '', 'catalogue': None}
     fp = runtime_fingerprint(rows) if rows else None
     if generated:
@@ -261,9 +381,17 @@ def classify_module(mid, rows, cat, local_state, local_rows=None, supplied=None,
     variant = cat.module_match(mid, fp) if cat and fp else None
     variants = cat.modules.get(mid, []) if cat else []
     local_fp = runtime_fingerprint(local_rows) if local_rows else None
-    local_variant = cat.module_match(mid, local_fp) if cat and local_fp else None
+    local_variant = (cat.module_match(mid, local_fp) if local_fp else None) or cat.module_raw_match(mid, local_raw) \
+        if cat else None
     available = local_state in ('built-in', 'installed') or bool(supplied and supplied.get('matches_input'))
     out['available'] = available
+    if variant is None and cat and rows:
+        # recognised through an available file that defines the module exactly as the input does
+        if local_state in ('built-in', 'installed') and local_variant:
+            variant, out['recognised_by'] = local_variant, 'the installed module file (raw fingerprint)'
+        elif supplied and supplied.get('matches_input') and cat.module_raw_match(mid, supplied.get('raw')):
+            variant = cat.module_raw_match(mid, supplied.get('raw'))
+            out['recognised_by'] = 'the supplied module file (raw fingerprint)'
     if variants:
         out['catalogue'] = {'name': (variant or variants[0]).get('name'),
                             'category': (variant or variants[0]).get('category'),
@@ -344,11 +472,17 @@ def classify_module(mid, rows, cat, local_state, local_rows=None, supplied=None,
 
 
 def classify_design(name, cat, local_hsc, supplied, expect=None):
-    """name: design of the input (8012); local_hsc: client.hsc found in the installation or supplied folders."""
+    """name: design of the input (8012); local_hsc: client.hsc found in the installation or supplied folders. A
+    design is equal when its client.hsc and its whole folder (tree fingerprint) are."""
     out = {'class': UNKNOWN, 'catalogue': None, 'available': local_hsc is not None}
     variants = cat.design_variants(name) if cat else []
-    fp = sha(pathlib.Path(local_hsc).read_bytes())[:FP] if local_hsc else None
-    hit = next((v for v in variants if fp and v.get('descriptor') == fp), None)
+    fp = tree = None
+    if local_hsc and variants:
+        fp = sha(pathlib.Path(local_hsc).read_bytes())[:FP]
+        tree = design_tree(pathlib.Path(local_hsc).parent)[0]
+    hit = next((v for v in variants if fp and v.get('descriptor') == fp and v.get('tree') in (None, tree)), None)
+    near = next((v for v in variants if fp and v.get('descriptor') == fp), None)
+    where = 'supplied' if supplied else 'installed'
     if variants:
         mask = 0
         for v in variants:
@@ -362,16 +496,18 @@ def classify_design(name, cat, local_hsc, supplied, expect=None):
         out['reason'] = 'standard design of Expert %s, not available locally' % ', '.join(out['catalogue']['shipped_with'])
     elif hit and (expect is None or hit['v'] >> expect & 1):
         out['class'] = STANDARD_EXACT
-        out['reason'] = 'the %s client.hsc is that of Expert %s' % ('supplied' if supplied else 'installed',
-                                                                    ', '.join(cat.names(hit['v'])))
+        out['reason'] = 'the %s design folder is that of Expert %s' % (where, ', '.join(cat.names(hit['v'])))
     elif hit:
         out['class'] = STANDARD_OTHER_VERSION
-        out['reason'] = ('the %s client.hsc is that of Expert %s, not of the probable version %s'
-                         % ('supplied' if supplied else 'installed', ', '.join(cat.names(hit['v'])),
-                            cat.versions[expect]))
+        out['reason'] = ('the %s design folder is that of Expert %s, not of the probable version %s'
+                         % (where, ', '.join(cat.names(hit['v'])), cat.versions[expect]))
+    elif near:
+        out['class'] = MANUAL_REVIEW
+        out['reason'] = ('the %s client.hsc is that of Expert %s, but other files of the design folder differ'
+                         % (where, ', '.join(cat.names(near['v']))))
     else:
         out['class'] = MANUAL_REVIEW
-        out['reason'] = 'the available client.hsc matches no catalogued version of this design (edited copy?)'
+        out['reason'] = 'the %s client.hsc matches no catalogued version of this design (edited copy?)' % where
     out['can_continue'] = 'yes' if local_hsc else 'yes, with the template design (images from the input are kept)'
     out['where'] = ('the design folder "%s" (client.hsc, ico/, visubg/) from the original project folder or from '
                     '"<Expert program folder>/designs/<language>/%s" of %s; give it with --design-dir'
