@@ -523,3 +523,29 @@ Goal: put an HST on a HomeServer without Gira's HS Transfer program, so that a r
 - **Tool.** `05-transfer/hs_transfer_upload.py` checks the HST offline (layout, hashes, optional signature, known members only, no markers), downloads a backup through the step 01 read protocol, asks for a typed confirmation, sends `hs.dat` and accepts only a correctly signed report with `WRITE OK`.
 - **Tests.** Offline only, against a simulated HomeServer: acceptance, refusals, a forged reply, and one run over real sockets. Both Expert 4.4 HSTs at hand pass the check; a 4.13 HST (flat layout, firmware 207) is refused.
 - **Open.** No upload to a real device yet. The protocol of newer firmware (4.13) has not been examined.
+
+## Step 06: Expert 4.4 project → Expert 4.13 project — 2026-12-06
+
+The `.hs4` writer was first part of the step 03 generator: it wrote a 4.13 project when its template was one. Converting an existing 4.4 project is a task of its own, so it is now step 06. The `.hs4` format moved to `06-conversion/hs4_source.py`, and step 03 uses it from there.
+
+Method: convert the Expert 4.4 vendor sample, let Expert 4.13 (under Wine) check it, read its `error.log` and its check list, and change one rule at a time.
+
+- **Container only.** Expert 4.13 reads the records, then stops at the QuadClient part: "Die Funktionsvorlage für die Funktion … wurde nicht gefunden" for every function, then "Fehler beim Öffnen des Projekts aufgetreten." 4.13 looks for templates and plug-ins in its own `quad` folder, not in the project's `qc_hst`/`qc_hsp`. With them added there, as QuadClient Import does, the project opens.
+- **Container only, QuadClient part set aside: 30 errors.**
+  - 27 × "Ungültige Tags (Endpunkt)": 4.4 names the role of a system object with tags in fields 9–11, while a blank 4.13 project leaves them empty (fields 12–13 `1`). Cleared: 0 left.
+  - "Kein gültiger Geräte-Typ ausgewählt": `99997` field 5 is 0 in every 4.4 project seen, and 2 in a blank 4.13 project and in its vendor sample. Set from the blank project: 0 left.
+  - 2 × "Das verwendete Passwort erfüllt nicht die notwendigen Voraussetzungen": 4.13 has stricter password rules, and it does not open the transfer dialog until they are met. This is the user's choice; the tool reports it.
+- **System objects.** 4.13 has 5–51 where 4.4 had 5–40:
+  - 8 objects are gone (ISDN, ISDN lock, DynDNS, NTP);
+  - 10 are new;
+  - several are renamed;
+  - objects 37 and 38 swap their names (serial number, project ID).
+
+  The converter keeps IDs, adds the new objects, clears the tags of the dropped ones and reports every renamed object. Which runtime role 37 and 38 have in each version is not known.
+- **Settings.** Six settings records gained fields in 4.13. The blank project's values are appended.
+- **Result.** Expert 4.13's check leaves only the passwords, a notice that the KNX interface is discontinued, and the QuadClient error that every project gets under Wine (QuadConfig's licence check needs SHA-1 RSA). With test passwords and the QuadClient part set aside, the export passes the structure check. Against Expert 4.4's export of the same project:
+  - all 292 objects are present, plus the new system objects;
+  - 117 logic blocks and 78 links in both;
+  - 66 of 84 record types have equal counts. The rest are QuadConfig's generated records, design texts of a design not installed in 4.13, `8023` (from `10020`, which 4.13 does not compile) and records new in 4.13.
+- **Side fix.** `expert_env.py` now stops at once at "Fehler beim Öffnen des Projekts" instead of waiting for its 120-second limit.
+- **Open.** Compiling the QuadClient part (on Windows), other projects, and the runtime role of system objects 37/38.

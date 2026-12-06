@@ -660,6 +660,13 @@ def open_project(home, hs3):
             stop_expert(home)
             raise EnvError('Expert shows a warning while loading the project (screenshot: %s); nothing was '
                            'changed' % shot_path)
+        boxes = [l for l in ui(home, 'boxes')[1] if l.startswith('BOX\t')] if message_boxes() else []
+        if any('Fehler beim Öffnen des Projekts' in l for l in boxes):
+            # Expert 4.13 could not read part of the project (its error.log names each part); answering the box
+            # only brings the next one, so stop at once
+            stop_expert(home)
+            raise EnvError('Expert reports "Fehler beim Öffnen des Projekts aufgetreten." (details in error.log '
+                           'under AppData/Roaming/Gira of the Wine prefix); nothing was changed')
         dismiss(messages)
         time.sleep(1)
     raise stuck(home, 'Expert did not finish loading the project')

@@ -7,7 +7,8 @@ Exit codes, output files, backup types, compatibility and troubleshooting for:
 - [`hs_transfer_readonly.py`](../01-extraction/) (step 01);
 - [`prg_decode.py`](../02-decoding/) (step 02);
 - [`hst_audit.py` and `logic_isomorphism_check.py`](../04-validation/) (step 04);
-- [`hs_transfer_upload.py`](../05-transfer/) (step 05, experimental).
+- [`hs_transfer_upload.py`](../05-transfer/) (step 05, experimental);
+- [`hs3_to_hs4.py`](../06-conversion/) (step 06, experimental).
 
 Step 03 has its own exit codes and report; see its [README](../03-reconstruction/README.md).
 
@@ -20,6 +21,7 @@ Step 03 has its own exit codes and report; see its [README](../03-reconstruction
 | `hst_audit.py` | done. Without `--strict` always 0. With `--strict`: nothing differs, or only unjudged differences with `--ignore-unjudged` | error | `--strict` and a judged difference; also wrong usage | `--strict`, only unjudged differences (for example 6001 instance keys) |
 | `logic_isomorphism_check.py` | same circuit of logic instances (instance keys are not judged) | error | different or undetermined | — |
 | `hs_transfer_upload.py` | upload accepted (`WRITE OK`); `--check`: the file passed; or `--self-test` passed | stopped: invalid or refused HST, cancellation, refused login, connection error, report without `WRITE OK`, failed self-test | — | — |
+| `hs3_to_hs4.py` | converted, nothing to review; or `--self-test` passed | error, nothing written (unsigned or modified input, existing output, unsigned blank project), failed self-test | converted, with problems or items to review in the report | — |
 | `tests/run_all.py` | every suite passed | at least one suite failed | — | — |
 
 Judged and unjudged differences are explained in the [step 04 README](../04-validation/README.md#judged-and-unjudged-differences).
@@ -44,6 +46,7 @@ If a run is killed at the wrong moment, such a hidden `.partial` file or folder 
 | 04 | `-o FILE` | JSON audit report, schema `gira-hst-audit` v1 |
 | 05 | `HS-Upload-<time>/prg/`, `rem/` | Backup of the program and the retentive memory, downloaded before the upload |
 | 05 | `HS-Upload-<time>/prot.dat`, `manifest.json` | The device's signed report; the HST check, hashes, steps done and result; no credentials |
+| 06 | `--out`: `NAME.hs4`, `NAME/`, `NAME-conversion.json` | The Expert 4.13 project, a copy of the project folder, and the report of every change |
 
 Every output except `manifest.json` describes your installation. By default the decoder output includes user names, passwords and PINs. Keep it local. `--redact` reduces what the decoder output contains but [does not make it safe to publish](../02-decoding/README.md#redaction).
 
@@ -67,6 +70,7 @@ The extractor's code also has a retentive-memory download mode (`rem`), but its 
 | Item | Status | Evidence |
 | --- | --- | --- |
 | Step 05 upload | Transfer version 145 (firmware 4.4) only; Expert 4.4 HSTs. Not tested against a real HomeServer | Offline tests against a simulated HomeServer |
+| Step 06 conversion | Expert 4.4 → 4.13 (build 4.13.0.250731); measured on the vendor sample; QuadClient part not compiled under Wine | Expert 4.13 check and export under Wine, step 04 audit |
 | Python | 3.8–3.14 | GitHub Actions, see below |
 | Linux | Ubuntu 22.04 (Python 3.8, 3.9) and the current `ubuntu-latest`, reported by the runner as Ubuntu 26.04 (Python 3.10–3.14) | GitHub Actions |
 | Windows | `windows-latest`, Python 3.8–3.14 | GitHub Actions. The `.bat` launchers run without input, started by a relative path ([`tests/check_launchers.py`](../tests/check_launchers.py)). |

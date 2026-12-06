@@ -22,6 +22,8 @@ HomeServer
     |
     v
 05  Upload the HST to the HomeServer (experimental)
+
+06  Convert an Expert 4.4 project to Expert 4.13 (HS3 -> HS4), on its own or after 03
 ```
 
 | Step | Component | Status |
@@ -31,6 +33,7 @@ HomeServer
 | 03 | [Editable project reconstruction](03-reconstruction/) | Available — experimental v0.3.0 generator (decoded PRG.DAT or HST → Expert 4.4 project with QuadConfig, or a signed `.hs4` project from a 4.13 template; object, worksheet and block names from the QuadClient semantic model); verified on one 4.4 installation (private result) and the vendor sample project; refuses unverified versions and damaged inputs by default |
 | 04 | [Offline HST audit](04-validation/) | Available — experimental v0.3.0 HST audit (HST vs PRG.DAT or HST; reads the 4.4 and the flat 4.13 HST layout); v0.1.0 verified on one 4.4 installation, later versions on synthetic fixtures |
 | 05 | [HST upload](05-transfer/) | Experimental v0.1.0 — puts an Expert 4.4 HST on the HomeServer, as HS Transfer does, after an offline check and a backup; tested only against a simulated HomeServer, not yet on a device |
+| 06 | [HS3 → HS4 conversion](06-conversion/) | Experimental v0.1.0 — converts an Expert 4.4 project (`.hs3`) into an Expert 4.13 project (`.hs4`) offline, with rules measured with Expert 4.13 on the vendor sample; the QuadClient part is not yet compiled under Wine |
 
 ### Result so far
 
@@ -71,7 +74,7 @@ Start with [01-extraction](01-extraction/).
 3. Read the [extractor instructions](01-extraction/README.md).
 4. On Windows, run `HS-Transfer-ReadOnly.bat`. Python 3.8+ is required; no third-party packages are needed.
 
-After extraction, decode the PRG.DAT with [02-decoding](02-decoding/) (`PRG-Decode.bat` on Windows). Rebuild an editable Expert project with [03-reconstruction](03-reconstruction/), let Expert check and export it, then audit the HST export against the PRG.DAT with [04-validation](04-validation/) before any transfer. Transfer the audited HST with Gira's HS Transfer, or with the experimental [05-transfer](05-transfer/) (`HS-Transfer-Upload.bat` on Windows).
+After extraction, decode the PRG.DAT with [02-decoding](02-decoding/) (`PRG-Decode.bat` on Windows). Rebuild an editable Expert project with [03-reconstruction](03-reconstruction/), let Expert check and export it, then audit the HST export against the PRG.DAT with [04-validation](04-validation/) before any transfer. Transfer the audited HST with Gira's HS Transfer, or with the experimental [05-transfer](05-transfer/) (`HS-Transfer-Upload.bat` on Windows). To move an Expert 4.4 project, recovered or not, to Expert 4.13, use [06-conversion](06-conversion/).
 
 Each step has its own README, implementation and tests. Step 03 needs Gira Expert, a free download from Gira, in the version the project needs (4.4 is verified; it runs under Wine on Linux; see its README). It is experimental: always validate the result with step 04. `python tests/run_all.py` runs every offline test. GitHub Actions runs it on Linux and Windows for Python 3.8 to 3.14, with synthetic fixtures only and no device access (see [compatibility](docs/reference.md#compatibility)).
 

@@ -1,0 +1,404 @@
+#!/usr/bin/env python3
+"""Convert a Gira HS/FS Expert 4.4 project (.hs3 and its folder) into an Expert 4.13 project (.hs4). Experimental.
+
+Gira's documented route is "Projekt archivieren" in the old Expert and "Projekt importieren" in the new one. This
+tool does the same offline, without either Expert, from rules measured with Expert 4.13 as the judge (see the
+README). It needs a blank project made by the target Expert 4.13 (`--blank`): its 99999 line, its system objects
+and its default settings are the reference. Vendor content stays on your machine; nothing is sent anywhere.
+
+Rules, each reported with what it changed:
+- container: header and sections of .hs3 -> 99999 line first and an MD5 signature line (hs4_source.py);
+- system objects (11001, ID below 1000): Expert 4.4 names their role with tags in fields 9-11, Expert 4.13 by ID
+  with those fields empty; the tags are cleared. System objects the blank project has and the project lacks are
+  added. 4.4 system objects 4.13 no longer has are kept as they are and reported;
+- settings records (ID 0) that 4.13 extended get the blank project's values for the new fields;
+- device type (99997 field 5, empty in 4.4): the blank project's value;
+- the project folder is copied; QuadClient templates and plug-ins of the project that the target Expert has not
+  installed are reported, and with --quad-import added to its quad folder (as "QuadClient Import" does).
+
+The result is a project to open, check and export in Expert 4.13; it is not validated until that Expert's check
+and the step 04 audit have been done.
+"""
+import argparse
+import datetime
+import json
+import pathlib
+import shutil
+import sys
+import tempfile
+import zipfile
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent / '03-reconstruction'))
+import hs4_source  # noqa: E402
+import hs3_source  # noqa: E402  (step 03: .hs3 reader)
+
+VERSION = '0.1.0'
+SYSTEM_ID_LIMIT = 1000          # Expert's system objects use IDs below 1000 (4.4: 5-40, 4.13: 5-51)
+# Source families of Expert 4.4 found neither in a blank Expert 4.13 project nor in its vendor sample (measured)
+FAMILIES_4_4_ONLY = {'10008': 'setting', '10020': 'setting (compiled into 8023 by 4.4, not compiled by 4.13)',
+                     '10036': 'setting', '10041': 'setting', '12001': 'unknown', '12101': 'unknown',
+                     '25201': 'diagram'}
+SYSTEM_TAIL_4_13 = ('', '', '', '1', '1')   # fields 9-13 of every 14-field system object of Expert 4.13
+DEVICE_TYPE = ('99997', 5)      # empty (0) in every 4.4 project seen; 4.13 reports "Kein gültiger Geräte-Typ"
+# Expert 4.13 projects keep the QuadClient templates and plug-ins in the installation's quad folder, not in the
+# project folder (4.4: qc_hst, qc_hsp, qc_hsm in the project)
+QUAD_PACKAGES = (('qc_hst', 'templates'), ('qc_hsp', 'plugins'))
+
+
+class ConvertError(RuntimeError):
+    pass
+
+
+def f(line):
+    return line.split('|')
+
+
+def is_system_object(r):
+    """An Expert system object as Expert 4.4 and 4.13 save it: 11001 with 14 fields and an ID below 1000.
+    Ordinary internal objects have 21 to 24 fields, whatever their ID."""
+    return r[0] == '11001' and len(r) == 14 and r[1].isdigit() and int(r[1]) < SYSTEM_ID_LIMIT
+
+
+def is_blank_system_object(r):
+    """A blank project holds only system objects: every 11001 below ID 1000 (4.13 saves one, the certificate
+    days object, with 23 fields)."""
+    return r[0] == '11001' and len(r) > 13 and r[1].isdigit() and int(r[1]) < SYSTEM_ID_LIMIT
+
+
+def convert_records(body, blank_body, report):
+    """Return the converted body lines of a 4.4 project, with every change recorded in report."""
+    blank = [f(l) for l in blank_body]
+    blank_sys = {r[1]: r for r in blank if is_blank_system_object(r)}
+    blank_settings = {}
+    for r in blank:
+        if len(r) > 1 and r[1] == '0':
+            blank_settings.setdefault(r[0], r)
+    blank_codes = {r[0] for r in blank}
+
+    out, own_sys = [], {}
+    padded, cleared, kept_old, renamed = {}, [], [], []
+    for line in body:
+        r = f(line)
+        if r[0] == '99999':
+            continue            # the .hs4 file's own 99999 line (from the blank project) takes its place
+        if is_system_object(r):
+            own_sys[r[1]] = r
+            ref = blank_sys.get(r[1])
+            if ref is None:
+                # no 4.13 counterpart: kept as an object, with the empty tags 4.13 expects ("Ungültige Tags
+                # (Endpunkt)" otherwise)
+                kept_old.append({'id': r[1], 'name': r[2]})
+                if any(r[9:12]):
+                    cleared.append(r[1])
+                r = r[:9] + list(SYSTEM_TAIL_4_13)
+            else:
+                if any(r[9:12]):
+                    cleared.append(r[1])
+                # Expert 4.13's layout of a system object, with the project's own fields up to 8
+                r = r[:9] + ref[9:]
+                if r[2] != ref[2]:
+                    renamed.append({'id': r[1], 'project': r[2], 'expert_4_13': ref[2]})
+        elif len(r) > 1 and r[1] == '0' and r[0] in blank_settings and len(blank_settings[r[0]]) > len(r):
+            ref = blank_settings[r[0]]
+            padded[r[0]] = {'fields': '%d -> %d' % (len(r), len(ref)), 'added': ref[len(r):]}
+            r = r + ref[len(r):]
+        if r[0] == DEVICE_TYPE[0] and len(r) > DEVICE_TYPE[1] and r[DEVICE_TYPE[1]] in ('', '0'):
+            ref = blank_settings.get(DEVICE_TYPE[0])
+            if ref and len(ref) > DEVICE_TYPE[1] and ref[DEVICE_TYPE[1]] not in ('', '0'):
+                report['assumptions'].append(
+                    'device type (99997 field 5) set to %s, the value of the blank Expert 4.13 project; check it in '
+                    'the project settings' % ref[DEVICE_TYPE[1]])
+                r[DEVICE_TYPE[1]] = ref[DEVICE_TYPE[1]]
+        out.append('|'.join(r))
+
+    # system objects of Expert 4.13 that the project lacks, after its last system object
+    used_ids = {r[1] for r in map(f, out) if len(r) > 1}
+    add = [blank_sys[k] for k in sorted(blank_sys, key=int) if k not in own_sys]
+    blocked = [r[1] for r in add if r[1] in used_ids]
+    add = [r for r in add if r[1] not in used_ids]
+    if add:
+        positions = [i for i, l in enumerate(out) if is_system_object(f(l))]
+        at = positions[-1] + 1 if positions else next((i for i, l in enumerate(out) if l.startswith('11001|')),
+                                                      len(out))
+        out[at:at] = ['|'.join(r) for r in add]
+
+    own_codes = {l.split('|', 1)[0] for l in body}
+    report['changes'] = {
+        'system_object_tags_cleared': len(cleared),
+        'system_objects_added': [{'id': r[1], 'name': r[2]} for r in add],
+        'settings_extended': padded,
+    }
+    if blocked:
+        report['problems'].append('system object ID(s) %s of Expert 4.13 are used by other records of the project; '
+                                  'not added' % ', '.join(blocked))
+    if kept_old:
+        report['needs_review'].append({
+            'what': 'system objects of Expert 4.4 that Expert 4.13 no longer has (kept, with their tags cleared; '
+                    'they have no system function in 4.13)', 'objects': kept_old})
+    if renamed:
+        report['needs_review'].append({
+            'what': 'system objects whose name differs from the Expert 4.13 object with the same ID; 4.13 names '
+                    'some objects differently, and objects 37 and 38 swap their names (serial number / project ID). '
+                    'Check every use of these objects', 'objects': renamed})
+    old = sorted(own_codes & set(FAMILIES_4_4_ONLY), key=int)
+    new_only = sorted(blank_codes - own_codes - {'99999'}, key=lambda c: int(c) if c.isdigit() else 0)
+    report['record_families'] = {
+        # kept: Expert 4.13 opened projects holding them without a message; 10020 is not compiled by 4.13
+        'expert_4_4_only': {c: FAMILIES_4_4_ONLY[c] for c in old},
+        # not added: settings of the blank project the input does not have; Expert 4.13 writes them on saving
+        'blank_only_not_added': new_only,
+    }
+    return out
+
+
+def quad_packages(project_dir, quad, do_import, report):
+    """QuadClient templates and plug-ins the project holds, against the target Expert's quad folder."""
+    found = {}
+    for sub, kind in QUAD_PACKAGES:
+        folder = project_dir / sub
+        if folder.is_dir():
+            found[kind] = sorted(p for p in folder.iterdir() if p.is_file())
+    hsm = project_dir / 'qc_hsm'
+    if hsm.is_dir() and any(hsm.iterdir()):
+        report['needs_review'].append({'what': 'symbol packages (qc_hsm) of the project: import them with Expert '
+                                               '4.13\'s "QuadClient Import" if the QuadClient uses their symbols',
+                                       'files': sorted(p.name for p in hsm.iterdir())})
+    if not found:
+        return
+    state = {'installed': [], 'missing': [], 'added': []}
+    for kind, files in found.items():
+        for p in files:
+            if quad is None:
+                state['missing'].append(p.name)
+                continue
+            src = quad / kind / 'src' / p.name
+            if src.exists():
+                state['installed'].append(p.name)
+            elif do_import:
+                data = quad / kind / 'data' / p.stem
+                if data.exists():
+                    raise ConvertError('%s exists without %s; not touched' % (data, src))
+                with zipfile.ZipFile(p) as z:
+                    for info in z.infolist():
+                        target = (data / info.filename).resolve()
+                        if not str(target).startswith(str(data.resolve())):
+                            raise ConvertError('unsafe member name in %s: %r' % (p.name, info.filename))
+                    data.mkdir(parents=True)
+                    z.extractall(data)
+                shutil.copyfile(p, src)
+                state['added'].append(p.name)
+            else:
+                state['missing'].append(p.name)
+    report['quadclient_packages'] = state
+    if state['missing']:
+        how = ('run again with --quad-import, or import them with Expert 4.13\'s "QuadClient Import"' if quad else
+               'give --quad with the Expert 4.13 quad folder to compare, or import them with "QuadClient Import"')
+        report['problems'].append('%d QuadClient template(s)/plug-in(s) of the project are not installed in Expert '
+                                  '4.13 (%s); without them Expert 4.13 reports "Die Funktionsvorlage ... wurde nicht '
+                                  'gefunden" and does not open the project' % (len(state['missing']), how))
+
+
+def convert(hs3, blank, out_dir, name=None, quad=None, quad_import=False, allow_modified=False):
+    hs3, blank, out_dir = pathlib.Path(hs3), pathlib.Path(blank), pathlib.Path(out_dir)
+    name = name or hs3.stem
+    report = {'schema': 'gira-hs3-to-hs4', 'schema_version': 1, 'tool_version': VERSION,
+              'input': hs3.name, 'output': name + '.hs4', 'assumptions': [], 'problems': [], 'needs_review': []}
+
+    raw = hs3.read_bytes()
+    header, body = hs3_source.read(raw)
+    if hs3_source.is_hs4(header):
+        raise ConvertError('%s is already an .hs4 project' % hs3.name)
+    ok, _, _ = hs3_source.verify(raw)
+    if not ok and not allow_modified:
+        raise ConvertError('%s does not match its own signature (changed outside Expert); use --allow-modified to '
+                           'convert it anyway' % hs3.name)
+    if not ok:
+        report['assumptions'].append('the input did not match its signature; converted with --allow-modified')
+    version = next((r[4] for r in map(f, body) if r[0] == '99999' and len(r) > 4), '')
+    report['input_expert_version'] = version
+    if version and not version.startswith('4.4'):
+        report['assumptions'].append('the rules were measured on Expert 4.4 projects; this project names Expert %s'
+                                     % version)
+
+    braw = blank.read_bytes()
+    bheader, bbody = hs4_source.read(braw)
+    if not hs4_source.verify(braw)[0]:
+        raise ConvertError('%s does not match its own signature: use a blank project saved by Expert 4.13' % blank)
+    report['target_expert'] = dict(zip(('version', 'build'), hs4_source.expert_version(bheader)))
+    if report['target_expert']['version'] != '4.13':
+        report['assumptions'].append('the rules were measured with Expert 4.13; the blank project names Expert %s'
+                                     % report['target_expert']['version'])
+
+    project_dir = hs3.with_suffix('')
+    if not project_dir.is_dir():
+        raise ConvertError('project folder %s not found next to %s' % (project_dir.name, hs3.name))
+    target, target_dir = out_dir / (name + '.hs4'), out_dir / name
+    if target.exists() or target_dir.exists():
+        raise ConvertError('output exists: %s' % target)
+
+    new_body = convert_records(body, bbody, report)
+    quad_packages(project_dir, pathlib.Path(quad) if quad else None, quad_import, report)
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    tmp = pathlib.Path(tempfile.mkdtemp(prefix='.%s.' % name, dir=out_dir))
+    try:
+        shutil.copytree(project_dir, tmp / name)
+        data = hs4_source.write(hs4_source.header_from(bheader[1], name + '.hs4'), new_body)
+        (tmp / (name + '.hs4')).write_bytes(data)
+        if not hs4_source.verify(data)[0]:
+            raise ConvertError('internal error: the written file does not verify')
+        (tmp / name).rename(target_dir)
+        (tmp / (name + '.hs4')).rename(target)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    report['next_steps'] = [
+        'open %s in Expert 4.13 and run its project check (Prüfen)' % target.name,
+        'Expert 4.13 checks passwords against stricter rules: set new passwords where its check reports '
+        '"Das verwendete Passwort erfüllt nicht die notwendigen Voraussetzungen"; it does not transfer until then',
+        'export the project to a file and audit it against the 4.4 export or PRG.DAT with step 04',
+    ]
+    report['written'] = datetime.datetime.now().isoformat(timespec='seconds')
+    return report
+
+
+def write_report(report, path):
+    path = pathlib.Path(path)
+    if path.exists():
+        raise ConvertError('report exists: %s' % path)
+    path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+
+
+# ------------------------------------------------------------------------------------------------ self-test
+
+def _hs3(body, name='p.hs3'):
+    header = ['###', '# FILENAME: ' + name, '# SIGN:     x', '<@HEADER V=1>', 'x', '<@START>']
+    return hs3_source.write(header, body, name)
+
+
+def run_self_test():
+    blank_first = '99999|1|blank.hs4|01.01.26 10:00|4.13|01.01.26|4.13.0.250731|01012026100000000|8'
+    blank_body = ['10001|0|Neu|0|0|0|0|0|1|0|0|1|0|1|0', '99997|0|0|0||2|0',
+                  '11001|5|System\\System|0|0|0|1|0|||||1|1', '11001|37|System\\Projekt-ID|10|0|0|0|0|||||1|1',
+                  '11001|41|System\\Neu|8|0|0|0|0|||||1|1', '26001|0|0|0||443']
+    blank = hs4_source.write(hs4_source.header_from(blank_first, 'blank.hs4'), blank_body)
+    body = ['99999|1|p.hs3|01.01.26|4.4|01.01.26|4.4.0.1|0|1', '10001|0|Alt|0|0|0|0|0|1|0|0|1|0',
+            '99997|0|0|0||0', '11001|5|System\\System|0|0|0|1|0||SYSOBJ|SYSOBJ|System||1',
+            '11001|7|System\\ISDN|0|0|0|1|0||ISDNOBJ|ISDNOBJ|ISDN||1',
+            '11001|37|System\\Seriennummer|10|0|0|0|0||SNO|SNO|Seriennummer||1',
+            '11001|1000|Mein\\Objekt|0|0|0|1|0||COBJ1000|COBJ1000||||0|0|0|0|0|0|0', '10020|0|1']
+    checks = []
+    with tempfile.TemporaryDirectory() as t:
+        t = pathlib.Path(t)
+        (t / 'blank.hs4').write_bytes(blank)
+        (t / 'p.hs3').write_bytes(_hs3(body))
+        (t / 'p' / 'qc_hst').mkdir(parents=True)
+        with zipfile.ZipFile(t / 'p' / 'qc_hst' / '0-1.hst', 'w') as z:
+            z.writestr('version.xml', '<v/>')
+        quad = t / 'quad'
+        (quad / 'templates' / 'src').mkdir(parents=True)
+        rep = convert(t / 'p.hs3', t / 'blank.hs4', t / 'out', quad=quad)
+        raw = (t / 'out' / 'p.hs4').read_bytes()
+        h, b = hs4_source.read(raw)
+        rec = {(r[0], r[1]): r for r in map(f, b)}
+        checks += [
+            ('output is a signed .hs4 with the blank project\'s 99999 line and its own name',
+             hs4_source.verify(raw)[0] and h[1].startswith('99999|1|p.hs4|') and '4.13.0.250731' in h[1]),
+            ('the 4.4 99999 line is not in the body', not any(l.startswith('99999|') for l in b)),
+            ('system object tags cleared, 4.13 layout', rec[('11001', '5')][9:] == ['', '', '', '1', '1']
+             and rep['changes']['system_object_tags_cleared'] == 3),
+            ('missing 4.13 system object added after the last system object',
+             [l.split('|')[1] for l in b if l.startswith('11001|')] == ['5', '7', '37', '41', '1000']),
+            ('4.4 system object without a 4.13 counterpart kept and reported',
+             rec[('11001', '7')][9:] == ['', '', '', '1', '1'] and any(x['objects'] == [{'id': '7', 'name': 'System\\ISDN'}]
+                                                         for x in rep['needs_review'])),
+            ('a system object named differently in 4.13 is reported, not renamed',
+             rec[('11001', '37')][2] == 'System\\Seriennummer'
+             and any(o.get('id') == '37' for x in rep['needs_review'] for o in x.get('objects', []))),
+            ('ordinary objects unchanged', rec[('11001', '1000')][9] == 'COBJ1000'),
+            ('settings extended with the blank project\'s values', rec[('10001', '0')][-2:] == ['1', '0']
+             and rep['changes']['settings_extended']['10001']['fields'] == '13 -> 15'),
+            ('device type from the blank project, as an assumption',
+             rec[('99997', '0')][5] == '2' and any('device type' in a for a in rep['assumptions'])),
+            ('4.4-only families and blank-only families are listed', list(rep['record_families']['expert_4_4_only'])
+             == ['10020'] and rep['record_families']['blank_only_not_added'] == ['26001']),
+            ('project folder copied', (t / 'out' / 'p' / 'qc_hst' / '0-1.hst').exists()),
+            ('a template missing from the quad folder is reported, nothing installed',
+             rep['quadclient_packages']['missing'] == ['0-1.hst'] and not (quad / 'templates' / 'data').exists()),
+        ]
+        try:
+            convert(t / 'p.hs3', t / 'blank.hs4', t / 'out')
+            checks.append(('an existing output is never overwritten', False))
+        except ConvertError:
+            checks.append(('an existing output is never overwritten', True))
+        rep2 = convert(t / 'p.hs3', t / 'blank.hs4', t / 'out2', quad=quad, quad_import=True)
+        checks.append(('--quad-import adds the template (src and data), as QuadClient Import does',
+                       rep2['quadclient_packages']['added'] == ['0-1.hst']
+                       and (quad / 'templates' / 'src' / '0-1.hst').exists()
+                       and (quad / 'templates' / 'data' / '0-1' / 'version.xml').exists()))
+        rep3 = convert(t / 'p.hs3', t / 'blank.hs4', t / 'out3', quad=quad)
+        checks.append(('an installed template is listed as installed',
+                       rep3['quadclient_packages']['installed'] == ['0-1.hst']))
+        changed = _hs3(body).replace(b'10020|0|1', b'10020|0|2')
+        changed = changed.replace(hs3_source.checksum(body).encode(), b'0' * 32)
+        (t / 'm.hs3').write_bytes(changed)
+        shutil.copytree(t / 'p', t / 'm')
+        try:
+            convert(t / 'm.hs3', t / 'blank.hs4', t / 'out4')
+            checks.append(('an .hs3 that does not match its signature is refused', False))
+        except ConvertError:
+            checks.append(('an .hs3 that does not match its signature is refused', True))
+        try:
+            convert(t / 'out' / 'p.hs4', t / 'blank.hs4', t / 'out5')
+            checks.append(('an .hs4 input is refused', False))
+        except (ConvertError, hs3_source.SourceError):
+            checks.append(('an .hs4 input is refused', True))
+    ok = hs4_source.run_self_test()
+    for label, good in checks:
+        print('%s %s' % ('ok  ' if good else 'FAIL', label))
+    return ok and all(good for _, good in checks)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description='Convert an Expert 4.4 project (.hs3) into an Expert 4.13 project '
+                                             '(.hs4), offline (experimental).')
+    ap.add_argument('hs3', nargs='?', help='the .hs3 file; its project folder must be next to it')
+    ap.add_argument('--blank', help='a blank project saved by Expert 4.13 (.hs4): the reference for the rules')
+    ap.add_argument('--out', help='folder for NAME.hs4 and NAME/ (new names only; nothing is overwritten)')
+    ap.add_argument('--name', help='project name (default: the input\'s)')
+    ap.add_argument('--quad', help='Expert 4.13 quad folder (Public Documents/Gira/HS+FS Experte 4.13/quad), to '
+                                   'compare the project\'s QuadClient templates and plug-ins with')
+    ap.add_argument('--quad-import', action='store_true',
+                    help='with --quad: add the missing templates and plug-ins there (never replaces a file)')
+    ap.add_argument('--allow-modified', action='store_true', help='convert an .hs3 that does not match its signature')
+    ap.add_argument('--report', help='JSON report (default: OUT/NAME-conversion.json)')
+    ap.add_argument('--self-test', action='store_true', help='run the offline tests and exit')
+    a = ap.parse_args(argv)
+    if a.self_test:
+        return 0 if run_self_test() else 1
+    if not (a.hs3 and a.blank and a.out):
+        ap.error('give the .hs3 file, --blank and --out (or --self-test)')
+    if a.quad_import and not a.quad:
+        ap.error('--quad-import needs --quad')
+    try:
+        report = convert(a.hs3, a.blank, a.out, a.name, a.quad, a.quad_import, a.allow_modified)
+        name = a.name or pathlib.Path(a.hs3).stem
+        write_report(report, a.report or pathlib.Path(a.out) / (name + '-conversion.json'))
+    except (ConvertError, hs3_source.SourceError, hs4_source.SourceError, OSError) as e:
+        print('ERROR: %s' % e, file=sys.stderr)
+        return 1
+    c = report['changes']
+    print('written %s' % (pathlib.Path(a.out) / report['output']))
+    print('  system object tags cleared: %d; system objects added: %d; settings extended: %d'
+          % (c['system_object_tags_cleared'], len(c['system_objects_added']), len(c['settings_extended'])))
+    for p in report['problems']:
+        print('  problem: %s' % p)
+    for n in report['needs_review']:
+        print('  review: %s (%d)' % (n['what'].split(' (')[0].split(';')[0], len(n.get('objects', n.get('files', [])))))
+    print('next: ' + '; '.join(report['next_steps']))
+    return 2 if report['problems'] or report['needs_review'] else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

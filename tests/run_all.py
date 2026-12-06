@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run every offline test of tools 01 to 05, plus a smoke test of logic_isomorphism_check.py.
+"""Run every offline test of tools 01 to 06, plus a smoke test of logic_isomorphism_check.py.
 
 Usage: python tests/run_all.py
 
@@ -29,6 +29,7 @@ SUITES = [
     ('03 reconstruction (compile environment, offline)', os.path.join(ROOT, '03-reconstruction', 'expert_env.py')),
     ('04 validation', os.path.join(ROOT, '04-validation', 'hst_audit.py')),
     ('05 transfer (HST upload, simulated HomeServer)', os.path.join(ROOT, '05-transfer', 'hs_transfer_upload.py')),
+    ('06 conversion (HS3 to HS4)', os.path.join(ROOT, '06-conversion', 'hs3_to_hs4.py')),
 ]
 
 
