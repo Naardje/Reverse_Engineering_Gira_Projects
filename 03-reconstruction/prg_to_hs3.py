@@ -61,6 +61,12 @@ class GenerateError(RuntimeError):
     pass
 
 
+def inside(path, folder):
+    """True when path lies in folder (not in a sibling folder whose name merely starts the same)."""
+    path, folder = pathlib.Path(path).resolve(), pathlib.Path(folder).resolve()
+    return path == folder or folder in path.parents
+
+
 class ResearchCase(GenerateError):
     """The input needs mappings no verified profile has. research holds what is known about it (version evidence,
     record families, layout differences), for a report instead of a project."""
@@ -1400,7 +1406,7 @@ def apply_design(body, records, files, report, expert_root, first_id, objects, d
                                   'template design kept. Supply its folder with --design-dir (prg_to_hs3.py --needs '
                                   'lists what the input needs)' % (design, title))
         return body, set(), None
-    supplied = not str(hsc).startswith(str(pathlib.Path(expert_root)))
+    supplied = not inside(hsc, expert_root)
     lines, used, maps = visu_design.design_lines(records, design, hsc, first_id, report)
     pages, backgrounds, page_ids = visu_design.qc_pages(records, design, maps, objects.src_of_rt,
                                                         maps['next_id'] + 1000, report)
@@ -1466,7 +1472,7 @@ def requirements(source, expert_root=None, design_dirs=(), hsl_dirs=()):
         det = visu_design.detect(records, expert_root, design_dirs) if expert_root else None
         hsc = det[4] if det else None
         state = 'unknown (no --expert)' if not expert_root else 'missing' if hsc is None else \
-            'installed' if str(hsc).startswith(str(pathlib.Path(expert_root))) else 'supplied'
+            'installed' if inside(hsc, expert_root) else 'supplied'
         prefix = design.upper() + '/'
         out['design'] = {'name': design, 'title': title, 'state': state,
                          'client_hsc': str(hsc) if state == 'supplied' else None,

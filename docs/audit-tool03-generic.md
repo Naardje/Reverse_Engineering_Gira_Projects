@@ -63,7 +63,7 @@ What remains open on each input:
    A first test with Expert 4.13 (firmware 207):
    - Its HSTs are read (new flat layout), its version is recognised, and the needs list works.
    - Rebuilding needs a 4.13 profile and a writer for its `.hs4` source format. Expert 4.4 cannot load modules that are newer than 4.4.
-   - Follow-up: the `.hs4` writer exists. Objects, users and the design are mapped for 4.13, and the rebuilt vendor sample compiles in 4.13 with 0 errors (research log). The other changed layouts are still open.
+   - Follow-up: the `.hs4` writer exists (since moved to [step 06](../06-conversion/), which also converts 4.4 projects to 4.13). Objects, users and the design are mapped for 4.13, and the rebuilt vendor sample compiles in 4.13 with 0 errors (research log). The other changed layouts are still open.
 
    See the research log, "A newer Expert".
 2. **Breadth of the corpus.** Each new independent project has shown new families. Demo project A brought five gaps at once:

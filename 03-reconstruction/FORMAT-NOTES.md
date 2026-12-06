@@ -58,7 +58,7 @@ Graph reconstruction used explicit runtime-to-source maps and worksheet grouping
 6. Recompute file integrity checksum; export to a new offline-only project.
 7. Require an Expert HST and semantic comparison before marking a candidate verified.
 
-The original source project may also have companion folders and files (e.g. hs_dat, quadconfig, visualization designs and project metadata). A standalone HS3 is not guaranteed sufficient for complete recovery. No complete public generator exists yet. A private generator following this design rebuilt one 4.4 installation that was confirmed on its device (see the [audit notes](../04-validation/AUDIT.md#confirmation-on-the-device)); it is not published.
+The original source project may also have companion folders and files (e.g. hs_dat, quadconfig, visualization designs and project metadata). A standalone HS3 is not guaranteed sufficient for complete recovery. A private generator following this design rebuilt one 4.4 installation that was confirmed on its device (see the [audit notes](../04-validation/AUDIT.md#confirmation-on-the-device)). The public, experimental generator of this step ([prg_to_hs3.py](prg_to_hs3.py)) follows the same design.
 
 
 ## Additional compiler-confirmed observations (V4–V6)
@@ -70,7 +70,7 @@ The original source project may also have companion folders and files (e.g. hs_d
 - Native QuadConfig companions include project.xml, experte/links.lst and transfer/co.lst, among additional registries and template packages. Source and runtime identifiers must be mapped coherently. The actual matching project directory and native QuadConfig open/save/export must be checked. Supplying the native template packages alone did not make QC appear in the V6 HST.
 - The Expert transfer checkbox was actually enabled in the tested UI. The missing .NET 3.5 prerequisite prevented QuadConfig opening; whether this explains the missing export remains a hypothesis pending a positive control.
 
-See [Windows compiler validation](../04-validation/WINDOWS-COMPILER.md). The public generator is still pending.
+See [Windows compiler validation](../04-validation/WINDOWS-COMPILER.md).
 
 *Historical (2026-12-03):* the subsequent Windows CI pilot reached the installed Expert GUI and QuadConfig Addon Import dialog. All six referenced template identifiers and slot names were found in the official installed library, but copying the packages into the disposable project did not resolve the modal. *Superseded (2026-12-04):* the cause was a malformed menu-symbol package, and the QuadClient layer of the reconstruction then compiled. See [QuadConfig templates](QUADCONFIG-TEMPLATES.md) and [addon diagnostics](../04-validation/ADDON-DIAGNOSTICS.md#outcome--2026-12-04).
 
@@ -206,3 +206,7 @@ re-exported and compared with `hst_audit.py`. Field numbers are zero-based and i
   - TT: `ALL`. FM: `0`.
   - HS1 = HS2 = lower-case md5 of the `hs.dat` bytes.
   - CODE = upper-case md5 of (a salt string compiled into experte.exe, followed by the `info.dat` text before `CODE=`). Verified on three exports. The salt is read from the local experte.exe at run time and is not stored in this repository.
+
+## Expert 4.13 sources (.hs4)
+
+Expert 4.13 saves the same source records in another container: no header or sections, the `99999` record first, and a last line `99991|` with an MD5 over every line before it. The format is implemented in [hs4_source.py](../06-conversion/hs4_source.py). What changes between 4.4 and 4.13 records (system objects, extended settings, device type, QuadClient packages) is in [step 06](../06-conversion/README.md#what-changes).

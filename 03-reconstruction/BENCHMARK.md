@@ -62,7 +62,7 @@ See [benchmark results](#measured-expert-44) below. Results that come from the v
 | Demo project B (published by the vendor, 2010, QuadClient plug-in demo) | **not compiled** | research case | — | — | — | — |
 | Demo project C (publicly downloadable from the vendor, 2018, URL endpoint demo, made with Expert 4.7), prepared with three settings | compiled | **L1 reconstructed** | passed | 0 errors | passed, structure verified | 5 open findings (1 archive member, 4 decoder notices identical on both sides) |
 
-The two demonstration projects were published by the vendor. They stay on the test machine and only these counts are published. They are independent of the generator's template.
+The demonstration projects were published by the vendor. They stay on the test machine and only these counts are published. They are independent of the generator's template.
 
 - **Demo project A** uses a design that Expert 4.4 does not install. It is the first case for the needs list (`prg_to_hs3.py --needs`). From the HST alone the generator keeps the template design, so the design and visualisation records differ. With the project's design folder supplied, they match except for the visualisation elements still open for L2.
 - **Demo project C** is a public download (no login). As published, the original does not pass Expert 4.4's check: three settings are deliberately left blank (the object gateway is disabled, there is no administrator password, the web server port is not valid). A copy with only those three settings filled is the corpus input; its project content is unchanged.

@@ -8,7 +8,7 @@ Converts an editable Expert 4.4 project (`.hs3` and its folder) into an Expert 4
 
 **Experimental.** The rules were measured on one project, the Expert 4.4 vendor sample, with Expert 4.13 (build 4.13.0.250731) as the judge, under Wine. The QuadClient part has not been compiled (see the limitations). Always let Expert 4.13 check the result, and audit its export with [step 04](../04-validation/).
 
-The input can be a project you have, or one that [step 03](../03-reconstruction/) rebuilt.
+The input can be a project you have, or one that [step 03](../03-reconstruction/) rebuilt. Python 3.8 or newer, standard library only. The tool reads `.hs3` files with step 03's `hs3_source.py`, so keep the repository layout.
 
 ### What changes
 

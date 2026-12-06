@@ -1,4 +1,4 @@
-# Step 04 — Offline Expert validation
+# Step 04 — Offline HST audit
 
 [Back to project overview](../README.md)
 

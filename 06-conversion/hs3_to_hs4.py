@@ -180,10 +180,13 @@ def quad_packages(project_dir, quad, do_import, report):
                 data = quad / kind / 'data' / p.stem
                 if data.exists():
                     raise ConvertError('%s exists without %s; not touched' % (data, src))
+                if not src.parent.is_dir():
+                    raise ConvertError('%s is not an Expert 4.13 quad folder (%s missing)' % (quad, src.parent))
                 with zipfile.ZipFile(p) as z:
+                    root = data.resolve()
                     for info in z.infolist():
-                        target = (data / info.filename).resolve()
-                        if not str(target).startswith(str(data.resolve())):
+                        target = (root / info.filename).resolve()
+                        if root not in target.parents:
                             raise ConvertError('unsafe member name in %s: %r' % (p.name, info.filename))
                     data.mkdir(parents=True)
                     z.extractall(data)
@@ -337,6 +340,18 @@ def run_self_test():
                        rep2['quadclient_packages']['added'] == ['0-1.hst']
                        and (quad / 'templates' / 'src' / '0-1.hst').exists()
                        and (quad / 'templates' / 'data' / '0-1' / 'version.xml').exists()))
+        with zipfile.ZipFile(t / 'p' / 'qc_hst' / '0-2.hst', 'w') as z:
+            z.writestr('../0-20/evil.txt', 'x')      # leaves 0-2/ for its sibling 0-20/ (same name prefix)
+        try:
+            convert(t / 'p.hs3', t / 'blank.hs4', t / 'outz', quad=quad, quad_import=True)
+            checks.append(('--quad-import refuses a member that leaves its folder (sibling with the same prefix)',
+                           False))
+        except ConvertError:
+            checks.append(('--quad-import refuses a member that leaves its folder (sibling with the same prefix)',
+                           not (quad / 'templates' / '0-20').exists() and not (quad / 'templates' / 'data' / '0-20')
+                           .exists() and not (quad / 'templates' / 'data' / '0-2').exists()))
+        (t / 'p' / 'qc_hst' / '0-2.hst').unlink()
+        shutil.rmtree(t / 'outz', ignore_errors=True)
         rep3 = convert(t / 'p.hs3', t / 'blank.hs4', t / 'out3', quad=quad)
         checks.append(('an installed template is listed as installed',
                        rep3['quadclient_packages']['installed'] == ['0-1.hst']))
@@ -381,10 +396,13 @@ def main(argv=None):
         ap.error('give the .hs3 file, --blank and --out (or --self-test)')
     if a.quad_import and not a.quad:
         ap.error('--quad-import needs --quad')
+    name = a.name or pathlib.Path(a.hs3).stem
+    report_path = pathlib.Path(a.report or pathlib.Path(a.out) / (name + '-conversion.json'))
     try:
+        if report_path.exists():          # checked first, so that an error leaves nothing written
+            raise ConvertError('report exists: %s' % report_path)
         report = convert(a.hs3, a.blank, a.out, a.name, a.quad, a.quad_import, a.allow_modified)
-        name = a.name or pathlib.Path(a.hs3).stem
-        write_report(report, a.report or pathlib.Path(a.out) / (name + '-conversion.json'))
+        write_report(report, report_path)
     except (ConvertError, hs3_source.SourceError, hs4_source.SourceError, OSError) as e:
         print('ERROR: %s' % e, file=sys.stderr)
         return 1

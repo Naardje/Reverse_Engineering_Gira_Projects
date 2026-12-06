@@ -12,6 +12,18 @@ Exit codes, output files, backup types, compatibility and troubleshooting for:
 
 Step 03 has its own exit codes and report; see its [README](../03-reconstruction/README.md).
 
+## Dependencies between steps
+
+Keep the repository's folder layout: some tools load code from another step's folder.
+
+| Step | Uses | What for |
+| --- | --- | --- |
+| 02 | — (one self-test compares its input limit with 01 when 01 is present) | — |
+| 03 | 02 `prg_decode.py`, 04 `hst_audit.py`, 06 `hs4_source.py` | Decoding PRG.DAT, reading HSTs of both layouts, reading and writing `.hs4` templates |
+| 04 | 02 `prg_decode.py` (or a copy next to it) | Decoding the PRG.DAT reference |
+| 05 | 01 `hs_transfer_readonly.py` | Login, signatures and the read requests of the backup |
+| 06 | 03 `hs3_source.py` | Reading `.hs3` projects |
+
 ## Exit codes
 
 | Tool | 0 | 1 | 2 | 3 |
@@ -75,7 +87,8 @@ The extractor's code also has a retentive-memory download mode (`rem`), but its 
 | Linux | Ubuntu 22.04 (Python 3.8, 3.9) and the current `ubuntu-latest`, reported by the runner as Ubuntu 26.04 (Python 3.10–3.14) | GitHub Actions |
 | Windows | `windows-latest`, Python 3.8–3.14 | GitHub Actions. The `.bat` launchers run without input, started by a relative path ([`tests/check_launchers.py`](../tests/check_launchers.py)). |
 | macOS | Not tested | — |
-| HomeServer firmware / Expert | 4.4 only, one installation | Private verification of decoder and audit v0.1.0; the device confirmed the reconstruction. Private Windows run of the launchers, redaction and audit after v0.3.0 ([details](maintenance-v0.3.0.md#launcher-fix-after-v030)) |
+| Step 03 generator | Expert 4.4 (verified); Expert 4.13 inputs read, `.hs4` from a 4.13 template compiled by Expert 4.13 under Wine | One installation, the vendor sample, public demonstration projects ([benchmark](../03-reconstruction/BENCHMARK.md)) |
+| HomeServer firmware / Expert | 4.4: one installation confirmed on its device. 4.13 (firmware 207): HSTs read by steps 03 and 04, projects compiled by Expert 4.13 under Wine, nothing confirmed on a device | Private verification of decoder and audit v0.1.0; the device confirmed the reconstruction. Private Windows run of the launchers, redaction and audit after v0.3.0 ([details](maintenance-v0.3.0.md#launcher-fix-after-v030)) |
 | Other firmware | Unverified. Layouts that differ in known ways are reported; unknown layouts are refused. | — |
 
 **CI evidence.** Run [47472709120](https://github.com/Naardje/Reverse_Engineering_Gira_Projects/actions/runs/47472709120) (commit `22d0990`, tools v0.2.0) passed all 14 jobs:
@@ -87,6 +100,8 @@ The extractor's code also has a retentive-memory download mode (`rem`), but its 
 The first run on the v0.2.0 commit failed in one job only: Python 3.9 could not be installed on Ubuntu 26.04, so 3.9 was moved to Ubuntu 22.04. No test failed. Run [47473835584](https://github.com/Naardje/Reverse_Engineering_Gira_Projects/actions/runs/47473835584) (commit `8dcc79c`, tools v0.3.0) passed the same 14 jobs; details are in the [v0.3.0 maintenance record](maintenance-v0.3.0.md#test-results).
 
 Run [47475654378](https://github.com/Naardje/Reverse_Engineering_Gira_Projects/actions/runs/47475654378) (commit `776952d`, launcher path fix) passed the same 14 jobs, including the new launcher check on all 7 Windows jobs.
+
+Run [47633660502](https://github.com/Naardje/Reverse_Engineering_Gira_Projects/actions/runs/47633660502) (commit `c74f25e`, with steps 05 and 06) passed the same 14 jobs. The cross-tool audit also ran every suite locally on Python 3.8.20 ([audit](audit-all-tools.md)).
 
 ## Troubleshooting
 
@@ -107,4 +122,7 @@ Run [47475654378](https://github.com/Naardje/Reverse_Engineering_Gira_Projects/a
 | Step 01 `Antwoordhandtekening ongeldig` / `HTTP-aanvraag niet aanvaard` | Wrong password or user, a non-admin user, or the wrong port | Use the Expert admin account and the Expert transfer port. Nothing was saved. |
 | Step 05 `flat layout of a newer Expert` | The HST was saved by a newer Expert (seen with 4.13) | Not supported. Export with Expert 4.4, or transfer with Gira's own tools. |
 | Step 05 report without `WRITE OK` (`CHECK ERR`, `Projekt zu gross`, ...) | The device refused the project | Nothing was stored. Read `prot.dat` in the run folder; the backup is next to it. |
+| Step 06 `does not match its own signature` | The `.hs3` was changed outside Expert | Open and save it in Expert 4.4 first, or use `--allow-modified` if you know the change. |
+| Step 06 `QuadClient template(s)/plug-in(s) ... not installed` | Expert 4.13 keeps them in its `quad` folder | Run with `--quad` and `--quad-import`, or use "QuadClient Import" in Expert 4.13. |
+| Expert 4.13 `Das verwendete Passwort erfüllt nicht die notwendigen Voraussetzungen` | Stricter password rules in 4.13 | Set a new password for that user in Expert 4.13; it does not transfer until then. |
 | Self-test fails | Damaged download of the repository, or an unsupported Python | Download the repository again. Use Python 3.8 or newer. Do not continue. |

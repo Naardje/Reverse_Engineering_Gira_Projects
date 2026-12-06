@@ -2,7 +2,7 @@
 
 The intended loop is PRG.DAT -> decoded records -> HS3 -> Expert transfer to file -> HST -> STAMM.DAT -> semantic diff.
 
-The observed whole-project transfer HST files are ZIP archives with info.dat and hs.dat; hs.dat is itself a ZIP containing stamm.dat and other members. Parse in memory with size limits. Never extract untrusted paths directly, and never execute contents. Some other HST files are function-template archives; reject unexpected structures rather than assuming every HST is a whole-project export.
+The observed whole-project transfer HST files of Expert 4.4 are ZIP archives with info.dat and hs.dat; hs.dat is itself a ZIP containing stamm.dat and other members. Expert 4.13 writes one flat ZIP instead (`project/…` members with `.hash` files); `hst_audit.py` reads both. Parse in memory with size limits. Never extract untrusted paths directly, and never execute contents. Some other HST files are function-template archives; reject unexpected structures rather than assuming every HST is a whole-project export.
 
 ## Semantic comparison
 

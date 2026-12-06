@@ -2,7 +2,7 @@
 
 [Back to project overview](../README.md)
 
-**Status: v0.3.0, experimental. A compile environment, a generator from decoded runtime records to an Expert project and a PRG.DAT → HST packager are available. The per-type mappings are hand-checked on one Expert 4.4 installation and three test projects; a generic, rule-driven translator (rules derived with Expert as an oracle) is in progress. See the limits below, the [maintenance record](../docs/maintenance-tool03-v0.2.0.md) and the [QuadClient semantics](SEMANTICS.md) added in v0.3.0.**
+**Status: v0.3.0, experimental. A compile environment, a generator from decoded runtime records to an Expert project and a PRG.DAT → HST packager are available. The per-type mappings are checked on one Expert 4.4 installation, the vendor sample project and public demonstration projects ([benchmark](BENCHMARK.md)); a generic, rule-driven translator (rules derived with Expert as an oracle) is in progress. Expert 4.13 inputs are read; converting a 4.4 project to 4.13 is [step 06](../06-conversion/). See the limits below, the [maintenance record](../docs/maintenance-tool03-v0.2.0.md) and the [QuadClient semantics](SEMANTICS.md) added in v0.3.0.**
 
 **Private result.** One HomeServer 4.4 installation was reconstructed with private, installation-specific tooling:
 - Expert compiled the editable project;
