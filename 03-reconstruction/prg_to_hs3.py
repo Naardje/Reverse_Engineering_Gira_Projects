@@ -2305,6 +2305,11 @@ def run_self_test():
                        refused and not rep['version']['verified_profile'] and any('unverified' in p for p in rep['problems'])))
         checks.append(('unsupported version is a research case with its evidence',
                        research['version']['firmware'] == '999' and research['record_families'].get('4000') == 3))
+        import versions
+        newer = ['1005|"20251101"', '4000|1|' + '|'.join(['0'] * 25)]
+        checks.append(('an Expert 4.13 HST (firmware 207) gets 4.13, not 4.12, which cannot open 4.13 projects',
+                       versions.detect(newer, {'VERSION.DAT': b'207'})['recommended'] == '4.13'
+                       and versions.detect(newer, {})['recommended'] == max(versions.PROFILES, key=versions._key)))
         conf = {v['confidence'] for c, v in rep['coverage'].items() if c != '_summary' and v['state'] != 'left out'}
         checks.append(('rules applied to an unverified version count as hypotheses',
                        rep['profile']['verified'] is False and conf == {'hypothesis'}))

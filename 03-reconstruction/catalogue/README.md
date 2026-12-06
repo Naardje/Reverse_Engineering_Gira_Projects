@@ -134,7 +134,9 @@ Requirements:
 
 The script:
 - writes `expert-catalogue-<time>.json` next to the ZIPs;
-- adds that version to `catalogue.json`. The import is idempotent and order-independent, and the version gets its own bit.
+- adds that version to `catalogue.json`, in one step (an interrupted run leaves the previous file). The import is idempotent and order-independent, and the version gets its own bit.
+
+The version is read from the archive name, so keep the number in it (for example `..._v4.13.0.zip`). An archive without one is inventoried but not merged; the script says so. Exit code 2 means that at least one inventory is incomplete or failed.
 
 To share it, propose the changed `catalogue.json`. It holds metadata only. Keep the JSON next to the ZIPs local: it lists installer paths.
 

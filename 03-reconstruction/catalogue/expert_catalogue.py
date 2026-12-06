@@ -190,10 +190,14 @@ def main(argv=None):
     if a.catalogue:
         import import_catalogue
         ok = [x for x in result['archives'] if x['status'] != 'error']
+        for x in [x for x in ok if not import_catalogue.cl.version_key(x.get('version_hint') or x['archive'])]:
+            print('not merged:', x['archive'], '(no Expert version in the archive name; rename it, e.g. with '
+                  '"4.13", and run again)', flush=True)
+            ok.remove(x)
         if ok:
             base = json.loads(a.catalogue.read_text(encoding='utf-8')) if a.catalogue.is_file() else None
             doc = import_catalogue.build([(output.name, dict(result, archives=ok))], base)
-            a.catalogue.write_text(import_catalogue.dumps(doc), encoding='utf-8')
+            import_catalogue.write_atomic(a.catalogue, import_catalogue.dumps(doc))
             print('catalogue updated:', a.catalogue, '(versions: %s)' % ', '.join(v['key'] for v in doc['versions']))
     return 0 if all(x['status'] == 'inventory_found_not_completeness_verified' for x in result['archives']) else 2
 

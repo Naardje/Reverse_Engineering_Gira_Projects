@@ -66,11 +66,29 @@ def logic_smoke(tmp):
             run('logic_isomorphism_check (changed flag)', [check, same, changed], 2)]
 
 
+def launcher_syntax():
+    """Every .bat launcher uses cmd syntax: a Unix redirect such as '>/dev/null' fails in cmd, so the command
+    before it is reported as missing (the full launcher check, tests/check_launchers.py, runs on Windows only)."""
+    bad = []
+    for dirpath, dirnames, filenames in os.walk(ROOT):
+        dirnames[:] = [d for d in dirnames if not d.startswith('.')]
+        for name in filenames:
+            if name.lower().endswith('.bat'):
+                path = os.path.join(dirpath, name)
+                with open(path, encoding='latin-1') as f:
+                    for n, line in enumerate(f, 1):
+                        if '/dev/null' in line:
+                            bad.append('%s:%d' % (os.path.relpath(path, ROOT), n))
+    print('%s .bat launchers use cmd redirects%s' % ('ok  ' if not bad else 'FAIL', (': ' + ', '.join(bad)) if bad else ''))
+    return not bad
+
+
 def main():
     print('Python %s on %s' % (sys.version.split()[0], sys.platform))
     results = [run(label + ' --self-test', [path, '--self-test']) for label, path in SUITES]
     with tempfile.TemporaryDirectory() as tmp:
         results += logic_smoke(tmp)
+    results.append(launcher_syntax())
     print('%d/%d passed' % (sum(results), len(results)))
     return 0 if all(results) else 1
 

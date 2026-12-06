@@ -23,6 +23,7 @@ What is merged, and how:
 """
 import argparse
 import json
+import os
 import pathlib
 import sys
 
@@ -68,7 +69,11 @@ class Store:
     # ---- inputs
     def add_archive(self, archive, entries):
         """entries: (category, entry, path) of one archive of an uploaded v1/v2 catalogue."""
-        key = self.version(cl.version_key(archive.get('version_hint') or archive.get('archive')),
+        version = cl.version_key(archive.get('version_hint') or archive.get('archive'))
+        if version is None:
+            raise ValueError('%s: the Expert version cannot be read from the archive name; rename it (for example '
+                             'with "4.13" in the name) and run the inventory again' % archive.get('archive'))
+        key = self.version(version,
                            evidence='uploaded inventory of %s (version from the archive name)' % archive.get('archive'),
                            archive_sha256=archive.get('archive_sha256'), status=archive.get('status'))
         for cat, e, path in entries:
@@ -286,6 +291,18 @@ def dumps(doc):
     return '\n'.join(out) + '\n'
 
 
+def write_atomic(path, text):
+    """Replace path with text in one step: an interrupted run leaves the old file, never half a catalogue."""
+    path = pathlib.Path(path)
+    tmp = path.with_name(path.name + '.tmp-%d' % os.getpid())
+    try:
+        tmp.write_text(text, encoding='utf-8')
+        os.replace(str(tmp), str(path))
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+
+
 def build(inputs, base=None):
     st = Store()
     if base:
@@ -314,7 +331,7 @@ def main(argv=None):
     inputs = [(pathlib.Path(p).name, json.loads(pathlib.Path(p).read_text(encoding='utf-8'))) for p in args.inputs]
     doc = build(inputs, base)
     text = dumps(doc)
-    pathlib.Path(args.out).write_text(text, encoding='utf-8')
+    write_atomic(args.out, text)
     n = lambda g: sum(len(v) for v in doc[g].values())
     print('%d versions, %d logic module IDs (%d definitions), %d designs (%d variants), %d QuadClient packages '
           '(%d variants), %d bytes -> %s' % (len(doc['versions']), len(doc['logic_modules']), n('logic_modules'),

@@ -168,6 +168,24 @@ def run_self_test():
     catfile = tmp / 'catalogue.json'
     catfile.write_text(text, 'utf-8')
 
+    # ---- audit 2026-12-06: archive without a version, atomic write, plug-in wording
+    try:
+        import_catalogue.build([('nover', {'archives': [{'archive': 'installer.zip', 'version_hint': None,
+                                                         'logic_modules': []}]})])
+        nover = 'accepted'
+    except ValueError as e:
+        nover = str(e)
+    checks.append(('an archive without a version in its name is refused with a clear message, not a crash',
+                   'cannot be read from the archive name' in nover))
+    target = tmp / 'atomic.json'
+    target.write_text('old', 'utf-8')
+    import_catalogue.write_atomic(target, 'new')
+    checks.append(('catalogue written in one step, no temporary file left',
+                   target.read_text('utf-8') == 'new' and sorted(p.name for p in tmp.glob('atomic.json*')) == ['atomic.json']))
+    plug = cl.classify_package('plugin', '9-9', {}, None, None)
+    checks.append(('a missing plug-in does not promise more than dependencies.py (QuadConfig cannot configure it)',
+                   'cannot configure' in plug['can_continue']))
+
     # ---- classification through requirements()
     client = (b'<project><devices><device id="1" template="1-8" txt="a"><connect slot="s1" id="5"/>'
               b'<connect slot="s2" id="6"/></device></devices></project>')

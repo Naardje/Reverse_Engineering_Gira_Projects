@@ -514,7 +514,6 @@ def _quad(m, client, files, objects, templates, sources):
                    tag=ko, object=rid)
 
     # ---- building: floors and rooms
-    places = collections.OrderedDict()           # room/floor node id -> caption path
     rooms_el = root.find('rooms')
     current_floor = None
     floor_seq = 0

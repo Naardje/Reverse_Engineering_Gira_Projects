@@ -53,7 +53,7 @@ PROFILES = {
         'download_page': 'https://download.gira.de/en',
     },
     '4.13': {
-        'build': '4.13.0.250731', 'verified': False, 'released': '2025-10-01', 'program_folder': 'HS+FS Experte 4.13',
+        'build': '4.13.0.250731', 'firmware': '207', 'verified': False, 'released': '2025-10-01', 'program_folder': 'HS+FS Experte 4.13',
         'download_page': 'https://www.partner.gira.com/en/service/download/index.html?id=3501',
         'release_notes': 'https://partner.gira.de/data3/ReleasenotesExperteV4.13.0-en.pdf',
     },
@@ -104,7 +104,7 @@ def detect(records, files):
         report['recommended'] = by_fw[0]
     else:
         newer = sorted((v for v in PROFILES if _key(v) > (4, 4)), key=_key)
-        report['recommended'] = newer[0] if newer else None
+        report['recommended'] = newer[-1] if newer else None
         report['notes'].append('the record layout differs from every verified profile: compiled by another Expert '
                                'version; a newer version is recommended (Expert opens projects of older versions)')
     if report['compiled']:

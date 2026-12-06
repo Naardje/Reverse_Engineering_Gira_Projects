@@ -608,7 +608,9 @@ def classify_package(kind, pid, use, cat, local, expect=None):
                          'parameters the project uses' % local.get('version'))
     out['can_continue'] = ('yes' if local and not missing else
                            'yes, but slots hidden by template parameters are not marked (QuadConfig may refuse '
-                           'the project)' if kind == 'template' else 'yes, the plug-in project files are copied')
+                           'the project)' if kind == 'template' else
+                           'yes, the plug-in project files are copied, but QuadConfig cannot configure or compile '
+                           'the instances until the plug-in is installed')
     out['where'] = ('"Documents/Gira/HS+FS Experte <version>/quad/%ss/data/%s" of an Expert installation that ships '
                     'it%s; give the templates folder with --templates' % (kind, pid, ' (%s)' % ', '.join(
                         out['catalogue']['shipped_with'][-2:]) if out['catalogue'] else '')

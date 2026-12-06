@@ -61,6 +61,7 @@ This shows that the method works for that installation. That private result has 
 - [Auditing an HST export against a program download](04-validation/AUDIT.md)
 - [Generic audit of the step 03 generator](docs/audit-tool03-generic.md)
 - [Cross-tool audit of steps 01–06](docs/audit-all-tools.md)
+- [Audit of step 03 after the dependency catalogue](docs/audit-tool03-catalogue.md)
 - [What an Expert 4.13 runtime keeps of the source project](docs/expert-4.13-runtime-retention.md)
 - [Tool reference: exit codes, output files, backup types, compatibility, troubleshooting](docs/reference.md)
 - Corrective maintenance of tools 01, 02 and 04: [v0.2.0](docs/maintenance-v0.2.0.md), [v0.3.0](docs/maintenance-v0.3.0.md)
