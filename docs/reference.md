@@ -34,7 +34,11 @@ Keep the repository's folder layout: some tools load code from another step's fo
 | `logic_isomorphism_check.py` | same circuit of logic instances (instance keys are not judged) | error | different or undetermined | — |
 | `hs_transfer_upload.py` | upload accepted (`WRITE OK`); `--check`: the file passed; or `--self-test` passed | stopped: invalid or refused HST, cancellation, refused login, connection error, report without `WRITE OK`, failed self-test | — | — |
 | `hs3_to_hs4.py` | converted, nothing to review; or `--self-test` passed | error, nothing written (unsigned or modified input, existing output, unsigned blank project), failed self-test | converted, with problems or items to review in the report | — |
+| `reconstruct.py` (step 03) | every stage run passed; or `--self-test` passed | a stage failed, or an error | needs review | research case (version without profile). Also: 4 the manual Expert steps are next, 5 cancelled at the dependency step |
+| `dependencies.py` (step 03) | inventory done (open items are in the manifest); or `--self-test` passed | error (for example the manifest file exists) | wrong usage | 5: cancelled, or `--deps-policy stop` with open items |
 | `tests/run_all.py` | every suite passed | at least one suite failed | — | — |
+
+`hst_audit.py --migration` uses the same codes as the strict mode; objects without a source ID count as unjudged (3 with `--strict`).
 
 Judged and unjudged differences are explained in the [step 04 README](../04-validation/README.md#judged-and-unjudged-differences).
 
@@ -82,14 +86,31 @@ The extractor's code also has a retentive-memory download mode (`rem`), but its 
 | Item | Status | Evidence |
 | --- | --- | --- |
 | Step 05 upload | Transfer version 145 (firmware 4.4) only; Expert 4.4 HSTs. Not tested against a real HomeServer | Offline tests against a simulated HomeServer |
-| Step 06 conversion | Expert 4.4 → 4.13 (build 4.13.0.250731); measured on the vendor sample; QuadClient part not compiled under Wine | Expert 4.13 check and export under Wine, step 04 audit |
+| Step 06 conversion | Expert 4.4 → 4.13 (build 4.13.0.250731); measured on the vendor sample; QuadClient part not compiled under Wine; not compared with Gira's own archive-and-import route (see below) | Expert 4.13 check and export under Wine; step 04 `--migration` finds the logic isomorphic and the objects equal |
+| Step 04 migration mode | Expert 4.4 ↔ 4.13 by source object ID | The vendor samples of both versions ([retention study](expert-4.13-runtime-retention.md)) |
 | Python | 3.8–3.14 | GitHub Actions, see below |
 | Linux | Ubuntu 22.04 (Python 3.8, 3.9) and the current `ubuntu-latest`, reported by the runner as Ubuntu 26.04 (Python 3.10–3.14) | GitHub Actions |
 | Windows | `windows-latest`, Python 3.8–3.14 | GitHub Actions. The `.bat` launchers run without input, started by a relative path ([`tests/check_launchers.py`](../tests/check_launchers.py)). |
 | macOS | Not tested | — |
 | Step 03 generator | Expert 4.4 (verified); Expert 4.13 inputs read, `.hs4` from a 4.13 template compiled by Expert 4.13 under Wine | One installation, the vendor sample, public demonstration projects ([benchmark](../03-reconstruction/BENCHMARK.md)) |
-| HomeServer firmware / Expert | 4.4: one installation confirmed on its device. 4.13 (firmware 207): HSTs read by steps 03 and 04, projects compiled by Expert 4.13 under Wine, nothing confirmed on a device | Private verification of decoder and audit v0.1.0; the device confirmed the reconstruction. Private Windows run of the launchers, redaction and audit after v0.3.0 ([details](maintenance-v0.3.0.md#launcher-fix-after-v030)) |
+| HomeServer firmware / Expert | 4.4: one installation confirmed on its device. 4.13 (firmware 207): HSTs read by steps 03 and 04, projects compiled by Expert 4.13 under Wine, no PRG.DAT of a 4.13 device examined, nothing confirmed on a device. Steps 01 and 05 speak transfer version 145 (firmware 4.4) only | Private verification of decoder and audit v0.1.0; the device confirmed the reconstruction. Private Windows run of the launchers, redaction and audit after v0.3.0 ([details](maintenance-v0.3.0.md#launcher-fix-after-v030)) |
 | Other firmware | Unverified. Layouts that differ in known ways are reported; unknown layouts are refused. | — |
+
+### Test levels
+
+Claims in this repository rest on one of three levels. Each README says which.
+
+| Level | What runs | What it shows | Where it applies |
+| --- | --- | --- | --- |
+| Offline | Self-tests on synthetic data, no vendor software (`tests/run_all.py`, CI) | The tools do what they are written to do | Every step |
+| Native | Gira's own Expert (4.4 or 4.13) under Wine checks, compiles or exports the result; step 04 audits it | Expert accepts the project and compiles it to the expected runtime | Steps 03 and 06; QuadConfig 4.13 does not run under Wine, so QuadClient parts compiled by 4.13 are not covered |
+| Physical | A HomeServer runs the result | The installation works | Step 01 (download) and the step 03 reconstruction of one 4.4 installation. Not steps 05 and 06, and nothing for firmware 4.13 |
+
+No tool claims that the functions of an installation work; only a test on the installation shows that.
+
+### Step 06 compared with Gira's own route
+
+Gira's route from 4.4 to 4.13 is to archive the project in Expert 4.4 and import the archive in Expert 4.13. Both Experts run under Wine on the test machine, but the archive and import dialogs are not automated (`expert_env.py` drives the check and the export only), and the comparison has not been made yet. A comparison of the two 4.13 exports with step 04's `--migration` mode, and a QuadClient check on Windows, are needed before step 06 can be called equivalent to Gira's route.
 
 **CI evidence.** Run [47472709120](https://github.com/Naardje/Reverse_Engineering_Gira_Projects/actions/runs/47472709120) (commit `22d0990`, tools v0.2.0) passed all 14 jobs:
 

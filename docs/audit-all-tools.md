@@ -75,3 +75,19 @@ Earlier audits looked at one tool each ([tools 01, 02, 04](maintenance-v0.3.0.md
 - **[Generic audit of tool 03](audit-tool03-generic.md):** a pointer to step 06.
 
 The research log and the maintenance records are dated history. They were checked for dead links only, not rewritten.
+
+## Follow-up: independent review of commit 9c45dbe
+
+An independent review asked for format knowledge, user-friendly reconstruction and native evidence before more corrective maintenance. What was done, by priority:
+
+| # | Request | Done | Open |
+| --- | --- | --- | --- |
+| P1 | Complete the menu-visualisation and image gaps, or record them explicitly | Recorded explicitly: the generator now lists the families it does not rebuild (8014, 8017, 8020, 8021, 8037) under `unsupported_functions` and as a problem line ([benchmark](../03-reconstruction/BENCHMARK.md)). | Rebuilding them: 8021's layout is not decoded. |
+| P2 | Interactive dependency discovery and resolution in step 03 | [dependencies.py](../03-reconstruction/dependencies.py): <ul><li>logic modules (native, external, custom, generated), visualisation design, QuadClient templates, plug-ins, symbols and designs, compared by definition and version;</li><li>a dependency folder that is rescanned without decoding again;</li><li>a prompt with rescan, continue, experimental rebuild and cancel (exit 5);</li><li>a JSON manifest, and `--deps-policy` for CI.</li></ul>Tried on the vendor sample (everything available) and on a public demo project (design missing, then supplied and resolved by a rescan). | Whether Expert 4.4 compiles a template that is only in the project's `qc_hst` folder is not measured. |
+| P3 | Migration comparison in step 04 | [migration.py](../04-validation/migration.py), `hst_audit.py --migration`: compares by source object ID. On the vendor sample against its 4.13 conversion: 244 strict differences become 1 judged finding (the QuadClient part that was set aside). The logic is isomorphic. | — |
+| P4 | Compare step 06 with Gira's archive-and-import route; QuadClient on Windows | Not done: the archive and import dialogs are not automated, and QuadConfig 4.13 needs Windows. Stated in the [tool reference](reference.md#step-06-compared-with-giras-own-route). | Both. |
+| P5 | What 4.13 runtime records keep | [Retention study](expert-4.13-runtime-retention.md): source IDs and names in 4000, 6001, 1040, 8024, 4100, 4121, 4010, 1072 and 8115. All matched exactly on the native 4.13 sample and on a converted project. The numbering rule (runtime ID = rank of the source ID) was confirmed in 4.4 and 4.13. | Step 03 uses the object fields only; the other families are next. No PRG.DAT of a 4.13 device was examined. |
+| P6 | L2 only after a passed structural audit; accepted findings do not override needs_review | `benchmark.py`: L2 requires the stage `structurally_audited` to be `passed`. | — |
+| Docs | Stale claims | <ul><li>cameras and diagrams (benchmark);</li><li>names "not compiled" (true for 4.4 only);</li><li>firmware row;</li><li>test levels offline / native / physical ([reference](reference.md#test-levels));</li><li>the dependency workflow ([step 03](../03-reconstruction/README.md#dependencies-what-the-input-needs-dependenciespy)).</li></ul> | — |
+
+Step 05 stays experimental; use Gira's own software for production transfers. Nothing in this follow-up connected to a HomeServer. The validated reference projects and offline tests were kept; 19 of 19 suites pass on Python 3.13 and 3.8.

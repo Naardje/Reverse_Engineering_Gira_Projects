@@ -1962,6 +1962,13 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
     report['assets'] = asset_inventory(files, base_dir, target_dir, report)
     report['coverage'] = coverage(records, handled, report, profile)
     report['unknown_records'] = unknown_records(records, counts, objects, profile)
+    # What the project uses but the generator does not rebuild, stated plainly (not only as unknown records)
+    report['unsupported_functions'] = [{'family': c, 'meaning': u['meaning'], 'records': u['records']}
+                                       for c, u in report['unknown_records'].items() if u['impact'] == 'function']
+    if report['unsupported_functions']:
+        report['problems'].append('not rebuilt (unsupported): %s. These functions are missing from the project; '
+                                  'rebuild them in Expert' % '; '.join('%s %s (%d record(s))' % (
+                                      u['family'], u['meaning'], u['records']) for u in report['unsupported_functions']))
     target_hs3.write_bytes(hs3_source.write(header, body, name + ext))
     recon_checks.set_stage(report, 'generated', 'passed', '%s written; %d problem(s) reported'
                            % (target_hs3.name, len(report['problems'])))
@@ -2172,6 +2179,12 @@ def run_self_test():
                     and rep['coverage']['_summary']['records'] == len(records)),
                    ('unknown records kept with meaning and impact', rep['unknown_records']['1005']['lines'] == [records[0]]
                     and rep['unknown_records']['1005']['impact'] == 'none')]
+        checks.append(('unsupported functions listed plainly (none in the fixture)', rep['unsupported_functions'] == []))
+        (tmp / 'menu.dat').write_bytes(prg_decode.build_prg(records + ['8014|1' + '|0' * 9, '8014|2' + '|0' * 9]))
+        rep = generate(tmp / 'menu.dat', tmp / 'base.hs3', tmp / 'out', 'menu')
+        checks.append(('menu visualisation (8014) reported as an unsupported function',
+                       [(u['family'], u['records']) for u in rep['unsupported_functions']] == [('8014', 2)]
+                       and any(p.startswith('not rebuilt (unsupported): 8014') for p in rep['problems'])))
         damaged = bytearray(prg)
         damaged[0] ^= 0xff
         (tmp / 'bad.dat').write_bytes(bytes(damaged))

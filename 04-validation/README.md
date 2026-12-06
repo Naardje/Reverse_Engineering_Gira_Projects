@@ -25,6 +25,7 @@ python3 hst_audit.py --self-test
 python3 hst_audit.py export.hst prg.dat -o audit.json
 python3 hst_audit.py new.hst previous.hst --strict
 python3 hst_audit.py new.hst prg.dat --strict --ignore-unjudged
+python3 hst_audit.py --migration export413.hst export44.hst --reference-source PROJECT.hs3   # across versions
 ```
 
 The console lists every difference category, for example:
@@ -46,6 +47,49 @@ logic: isomorphic
 - **Unjudged** differences (report key `unjudged_findings`) are reported, but their effect on the device is not known, so the audit does not decide whether they matter. At present this is 6001 field 3, the instance key of imported logic modules. It does not follow Expert's renumbering, and in the audited installation four keys differed without any observed effect (see [AUDIT.md](AUDIT.md)). Review each one yourself.
 
 Nothing that differs is silently ignored: every difference the audit can see is in one of the two lists. Matching structures are still not proof of runtime equivalence; see the limitations below.
+
+### Across Expert versions: `--migration` ([migration.py](migration.py))
+
+The default mode is strict. It compares runtime IDs and expects both sides to come from the same Expert version. Between versions the runtime IDs move: Expert numbers runtime objects in the order of their source IDs, so every object that one version adds or drops shifts the numbers after it. A converted project ([step 06](../06-conversion/)) then shows hundreds of differences in strict mode, although nothing changed.
+
+`--migration` compares by the **source object ID** instead. It takes that ID per side from:
+1. runtime field 4000.22, which Expert 4.13 writes;
+2. the source project (`--reference-source P.hs3`, `--export-source P.hs4`): runtime ID = rank of the source ID;
+3. the QuadClient register `TRANS_KO`;
+4. between two known IDs, the rank rule when the other side's source IDs fit the gap exactly (marked *inferred*).
+
+An object without a source ID is listed and never matched by its runtime ID. The rules are observed on the vendor samples of Expert 4.4 and 4.13 ([retention study](../docs/expert-4.13-runtime-retention.md)), not documented by Gira.
+
+By source ID it compares:
+- object fields and group addresses;
+- aliases;
+- the logic as a circuit, with object references replaced by source IDs;
+- the user's command lists;
+- the QuadClient (by source tags, as in strict mode);
+- the system objects (source ID below 1000).
+
+These are reported as **version-specific**, so they are unjudged rather than findings:
+- a field that every compared object changes the same way, such as the 4.13 name and source-ID fields;
+- an extra trailing field that one version writes, such as 6001 field 5 in 4.13;
+- record types present on one side only;
+- system objects that one version adds or drops;
+- Expert's own web-server files (8001);
+- command lists that QuadConfig generates;
+- logic module definitions that differ, because each version compiles its own built-in modules.
+
+```sh
+python3 hst_audit.py --migration export413.hst export44.hst --reference-source PROJECT.hs3 -o migration.json
+```
+
+Measured on the Expert 4.4 vendor sample against its step-06 conversion exported by Expert 4.13:
+
+| Mode | Judged differences | Logic |
+| --- | --- | --- |
+| strict | 244 | different |
+| `--migration`, without the source project | 2. 36 objects without a source ID are listed; 70 IDs were inferred. | different for 11 blocks linked to those objects |
+| `--migration --reference-source` | 1: QuadClient present on one side only (its part was set aside in that 4.13 export) | **isomorphic** (117 blocks, 78 links) |
+
+The strict mode is unchanged and stays the check for the same Expert version. Exit status as above: with `--strict`, 2 for findings and 3 for unjudged differences, which include objects without a source ID.
 
 ### Exit status
 

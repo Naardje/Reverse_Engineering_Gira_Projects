@@ -183,7 +183,7 @@ Not yet rebuilt:
 
 Everything left out, and every assumption made, is listed in the JSON report.
 
-Object, worksheet and block names are not compiled. Since v0.3.0 they are proposed from the QuadClient semantic model ([SEMANTICS.md](SEMANTICS.md)):
+Expert 4.4 does not compile object, worksheet and block names. An Expert 4.13 runtime keeps object names and source IDs; step 03 uses them ([retention study](../docs/expert-4.13-runtime-retention.md)). For 4.4 input, since v0.3.0 they are proposed from the QuadClient semantic model ([SEMANTICS.md](SEMANTICS.md)):
 - an object that fills a QuadClient slot is named after its floor, room, function and slot, for example `Recovered\QuadClient\Attic\Bedroom\Ceiling light - Brightness value (KO 57)`;
 - worksheets are titled after the places and functions of the objects they use;
 - logic blocks are named after their installed module.

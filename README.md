@@ -30,8 +30,8 @@ HomeServer
 | --- | --- | --- |
 | 01 | [PRG.DAT extraction](01-extraction/) | Available — experimental v0.1.0 (with the v0.3.0 maintenance fixes); the private proof of concept read a real 4.4 device, the public LAN client has not yet run against one |
 | 02 | [Project data decoding](02-decoding/) | Available — experimental v0.3.0 decoder (PRG.DAT → JSON); v0.1.0 verified on one 4.4 installation, later versions on synthetic fixtures |
-| 03 | [Editable project reconstruction](03-reconstruction/) | Available — experimental v0.3.0 generator (decoded PRG.DAT or HST → Expert 4.4 project with QuadConfig, or a signed `.hs4` project from a 4.13 template; object, worksheet and block names from the QuadClient semantic model); verified on one 4.4 installation (private result) and the vendor sample project; refuses unverified versions and damaged inputs by default |
-| 04 | [Offline HST audit](04-validation/) | Available — experimental v0.3.0 HST audit (HST vs PRG.DAT or HST; reads the 4.4 and the flat 4.13 HST layout); v0.1.0 verified on one 4.4 installation, later versions on synthetic fixtures |
+| 03 | [Editable project reconstruction](03-reconstruction/) | Available — experimental v0.3.0 generator (decoded PRG.DAT or HST → Expert 4.4 project with QuadConfig, or a signed `.hs4` project from a 4.13 template; object, worksheet and block names from the QuadClient semantic model, or the names a 4.13 runtime keeps; an interactive dependency check first: logic modules, designs, QuadClient templates, plug-ins and symbols); verified on one 4.4 installation (private result) and the vendor sample project; refuses unverified versions and damaged inputs by default |
+| 04 | [Offline HST audit](04-validation/) | Available — experimental v0.3.0 HST audit (HST vs PRG.DAT or HST; reads the 4.4 and the flat 4.13 HST layout; a migration mode compares across Expert versions by source object ID); v0.1.0 verified on one 4.4 installation, later versions on synthetic fixtures |
 | 05 | [HST upload](05-transfer/) | Experimental v0.1.0 — puts an Expert 4.4 HST on the HomeServer, as HS Transfer does, after an offline check and a backup; tested only against a simulated HomeServer, not yet on a device |
 | 06 | [HS3 → HS4 conversion](06-conversion/) | Experimental v0.1.0 — converts an Expert 4.4 project (`.hs3`) into an Expert 4.13 project (`.hs4`) offline, with rules measured with Expert 4.13 on the vendor sample; the QuadClient part is not yet compiled under Wine |
 
@@ -60,6 +60,7 @@ This shows that the method works for that installation. That private result has 
 - [Auditing an HST export against a program download](04-validation/AUDIT.md)
 - [Generic audit of the step 03 generator](docs/audit-tool03-generic.md)
 - [Cross-tool audit of steps 01–06](docs/audit-all-tools.md)
+- [What an Expert 4.13 runtime keeps of the source project](docs/expert-4.13-runtime-retention.md)
 - [Tool reference: exit codes, output files, backup types, compatibility, troubleshooting](docs/reference.md)
 - Corrective maintenance of tools 01, 02 and 04: [v0.2.0](docs/maintenance-v0.2.0.md), [v0.3.0](docs/maintenance-v0.3.0.md)
 - Corrective maintenance of tool 03 (generator): [v0.2.0](docs/maintenance-tool03-v0.2.0.md)
@@ -74,12 +75,13 @@ These notes record verified observations and unresolved hypotheses separately. T
 | A PRG.DAT or an HST export | To know what it contains | 02 (PRG.DAT), or 04 to compare two exports |
 | An Expert 4.4 project (`.hs3`) | To work on it with Expert 4.13 | 06 |
 | An audited HST | To put it on the device without Expert | 05 (experimental) |
+| Exports of the same project from Expert 4.4 and 4.13 | To check that a migration kept everything | 04 with `--migration` |
 
 ## Getting started
 
 1. [Download the repository ZIP](https://github.com/Naardje/Reverse_Engineering_Gira_Projects/archive/refs/heads/main.zip) and extract it into a writable directory. Keep the folder layout: some steps use code of other steps (step 03 uses 02, 04 and 06; step 04 uses 02; step 05 uses 01; step 06 uses 03).
 2. Install Python 3.8 or newer. No third-party packages are needed.
-3. Run `python tests/run_all.py`. It runs every offline test, with synthetic fixtures only and no device access. GitHub Actions runs it on Linux and Windows for Python 3.8 to 3.14 (see [compatibility](docs/reference.md#compatibility)).
+3. Run `python tests/run_all.py`. It runs every offline test, with synthetic fixtures only and no device access. GitHub Actions runs it on Linux and Windows for Python 3.8 to 3.14 (see [compatibility](docs/reference.md#compatibility)). These are offline tests; which claims rest on Gira's Expert (native) or on a device (physical) is listed under [test levels](docs/reference.md#test-levels).
 4. Follow the README of the step you need. On Windows, the launchers `HS-Transfer-ReadOnly.bat` (01), `PRG-Decode.bat` (02) and `HS-Transfer-Upload.bat` (05) run the offline tests first and ask for what they need.
 
 Steps 03 and 06 need Gira Expert, a free download from Gira, on Windows or under Wine on Linux:

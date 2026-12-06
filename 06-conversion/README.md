@@ -53,7 +53,7 @@ The tool writes these new files and never overwrites one:
 Then, in Expert 4.13:
 1. Open `NAME.hs4` and run the check (*Prüfen*).
 2. Expert 4.13 checks passwords against stricter rules. Where the check reports "Das verwendete Passwort erfüllt nicht die notwendigen Voraussetzungen", set a new password for that user. Expert does not open the transfer dialog until then. The tool never chooses passwords.
-3. Export to a file (*Übertragen → Über USB-Speicher → Als Datei:*) and audit the export against the 4.4 export or the PRG.DAT with step 04.
+3. Export to a file (*Übertragen → Über USB-Speicher → Als Datei:*) and audit the export against the 4.4 export or the PRG.DAT with step 04 in migration mode: `hst_audit.py --migration NAME.hst ORIGINAL.hst --reference-source PROJECT.hs3`. The strict mode would report every renumbered object.
 
 Under Wine, step 03's `expert_env.py --home ENV check NAME.hs4` and `export` do the check and the export with Expert 4.13. The tab *Über Netzwerk* is never used.
 
@@ -67,7 +67,7 @@ Under Wine, step 03's `expert_env.py --home ENV check NAME.hs4` and `export` do 
 
 Export (with test passwords, QuadClient part set aside) compared with Expert 4.4's export of the same project:
 - **Objects:** all 292 objects are present, plus the 10 new system objects.
-- **Logic:** 117 logic blocks and 78 links in both. The audit still marks the logic as different, because the runtime object numbers are shifted by the added system objects.
+- **Logic:** 117 logic blocks and 78 links in both. The strict audit marks the logic as different, because the added system objects shift the runtime object numbers. Step 04's `--migration` mode compares by source object ID. With the 4.4 project as `--reference-source`, it finds the logic **isomorphic** and the objects, group addresses and aliases equal. Its one judged finding is the QuadClient part, which was set aside in this export.
 - **Record types:** 66 of 84 have equal counts. The others are:
   - lists and objects that QuadConfig generates (not compiled here);
   - design texts (`8043`): the 4.4 design is not installed in 4.13;

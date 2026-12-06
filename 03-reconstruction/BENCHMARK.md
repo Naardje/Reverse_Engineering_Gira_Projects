@@ -104,4 +104,6 @@ The first run of demo project A found 40 findings and these gaps, now fixed:
 | Visualisation images | 8037, 8038 | Image elements on visualisation pages |
 | Archive members | — | 42 visualisation images only in the reference (see visualisation) |
 
+These families are not rebuilt. The generator lists them in `report.json` under `unsupported_functions` (family, meaning, number of records) and as one problem line "not rebuilt (unsupported)", so that a user knows which functions to rebuild in Expert. The layout of 8021 is not decoded.
+
 The independent comparison with the original HS3 shows the same picture. Objects, datatypes, logic modules, lists, archives, cameras (15000, 16100), diagrams (25201) and settings are rebuilt. The source families of the HomeServer menu visualisation (12001, 12101) and the image elements (18002, 18004) are not. (An earlier version of this paragraph also listed cameras and diagrams as not rebuilt; items 7 and 8 above closed those gaps.)
