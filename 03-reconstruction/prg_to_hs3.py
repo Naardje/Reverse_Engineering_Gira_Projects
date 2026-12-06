@@ -24,6 +24,7 @@ import zipfile
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / '02-decoding'))
+sys.path.insert(0, str(HERE / 'catalogue'))
 import hs3_source  # noqa: E402
 import visu_design  # noqa: E402
 import quad_project  # noqa: E402
@@ -33,6 +34,7 @@ import mapping_profiles  # noqa: E402
 import project_model  # noqa: E402
 import quad_semantics  # noqa: E402
 import prg_decode  # noqa: E402
+import catalogue_lookup  # noqa: E402
 
 TOOL = 'prg_to_hs3'
 TOOL_VERSION = '0.3.0'
@@ -1459,18 +1461,45 @@ def supplied_modules(hsl_dirs):
     return out
 
 
-def requirements(source, expert_root=None, design_dirs=(), hsl_dirs=()):
+def open_catalogue(catalogue='default'):
+    """'default': the shipped catalogue/catalogue.json (None when absent); None or 'none': no catalogue; a path;
+    or a catalogue_lookup.Catalogue."""
+    if catalogue is None or catalogue == 'none':
+        return None
+    if isinstance(catalogue, catalogue_lookup.Catalogue):
+        return catalogue
+    return catalogue_lookup.load(None if catalogue == 'default' else catalogue)
+
+
+def plugins_folder(templates_dir):
+    """quad/plugins/data next to quad/templates/data."""
+    if not templates_dir:
+        return None
+    p = pathlib.Path(templates_dir).parent.parent / 'plugins' / 'data'
+    return p if p.is_dir() else None
+
+
+def requirements(source, expert_root=None, design_dirs=(), hsl_dirs=(), templates_dir=None, catalogue='default',
+                 loaded=None):
     """What the input needs from outside before it is converted: its visualisation design (8012) and the logic
     modules it uses (6001) that this Expert installation does not hold. Each item says whether it is installed,
     supplied (design_dirs / hsl_dirs) or missing; a missing one can be supplied, otherwise the generator rebuilds
-    what the input allows (logic module: a candidate from the compiled definition; design: the template design)."""
-    records, files, _ = load_source(source)
+    what the input allows (logic module: a candidate from the compiled definition; design: the template design).
+    With a catalogue (catalogue/catalogue.json, shipped) every item is also classified (catalogue_lookup.CLASSES)
+    and the QuadClient templates and plug-ins are added; 'checklist' lists the source files to supply.
+    loaded: (records, files) of the input when already read (an interactive rescan does not decode again)."""
+    records, files = loaded if loaded is not None else load_source(source)[:2]
+    cat = open_catalogue(catalogue)
     out = {'tool': TOOL, 'tool_version': TOOL_VERSION, 'design': None, 'logic_modules': []}
+    import versions
+    det = versions.detect(records, files)
+    expect = catalogue_lookup.expected_index(cat, det)
     head = next((fields(l) for l in records if l.startswith('8012|')), None)
     if head is not None:
         design, title = unq(head[2]), unq(head[3])
-        det = visu_design.detect(records, expert_root, design_dirs) if expert_root else None
-        hsc = det[4] if det else None
+        det_d = visu_design.detect(records, expert_root, design_dirs) if expert_root else None
+        own = visu_design.supplied_design(design, design_dirs) if not expert_root else None
+        hsc = det_d[4] if det_d else own
         state = 'unknown (no --expert)' if not expert_root else 'missing' if hsc is None else \
             'installed' if inside(hsc, expert_root) else 'supplied'
         prefix = design.upper() + '/'
@@ -1480,8 +1509,19 @@ def requirements(source, expert_root=None, design_dirs=(), hsl_dirs=()):
                          'ask': None if state in ('installed', 'supplied') else
                          'supply the design folder "%s" (with client.hsc, ico/ and visubg/), e.g. from the original '
                          'project folder or another Expert installation: --design-dir FOLDER' % design}
-    used = sorted({fields(l)[2] for l in records if l.startswith('6001|')
-                   and int(fields(l)[1]) < project_model.GENERATED_MIN}, key=int)
+        out['design'].update(catalogue_lookup.classify_design(design, cat, hsc, state == 'supplied' or own is not None,
+                                                              expect))
+        if hsc is None and not expert_root:
+            if out['design']['class'] == catalogue_lookup.STANDARD_MISSING_LOCALLY:
+                out['design'].update({'class': catalogue_lookup.MANUAL_REVIEW,
+                                      'reason': out['design']['reason'].replace('not available locally',
+                                                                                'no installation checked (--expert)')})
+    instances = {}
+    for l in records:
+        if l.startswith('6001|'):
+            f = fields(l)
+            instances.setdefault(f[2], []).append(int(f[1]))
+    used = sorted({m for m, ids in instances.items() if any(i < project_model.GENERATED_MIN for i in ids)}, key=int)
     library = logic_library.build(expert_root) if expert_root else {}
     states = logic_library.check(records, library) if expert_root else {}
     defs = logic_library.runtime_modules(records)
@@ -1501,15 +1541,61 @@ def requirements(source, expert_root=None, design_dirs=(), hsl_dirs=()):
                            'otherwise %s' % (m, m, item['inputs'], item['outputs'],
                                              'a candidate is rebuilt from the input' if st == 'missing' else
                                              'Expert compiles its own, different version'))
+        sup = {'name': user[m]['path'].name, 'matches_input': item['supplied_matches_input']} if m in user else None
+        item.update(catalogue_lookup.classify_module(m, defs.get(m), cat, st if expert_root else None,
+                                                     library.get(m, {}).get('rows'), sup, False, expect))
+        item['instances'] = len(instances[m])
         out['logic_modules'].append(item)
+    out['generated_logic_modules'] = [{'module': m, 'class': catalogue_lookup.GENERATED, 'instances': len(ids)}
+                                      for m, ids in sorted(instances.items(), key=lambda kv: int(kv[0]))
+                                      if m not in used]
+    templates_dir = templates_dir or find_templates(expert_root)
+    folders = {'template': templates_dir, 'plugin': plugins_folder(templates_dir)}
+    out['quadclient_templates'], out['quadclient_plugins'] = [], []
+    for (kind, pid), use in sorted(catalogue_lookup.project_packages(files).items()):
+        local = catalogue_lookup.local_package(folders[kind], pid)
+        item = {'id': pid, 'used_by': '%d %s' % (use.get('devices', use.get('instances', 0)),
+                                                 'device(s)' if kind == 'template' else 'instance(s)')}
+        item.update(catalogue_lookup.classify_package(kind, pid, use, cat, local, expect))
+        if folders[kind] is None and item['class'] == catalogue_lookup.STANDARD_MISSING_LOCALLY:
+            item['class'] = catalogue_lookup.MANUAL_REVIEW
+            item['reason'] += ' (no template folder checked: --expert or --templates)'
+        out['quadclient_%ss' % kind].append(item)
+    out['expert_version'] = {'firmware': det['firmware'], 'recommended': det['recommended'],
+                             'catalogue_evidence': catalogue_lookup.version_evidence(cat, records)}
+    out['catalogue'] = None if cat is None else {
+        'versions': cat.versions, 'complete': cat.complete,
+        'expected_version': cat.versions[expect] if expect is not None else None}
     out['asks'] = ([out['design']['ask']] if out['design'] and out['design']['ask'] else []) + \
         [i['ask'] for i in out['logic_modules'] if i.get('ask')]
+    out['checklist'] = catalogue_lookup.checklist(out)
     return out
 
 
 def needs_text(need):
-    """requirements() for a person: one line per item, then what to supply."""
+    """requirements() for a person: the checklist of source files to supply first (with a catalogue), then one line
+    per item and what to supply."""
     out = []
+    if need.get('checklist') is not None:
+        out.append(catalogue_lookup.checklist_text(need['checklist']))
+        ev = (need.get('expert_version') or {})
+        line = 'Expert version: firmware %s, recommended %s' % (ev.get('firmware') or 'not named',
+                                                                ev.get('recommended') or 'unknown')
+        cev = ev.get('catalogue_evidence')
+        if cev:
+            if cev['consistent_with']:
+                line += '; logic definitions consistent with catalogued %s' % ', '.join(cev['consistent_with'])
+            elif cev['best_match']:
+                line += ('; logic definitions match no catalogued version fully, best %s'
+                         % ', '.join(cev['best_match']))
+            else:
+                line += '; no logic definition matches a catalogued version'
+            line += ' (supplementary evidence)'
+        if need.get('catalogue') is None:
+            line += '; no catalogue loaded'
+        elif not need['catalogue']['complete']:
+            line += '; the catalogue is not verified complete'
+        out += [line, '']
     d = need['design']
     out.append('design: %s' % ('none compiled' if d is None else '%s "%s": %s (%d image(s) in the input)'
                                % (d['name'], d['title'], d['state'], d['images_in_input'])))
@@ -1527,6 +1613,93 @@ def needs_text(need):
     else:
         out.append('nothing to supply')
     return '\n'.join(out)
+
+
+DECISIONS = ('continue', 'experimental', 'cancel')
+
+
+def folder_kind(folder):
+    """What a folder the user supplies holds: 'hsl' (logic module files), 'design' (client.hsc, itself or one level
+    down), 'templates' (quad/templates/data: */interface.xml) or None."""
+    f = pathlib.Path(folder)
+    if not f.is_dir():
+        return None
+    if any(f.glob('*.hsl')) or any(f.glob('*.HSL')):
+        return 'hsl'
+    if (f / 'client.hsc').is_file() or any(f.glob('*/client.hsc')):
+        return 'design'
+    if any(f.glob('*/interface.xml')):
+        return 'templates'
+    return None
+
+
+def resolve_dependencies(source, expert_root=None, design_dirs=(), hsl_dirs=(), templates_dir=None,
+                         catalogue='default', decisions=None, ask=input, say=print):
+    """The interactive dependency step, before anything is generated: the checklist of source files, then until
+    the user decides: supply a folder (then rescan), rescan, continue with the documented limitations,
+    experimental reconstruction, or cancel. The input is read once; a rescan only reads the supplied folders and
+    the installation again. A supplied file that defines a module differently from the input is used only when
+    the user accepts it; a module the local installation holds in another version is never replaced silently.
+    decisions: JSON file the outcome is written to (and read back by reconstruct.py --resume).
+    Returns {'decision', 'hsl_dirs', 'design_dirs', 'templates', 'accepted_supplied', 'rejected_supplied',
+    'use_input_definitions', 'limitations', 'checklist'}."""
+    loaded = load_source(source)[:2]
+    cat = open_catalogue(catalogue)
+    state = {'hsl_dirs': [str(d) for d in hsl_dirs or ()], 'design_dirs': [str(d) for d in design_dirs or ()],
+             'templates': str(templates_dir) if templates_dir else None,
+             'accepted_supplied': [], 'rejected_supplied': [], 'use_input_definitions': []}
+    while True:
+        need = requirements(source, expert_root, state['design_dirs'], state['hsl_dirs'], state['templates'], cat,
+                            loaded)
+        for m in need['logic_modules']:
+            if m.get('supplied_differs') and m['module'] not in state['accepted_supplied'] + state['rejected_supplied']:
+                say('logic module %s: the supplied file %s defines it differently from the input (%s).'
+                    % (m['module'], m.get('supplied'), m.get('reason')))
+                a = (ask('  [a] use the supplied file (Expert compiles that definition)  [r] reject it: ') or '').strip()
+                state['accepted_supplied' if a.lower().startswith('a') else 'rejected_supplied'].append(m['module'])
+        for m in need['logic_modules']:
+            if m['module'] in state['accepted_supplied']:
+                m['accepted'] = True
+        need['checklist'] = catalogue_lookup.checklist(need)
+        say(needs_text(need))
+        open_items = [i for i in need['checklist'] if i['needed']]
+        if not open_items:
+            choice = 'continue'
+            say('every dependency is available: continuing')
+        else:
+            say('')
+            say('[1] supply a folder  [2] rescan  [3] continue with the documented limitations  '
+                '[4] experimental reconstruction  [5] cancel')
+            choice = {'1': 'supply', '2': 'rescan', '3': 'continue', '4': 'experimental', '5': 'cancel'}.get(
+                (ask('choice: ') or '').strip(), 'rescan')
+        if choice == 'supply':
+            folder = (ask('folder: ') or '').strip().strip('"')
+            kind = folder_kind(folder)
+            if kind == 'hsl':
+                state['hsl_dirs'].append(folder)
+            elif kind == 'design':
+                state['design_dirs'].append(folder)
+            elif kind == 'templates':
+                state['templates'] = folder
+            say('%s: %s' % (folder, {'hsl': 'logic module files', 'design': 'design folder',
+                                     'templates': 'QuadClient template folder'}.get(kind, 'nothing usable found '
+                                                                                          '(no *.hsl, client.hsc or '
+                                                                                          '*/interface.xml)')))
+            continue
+        if choice == 'rescan':
+            continue
+        if choice == 'experimental':
+            # the input's own definition is used where the installation holds another version of a module
+            state['use_input_definitions'] = [m['module'] for m in need['logic_modules']
+                                              if m['state'] == 'differs' and m.get('defined_in_input')
+                                              and m['module'] not in state['accepted_supplied']]
+        out = dict(state, decision=choice, checklist=need['checklist'],
+                   limitations=['%s %s: %s; %s' % (i['kind'].replace('_', ' '), i['id'],
+                                                   catalogue_lookup.CLASS_TEXT[i['class']], i.get('can_continue'))
+                                for i in open_items])
+        if decisions:
+            pathlib.Path(decisions).write_text(json.dumps(out, indent=1, ensure_ascii=False) + '\n', 'utf-8')
+        return out
 
 
 def find_templates(expert_root):
@@ -1610,7 +1783,11 @@ def check_version(records, files, report, allow_unverified):
 
 def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=None, blank_hs3=None,
              allow_damaged_input=False, allow_unverified_version=False, placeholders='create', names='observed',
-             lang='en', design_dirs=(), hsl_dirs=()):
+             lang='en', design_dirs=(), hsl_dirs=(), reject_supplied=(), use_input_definitions=(),
+             dependencies=None):
+    """reject_supplied: modules whose supplied file (hsl_dirs) the user rejected; use_input_definitions: modules
+    the installation holds in another version, for which the input's own definition is written to hs_logic
+    (experimental); dependencies: resolve_dependencies() outcome, recorded in the report."""
     report = {'tool': TOOL, 'tool_version': TOOL_VERSION, 'problems': [], 'assumptions': [],
               'left_out_record_types': {}, 'reconstructed': {}, 'quadclient': None,
               'stages': recon_checks.new_stages()}
@@ -1892,7 +2069,7 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
         for m in modules:
             if m in present:
                 continue
-            if m in user and state.get(m) in ('missing', 'differs'):
+            if m in user and m not in reject_supplied and state.get(m) in ('missing', 'differs'):
                 # a module file the user supplied (--hsl-dir) goes before a rebuilt candidate; it is compared
                 # with the definition compiled into the input
                 hsl.mkdir(exist_ok=True)
@@ -1907,7 +2084,17 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
                                               'the input does (another version of it?); used as supplied'
                                               % (m, user[m]['path'].name))
                 continue
-            if state.get(m) == 'differs':
+            if state.get(m) == 'differs' and m in use_input_definitions and m in defs:
+                hsl.mkdir(exist_ok=True)
+                (hsl / ('%s_Recovered_%s.hsl' % (m, m))).write_bytes(logic_library.hsl_from_runtime(m, defs[m]))
+                report.setdefault('recovered_logic_modules', []).append(
+                    {'module': m, 'file': 'hs_logic/%s_Recovered_%s.hsl' % (m, m), 'status': 'experimental',
+                     'note': 'the input\'s definition, chosen over the other version in the installation; whether '
+                             'Expert prefers a project module to an installed one of the same ID is unverified'})
+                report['problems'].append('logic module %s: the installation holds another version; the input\'s '
+                                          'definition was written to hs_logic (experimental reconstruction, chosen '
+                                          'by the user)' % m)
+            elif state.get(m) == 'differs':
                 report['problems'].append('logic module %s: the definition in the input differs from the one of this '
                                           'Expert installation (%s); Expert will compile its own version. Use the '
                                           'Expert version that compiled the input (versions.py) or check the module '
@@ -1933,6 +2120,12 @@ def generate(source, base_hs3, out_dir, name, expert_root=None, templates_dir=No
     # QuadClient object rights (USER_KO): compiled by QuadConfig from the rebuilt project, so they are compared
     # after compilation (recon_checks.py rights ORIGINAL EXPORT); recorded here as the reference.
     report['quadclient_rights'] = recon_checks.rights_summary(recon_checks.object_rights(files))
+    if dependencies is not None:
+        report['dependencies'] = {k: dependencies.get(k) for k in (
+            'decision', 'limitations', 'accepted_supplied', 'rejected_supplied', 'use_input_definitions')}
+        if dependencies.get('decision') == 'experimental':
+            report['problems'].append('experimental reconstruction chosen in the dependency step: %d open '
+                                      'dependenc(ies), see dependencies' % len(dependencies.get('limitations') or []))
     report['assets'] = asset_inventory(files, base_dir, target_dir, report)
     report['coverage'] = coverage(records, handled, report, profile)
     report['unknown_records'] = unknown_records(records, counts, objects, profile)
@@ -2469,6 +2662,13 @@ def main(argv=None):
                          'folders; used before an installed design (repeatable)')
     ap.add_argument('--hsl-dir', action='append', default=[],
                     help='folder with logic module files <ID>_<name>.hsl the user supplies (repeatable)')
+    ap.add_argument('--catalogue', default='default',
+                    help='dependency catalogue (default: catalogue/catalogue.json; "none" for none). It classifies '
+                         'the dependencies; it never changes what is generated')
+    ap.add_argument('--interactive', action='store_true',
+                    help='before generating, show the checklist of source files and ask: supply a folder, rescan, '
+                         'continue, experimental reconstruction or cancel')
+    ap.add_argument('--decisions', help='write the outcome of --interactive to this JSON file')
     ap.add_argument('--base', help='HS3 of a project created by Expert from the sample template')
     ap.add_argument('--out', help='folder for the new project')
     ap.add_argument('--name', default='Recovered', help='project name (default %(default)s)')
@@ -2493,10 +2693,29 @@ def main(argv=None):
     if argv is None and '--self-test' in sys.argv[1:] or argv and '--self-test' in argv:
         return run_self_test()
     args = ap.parse_args(argv)
-    if args.needs:
+    dec = None
+    if args.interactive:
         try:
-            need = requirements(args.source, args.expert, args.design_dir, args.hsl_dir)
-        except (GenerateError, prg_decode.DecodeError, OSError) as exc:
+            dec = resolve_dependencies(args.source, args.expert, args.design_dir, args.hsl_dir, args.templates,
+                                       args.catalogue, args.decisions)
+        except (GenerateError, prg_decode.DecodeError, OSError, ValueError) as exc:
+            print('ERROR:', exc, file=sys.stderr)
+            return 1
+        except (EOFError, KeyboardInterrupt):
+            print('\ncancelled', file=sys.stderr)
+            return 2
+        if dec['decision'] == 'cancel':
+            print('cancelled: nothing generated')
+            return 2
+        if args.needs or not (args.base and args.out):
+            print('decision: %s' % dec['decision'])
+            return 0
+        args.design_dir, args.hsl_dir, args.templates = dec['design_dirs'], dec['hsl_dirs'], dec['templates']
+    elif args.needs:
+        try:
+            need = requirements(args.source, args.expert, args.design_dir, args.hsl_dir, args.templates,
+                                args.catalogue)
+        except (GenerateError, prg_decode.DecodeError, OSError, ValueError) as exc:
             print('ERROR:', exc, file=sys.stderr)
             return 1
         if args.report:
@@ -2509,7 +2728,8 @@ def main(argv=None):
     try:
         report = generate(args.source, args.base, args.out, args.name, args.expert, args.templates, args.blank,
                           args.allow_damaged_input, args.allow_unverified_version, args.placeholders, args.names,
-                          args.lang, args.design_dir, args.hsl_dir)
+                          args.lang, args.design_dir, args.hsl_dir,
+                          dec['rejected_supplied'] if dec else (), dec['use_input_definitions'] if dec else (), dec)
     except ResearchCase as exc:
         print('RESEARCH CASE:', exc, file=sys.stderr)
         if args.report:

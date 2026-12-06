@@ -22,11 +22,23 @@ python3 reconstruct.py DECODED/ --reference PRG.DAT --base TEMPLATE.hs3 --blank 
         --expert "<Expert program folder>" --out "<Expert project folder>" --name NAME --work WORK
 ```
 
-0. **What the input needs (optional).** Before converting, list what the program download needs from outside:
+0. **What the input needs: the checklist.** Before converting, list the source files the program download needs from outside:
    ```
    python3 prg_to_hs3.py DECODED/ --needs --expert "<Expert program folder>"
+   python3 prg_to_hs3.py DECODED/ --needs --interactive --expert "<Expert program folder>"   # supply, rescan, decide
    ```
-   It names the visualisation design (name and title) and every logic module the logic uses, each *installed*, *supplied* or *missing*, with the number, inputs and outputs of each module. A missing design or module can be supplied before generating: `--design-dir FOLDER` (a design folder with `client.hsc`, `ico/` and `visubg/`, or a folder of such folders, such as an old project folder) and `--hsl-dir FOLDER` (module files named `<number>_<name>.hsl`, as in a project's `hs_logic` folder); both options work for `prg_to_hs3.py` and `reconstruct.py`. Without them the generator rebuilds what the input allows: a candidate module file from the compiled definition, and the template design for a design that is neither installed nor supplied. A supplied module file is compared with the definition in the input and the report says whether it matches.
+   The checklist comes first. It covers:
+   - the visualisation design;
+   - every logic module the logic uses;
+   - the QuadClient device templates and plug-ins.
+
+   Each item has a class (standard and available, standard of another Expert version, standard but missing locally, known external, custom or modified, generated, unknown, or manual review), the Expert versions that ship that exact definition, where to get the file and where to put it, and whether reconstruction can continue without it. The classes come from the [dependency catalogue](catalogue/): metadata and fingerprints of what Expert 4.0 to 4.13 ship. An item that is not in the catalogue is *unknown*, never automatically *custom*, because the catalogue is not verified complete.
+
+   A missing design or module can be supplied before generating:
+   - `--design-dir FOLDER`: a design folder with `client.hsc`, `ico/` and `visubg/`, or a folder of such folders, such as an old project folder;
+   - `--hsl-dir FOLDER`: module files named `<number>_<name>.hsl`, as in a project's `hs_logic` folder.
+
+   Both options work for `prg_to_hs3.py` and `reconstruct.py`. With `--interactive` (both tools) you supply folders one by one and rescan without decoding the input again, then continue with the documented limitations, choose an experimental reconstruction, or cancel. A supplied file that differs from the input, or a module the installation holds in another version, is never used silently. Without supplied files the generator rebuilds what the input allows: a candidate module file from the compiled definition, and the template design for a design that is neither installed nor supplied. A supplied module file is compared with the definition in the input, and the report says whether it matches.
 1. **Generate.** The project `NAME.hs3` and its folder are written to `--out`, and the workflow stops (exit status 4). `WORK/NEXT-STEPS.txt` says what to do next.
 2. **Check in Expert.** Open `NAME.hs3` and click **Check** (*Prüfen*) in the toolbar. It must report "No errors found." (*Keine Fehler gefunden.*). If it reports errors, keep the list and report it rather than changing the project by hand.
 3. **Export in Expert.** **Transfer** (*Übertragen*) → tab **Save in file** (*In Datei speichern*) → choose a file name → **Start** (*Starten*), until "File successfully saved." (*Datei erfolgreich gespeichert.*). Expert 4.13 instead has the tab **Über USB-Speicher** with **Als Datei:**. Never use **Via network** (*Über Netzwerk*): nothing is sent to a HomeServer here.
@@ -81,7 +93,7 @@ The basis is the output of step 02 (the `prg_decode.py --auto` folder with `reco
 
 ```
 python3 versions.py DECODED/                      # which Expert version compiled it, which one to use
-python3 prg_to_hs3.py DECODED/ --needs --expert "<Expert program folder>"   # design and logic modules it needs
+python3 prg_to_hs3.py DECODED/ --needs --expert "<Expert program folder>"   # checklist: design, logic modules, QuadClient packages
 python3 prg_to_hs3.py DECODED/ --base TEMPLATE.hs3 --blank BLANK.hs3 --expert "<Expert program folder>" \
         --out PROJECTS/ --name NAME --report report.json [--names observed|inferred|legacy] [--semantics semantics.json]
 python3 quad_semantics.py DECODED/ --expert "<Expert program folder>" --investigate   # names, findings, unresolved references
@@ -156,8 +168,9 @@ The generator is being turned from the automation of one recovery into a reconst
 | --- | --- |
 | [mapping_profiles.py](mapping_profiles.py) | Version-specific rules, kept out of the generator. Each rule has an id, the runtime and source record families it covers, an evidence status, the Expert versions it holds for and the tests that cover it. `python3 mapping_profiles.py --markdown` lists them, with the stored experiment verdicts |
 | [project_model.py](project_model.py) | Version-independent intermediate model (`gira-project-model` v1): objects by datatype name, aliases, lists, logic instances and commands, archives, IP requests, HomeServer users. Runtime families it does not model are kept as raw records |
-| [reconstruct.py](reconstruct.py) | One workflow: generate → Expert project check → offline compilation → structural audit (step 04). The check and the export are done by you in Expert (default, `--resume` continues) or by `expert_env.py` (`--mode wine`). Stage results in `report.json`; exit 0 passed, 2 needs review, 1 failed, 3 research case, 4 the Expert steps are next |
+| [reconstruct.py](reconstruct.py) | One workflow: generate → Expert project check → offline compilation → structural audit (step 04). The check and the export are done by you in Expert (default, `--resume` continues) or by `expert_env.py` (`--mode wine`). Stage results in `report.json`; exit 0 passed, 2 needs review, 1 failed, 3 research case, 4 the Expert steps are next, 5 cancelled in the dependency step (`--interactive`) |
 | [experiments.py](experiments.py) | Controlled native experiments: a blank project made by the local Expert, small synthetic records, one source property changed per variant, compiled offline, runtime compared |
+| [catalogue/](catalogue/) | Version-aware catalogue of the standard Expert dependencies (logic modules, designs, QuadClient packages, Expert 4.0–4.13), by fingerprint; classifies what an input needs and gives the checklist of source files. Metadata only; it never changes what is generated |
 | [benchmark.py](benchmark.py) | Blind offline round trip on real third-party projects: the original HS3 is kept as an independent reference that the generator never sees; sanitized results only. See [BENCHMARK.md](BENCHMARK.md) |
 
 Evidence levels, from strong to weak: `compiler_confirmed` (a controlled compilation changed exactly this), `round_trip_confirmed` (a whole project recompiled to its reference), `observed` (seen in compilations, not isolated) and `hypothesis` (proposed, not tested). An observed correlation is never reported as a confirmed mapping. A rule's status changes only by a code change that cites its evidence.

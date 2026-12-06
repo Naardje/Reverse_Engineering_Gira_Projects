@@ -549,3 +549,30 @@ Method: convert the Expert 4.4 vendor sample, let Expert 4.13 (under Wine) check
   - 66 of 84 record types have equal counts. The rest are QuadConfig's generated records, design texts of a design not installed in 4.13, `8023` (from `10020`, which 4.13 does not compile) and records new in 4.13.
 - **Side fix.** `expert_env.py` now stops at once at "Fehler beim Öffnen des Projekts" instead of waiting for its 120-second limit.
 - **Open.** Compiling the QuadClient part (on Windows), other projects, and the runtime role of system objects 37/38.
+
+## Step 03: a version-aware dependency catalogue — 2026-12-06
+
+Goal: before a project is rebuilt, tell the user which source files it needs (designs, logic modules, QuadClient packages), which of them are standard in which Expert version, and which are available locally. Basis:
+- an inventory of the six Expert installers (4.0, 4.3, 4.4, 4.5, 4.9, 4.13) made by the repository owner, in two formats;
+- our own inventory of the 4.4 installer.
+
+Only metadata is kept. The catalogue is in `03-reconstruction/catalogue/`.
+
+Observed:
+- **Raw fingerprints reproduced.** The uploaded `definition_sha256` is the SHA-256 of the definition rows (5001–5012) as written, comments kept, joined by `\n`, UTF-8 over text read as Latin-1. It is reproduced for all 199 modules of 4.4: 81 from `logik.dat`, 118 HSL files.
+- **Raw is not runtime.** A raw fingerprint differs from that of the definition compiled into a PRG.DAT: comments, spacing, extra fields, and HSL rows lack the module ID. A runtime fingerprint over `logic_library.norm` rows is equal for the file and the compiled definition. Raw-only definitions of other versions inherit it when their ID and raw rows equal an inventoried one. That makes 4.0–4.5 fully comparable, 4.9 186 of 201 and 4.13 181 of 246.
+- **Language variants.** Three 4.4 modules exist in `logic/de` and `logic/en` with different definitions. They are kept as separate variants.
+- **Designs.** The uploaded `descriptor_sha256` is the SHA-256 of `client.hsc` (all 20 of 4.4). Its `tree_sha256` could not be reproduced with any of the path/hash serialisations tried. Our own tree fingerprint is used, and theirs is kept as an opaque marker.
+- **QuadClient packages.** The package file hash differs between every pair of versions for all 407 packages. The members of each 4.4 `.hst`/`.hsp` equal its unpacked `data` folder (79 of 79). So a content fingerprint over the members identifies a package across versions and against an installation; the file hash identifies only that file.
+- **Size.** The uploaded files are 598 KB (per archive) and 424 KB (deduplicated). The catalogue is 94 KB (32 KB compressed). The size was reduced by:
+  - one entry per distinct definition, with a version bit set;
+  - 128-bit fingerprints;
+  - no paths, installer names or per-archive file lists. These stay in the local inventories.
+
+Assumed, not verified:
+- version keys taken from archive names;
+- completeness of any inventory: none is verified, so a module missing from the catalogue is *unknown*, never *custom*;
+- that 4.13 HSL files compile by the 4.4 rules;
+- that Expert prefers a project's `hs_logic` module to an installed one with the same ID. The experimental option relies on this and is marked as such.
+
+Tests: 23 unit checks (`catalogue_lookup.py`) and 31 integration checks (`test_dependencies.py`, synthetic data only). They include that the generated project is byte-identical with no catalogue, the catalogue, or a newly imported version.

@@ -10,7 +10,9 @@ Exit codes, output files, backup types, compatibility and troubleshooting for:
 - [`hs_transfer_upload.py`](../05-transfer/) (step 05, experimental);
 - [`hs3_to_hs4.py`](../06-conversion/) (step 06, experimental).
 
-Step 03 has its own exit codes and report; see its [README](../03-reconstruction/README.md).
+Step 03 has its own exit codes and report; see its [README](../03-reconstruction/README.md). In short:
+- `prg_to_hs3.py --needs`: 0 nothing to supply, 2 something can be supplied (or `--interactive` cancelled), 1 error;
+- `reconstruct.py`: 0 passed, 1 failed, 2 needs review, 3 research case, 4 the Expert steps are next, 5 cancelled in the dependency step.
 
 ## Dependencies between steps
 
@@ -19,7 +21,7 @@ Keep the repository's folder layout: some tools load code from another step's fo
 | Step | Uses | What for |
 | --- | --- | --- |
 | 02 | — (one self-test compares its input limit with 01 when 01 is present) | — |
-| 03 | 02 `prg_decode.py`, 04 `hst_audit.py`, 06 `hs4_source.py` | Decoding PRG.DAT, reading HSTs of both layouts, reading and writing `.hs4` templates |
+| 03 | 02 `prg_decode.py`, 04 `hst_audit.py`, 06 `hs4_source.py`; its own `catalogue/` folder | Decoding PRG.DAT, reading HSTs of both layouts, reading and writing `.hs4` templates; the dependency catalogue (optional: without `catalogue.json` the checklist has no catalogue classes) |
 | 04 | 02 `prg_decode.py` (or a copy next to it) | Decoding the PRG.DAT reference |
 | 05 | 01 `hs_transfer_readonly.py` | Login, signatures and the read requests of the backup |
 | 06 | 03 `hs3_source.py` | Reading `.hs3` projects |
@@ -87,6 +89,7 @@ The extractor's code also has a retentive-memory download mode (`rem`), but its 
 | Linux | Ubuntu 22.04 (Python 3.8, 3.9) and the current `ubuntu-latest`, reported by the runner as Ubuntu 26.04 (Python 3.10–3.14) | GitHub Actions |
 | Windows | `windows-latest`, Python 3.8–3.14 | GitHub Actions. The `.bat` launchers run without input, started by a relative path ([`tests/check_launchers.py`](../tests/check_launchers.py)). |
 | macOS | Not tested | — |
+| Step 03 dependency catalogue | Expert 4.0, 4.3, 4.4, 4.5, 4.9, 4.13 inventoried. Logic definitions comparable at run time: all of 4.0–4.5, 186 of 201 (4.9), 181 of 246 (4.13). No inventory verified complete | Fingerprints reproduced against the uploaded inventories for 4.4 (199 modules, 20 designs, 79 packages). See [catalogue](../03-reconstruction/catalogue/README.md#coverage-observed-not-assumed) |
 | Step 03 generator | Expert 4.4 (verified); Expert 4.13 inputs read, `.hs4` from a 4.13 template compiled by Expert 4.13 under Wine | One installation, the vendor sample, public demonstration projects ([benchmark](../03-reconstruction/BENCHMARK.md)) |
 | HomeServer firmware / Expert | 4.4: one installation confirmed on its device. 4.13 (firmware 207): HSTs read by steps 03 and 04, projects compiled by Expert 4.13 under Wine, nothing confirmed on a device | Private verification of decoder and audit v0.1.0; the device confirmed the reconstruction. Private Windows run of the launchers, redaction and audit after v0.3.0 ([details](maintenance-v0.3.0.md#launcher-fix-after-v030)) |
 | Other firmware | Unverified. Layouts that differ in known ways are reported; unknown layouts are refused. | — |

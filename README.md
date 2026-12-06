@@ -30,7 +30,7 @@ HomeServer
 | --- | --- | --- |
 | 01 | [PRG.DAT extraction](01-extraction/) | Available — experimental v0.1.0 (with the v0.3.0 maintenance fixes); the private proof of concept read a real 4.4 device, the public LAN client has not yet run against one |
 | 02 | [Project data decoding](02-decoding/) | Available — experimental v0.3.0 decoder (PRG.DAT → JSON); v0.1.0 verified on one 4.4 installation, later versions on synthetic fixtures |
-| 03 | [Editable project reconstruction](03-reconstruction/) | Available — experimental v0.3.0 generator (decoded PRG.DAT or HST → Expert 4.4 project with QuadConfig, or a signed `.hs4` project from a 4.13 template; object, worksheet and block names from the QuadClient semantic model); verified on one 4.4 installation (private result) and the vendor sample project; refuses unverified versions and damaged inputs by default |
+| 03 | [Editable project reconstruction](03-reconstruction/) | Available — experimental v0.3.0 generator (decoded PRG.DAT or HST → Expert 4.4 project with QuadConfig, or a signed `.hs4` project from a 4.13 template; object, worksheet and block names from the QuadClient semantic model; first a checklist of the source files the project needs, from a version-aware catalogue of Expert 4.0–4.13 dependencies); verified on one 4.4 installation (private result) and the vendor sample project; refuses unverified versions and damaged inputs by default |
 | 04 | [Offline HST audit](04-validation/) | Available — experimental v0.3.0 HST audit (HST vs PRG.DAT or HST; reads the 4.4 and the flat 4.13 HST layout); v0.1.0 verified on one 4.4 installation, later versions on synthetic fixtures |
 | 05 | [HST upload](05-transfer/) | Experimental v0.1.0 — puts an Expert 4.4 HST on the HomeServer, as HS Transfer does, after an offline check and a backup; tested only against a simulated HomeServer, not yet on a device |
 | 06 | [HS3 → HS4 conversion](06-conversion/) | Experimental v0.1.0 — converts an Expert 4.4 project (`.hs3`) into an Expert 4.13 project (`.hs4`) offline, with rules measured with Expert 4.13 on the vendor sample; the QuadClient part is not yet compiled under Wine |
@@ -56,6 +56,7 @@ This shows that the method works for that installation. That private result has 
 - [Windows compiler validation and QuadConfig prerequisites](04-validation/WINDOWS-COMPILER.md)
 - [QuadConfig function-template metadata](03-reconstruction/QUADCONFIG-TEMPLATES.md)
 - [QuadClient as a semantic reconstruction source](03-reconstruction/SEMANTICS.md)
+- [Dependency catalogue: which source files a project needs, per Expert version](03-reconstruction/catalogue/README.md)
 - [QuadConfig addon diagnostics](04-validation/ADDON-DIAGNOSTICS.md)
 - [Auditing an HST export against a program download](04-validation/AUDIT.md)
 - [Generic audit of the step 03 generator](docs/audit-tool03-generic.md)
