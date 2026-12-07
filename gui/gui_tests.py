@@ -181,7 +181,7 @@ def scenarios(tmp, tk):
         app.from_installer(app.r_expert)
         done = pump(root, lambda: not app.busy, 120)
         checks.append(('"From installer…": the Expert download is unpacked (not run) and its folder becomes the Expert '
-                       'folder', done and app.r_expert.get() == str(core.DATA / 'Expert' / 'HS+FS Experte 9.9')
+                       'folder', done and app.r_expert.get() == str(core.DATA / 'Expert' / '9.9')
                        and 'unpacked' in app.status.cget('text') and '9.9' in app.r_expert_note.get()))
 
     states = ws.states()

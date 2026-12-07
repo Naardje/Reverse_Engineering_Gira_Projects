@@ -70,7 +70,7 @@ If a run is killed at the wrong moment, such a hidden `.partial` file or folder 
 | 05 | `HS-Upload-<time>/prg/`, `rem/` | Backup of the program and the retentive memory, downloaded before the upload |
 | 05 | `HS-Upload-<time>/prot.dat`, `manifest.json` | The device's signed report; the HST check, hashes, steps done and result; no credentials |
 | 06 | `--out`: `NAME.hs4`, `NAME/`, `NAME-conversion.json` | The Expert 4.13 project, a copy of the project folder, and the report of every change |
-| expert_unpack.py / window **From installer…** | `Data\Expert\HS+FS Experte <version>/` (in the tools' folder) | The Expert installer unpacked with 7-Zip (never run): `experte.exe`, `dat/`, `hsv/`, designs, QuadClient files, and `$DOCUMENTS/Gira/HS+FS Experte <version>/logic/*.hsl`. Usable as Expert folder for steps 03 and the window; Gira's files, stay local |
+| expert_unpack.py / window **From installer…** | `Data\Expert\<version>/` (in the tools' folder) | The Expert installer unpacked with 7-Zip (never run): `experte.exe`, `dat/`, `hsv/`, designs, QuadClient files, and `$DOCUMENTS/Gira/HS+FS Experte <version>/logic/*.hsl`. Usable as Expert folder for steps 03 and the window; Gira's files, stay local |
 | window | `Data\` in the tools' folder | Everything the window makes by default: `Recoveries\`, `Downloads\`, `Decoded\`, `Projects\`, `Backups\`, `Expert\`, `window-settings.json`. Gitignored |
 | window | recovery folder: `workspace.json`, `1-download/` … `6-reports/` | The guided recovery: the steps done with fingerprints of their inputs, a copy of the download, the decoded program, supplied files, one step 03 work folder per run, the HST files saved in Expert, copies of the reports |
 

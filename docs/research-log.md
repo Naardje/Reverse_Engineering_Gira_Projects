@@ -610,3 +610,5 @@ Not verified: 7-Zip versions other than the one here; unpacking on Windows itsel
 Tests: 6 checks (`expert_unpack.py`, a synthetic 7-Zip archive standing in for the installer), 1 window check.
 
 Then, on request: everything the window makes now goes into one folder `Data` next to the tools, instead of Documents and the step folders: `Recoveries`, `Downloads`, `Decoded`, `Projects`, `Backups`, `Expert` and `window-settings.json` (the old settings file is read once). `/Data/` is gitignored. The test runs use their own `Data` folder, and a check makes sure none is made in the repository.
+
+Fix after a report from Windows: renaming the freshly unpacked folder failed with "access denied" (WinError 5), most likely a virus scanner still reading the new files. 7-Zip now writes straight into the final folder, nothing is renamed, and a mark file written last tells a finished folder from an interrupted one (which is completed by unpacking again). The folder is now named after the version only (`Data\Expert\4.4`), which keeps paths short; `logic_library` finds the `$DOCUMENTS` part in such a folder too.
