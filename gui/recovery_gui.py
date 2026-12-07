@@ -241,7 +241,7 @@ class App:
             return
         if not wsm.Workspace.is_workspace(folder):
             self.error('This folder is not a recovery folder (there is no workspace.json in it).\n\nChoose the '
-                       'folder made with "New recovery…", for example Documents\\Gira-Recovery\\Recovery-<date>.')
+                       'folder made with "New recovery…", for example Data\\Recoveries\\Recovery-<date> next to the tools.')
             return
         self.open_workspace(folder)
 
@@ -258,8 +258,8 @@ class App:
             found = core.default_expert()
             if found:
                 s['expert'] = str(found)
-        if not s['out'] and core.expert_version(s['expert']):
-            s['out'] = str(core.documents_folder(core.expert_version(s['expert']), 'Projekte'))
+        if not s['out']:
+            s['out'] = str(core.data('Projects'))
         self.ws.save()
         self.loading = True
         self.g_expert.set(s['expert'])
@@ -276,7 +276,7 @@ class App:
         if self.ws.settings.get(key) != value:
             self.ws.set(**{key: value})
             if key == 'expert' and core.expert_version(value) and not self.g_out.get().strip():
-                self.g_out.set(str(core.documents_folder(core.expert_version(value), 'Projekte')))
+                self.g_out.set(str(core.data('Projects')))
             self.refresh()
 
     def refresh(self):
@@ -692,7 +692,7 @@ class App:
                        'explicitly authorized HomeServer on a trusted LAN.', foreground='#1f4e9c',
                        wraplength=640).grid(row=0, column=0, columnspan=5, sticky='w', pady=(0, 6))
         self.e = self.connection_fields(f, 'e', 1)
-        self.e_folder = tk.StringVar(value=str(core.EXTRACT.parent))
+        self.e_folder = tk.StringVar(value=str(core.data('Downloads')))
         self.row(f, 'Save in folder', self.e_folder, 'folder', 5, 'a new HS-Recovery-<time> folder is made here',
                  info='e_folder')
         self.button(f, 'Read PRG.DAT', self.extract, 7)
@@ -719,7 +719,7 @@ class App:
         f = self.frame(book, '2 · Decode')
         self.d_prg, self.d_folder = tk.StringVar(), tk.StringVar()
         self.d_prg.trace_add('write', lambda *_: self.d_prg.get() and self.d_folder.set(
-            str(pathlib.Path(self.d_prg.get()).parent)))
+            str(core.decode_folder(self.d_prg.get()))))
         self.d_prg.trace_add('write', lambda *_: self.show_info(self.d_prg.get()))
         self.row(f, 'PRG.DAT', self.d_prg, [('PRG.DAT', '*.dat *.DAT'), ('All', '*')], 0,
                  'the program download of your HomeServer (tab 1)', info='d_prg')
@@ -741,8 +741,7 @@ class App:
         self.auto = {'expert': self.r_expert.get()}       # values the window filled in; a choice of yours stays
         self.r_expert_note = tk.StringVar()
         self.r_supplied, self.r_name = tk.StringVar(), tk.StringVar(value='Recovered')
-        self.r_out = tk.StringVar(value=self.text(core.documents_folder(
-            core.expert_version(self.r_expert.get()) or '4.4', 'Projekte')))
+        self.r_out = tk.StringVar(value=str(core.data('Projects')))
         self.auto['out'] = self.r_out.get()
         self.r_rebuild = tk.BooleanVar(value=False)    # experimental: only after an informed choice
         self.r_source.trace_add('write', lambda *_: self.show_info(self.r_source.get()))
@@ -759,7 +758,7 @@ class App:
                  'leave empty unless you supply files; empty: a folder next to the input is used',
                  extra=('Open', lambda: self.supplied_folder() and open_folder(self.supplied_folder())))
         self.ttk.Button(f, text='ⓘ', width=3, command=self.show_dependencies).grid(row=5, column=4, padx=(4, 0))
-        self.row(f, 'Save project in', self.r_out, 'folder', 7, "Expert's Projekte folder, so Expert lists it directly",
+        self.row(f, 'Save project in', self.r_out, 'folder', 7, 'Data\\Projects next to the tools by default; open it in Expert with File -> Open',
                  info='r_out')
         self.field(f, 'Project name', self.r_name, 9, info='r_name')
         self.ttk.Label(f, text='If something is missing').grid(row=10, column=0, sticky='w', pady=(6, 0))
@@ -916,9 +915,6 @@ class App:
             if installed and self.r_expert.get() in ('', self.auto['expert']):
                 self.r_expert.set(str(installed))
                 self.auto['expert'] = self.r_expert.get()
-            if self.r_out.get() in ('', self.auto['out']):
-                self.r_out.set(self.text(core.documents_folder(info['expert'], 'Projekte')))
-                self.auto['out'] = self.r_out.get()
         self.expert_changed()
 
     def generate(self):
@@ -976,7 +972,7 @@ class App:
         tk = self.tk
         f = self.frame(book, '6 · Convert HS3 → HS4')
         self.c_hs3, self.c_blank = tk.StringVar(), tk.StringVar()
-        self.c_out = tk.StringVar(value=self.text(core.documents_folder('4.13', 'Projekte')))
+        self.c_out = tk.StringVar(value=str(core.data('Projects')))
         self.row(f, 'Expert 4.x project', self.c_hs3, [('Expert 4.x project', '*.hs3')], 0,
                  'the .hs3 file; its project folder must be next to it', info='c_hs3')
         self.row(f, 'Blank 4.13 project', self.c_blank, [('Expert 4.13 project', '*.hs4')], 2,
@@ -1050,7 +1046,7 @@ class App:
         self.u_note_label = tk.Label(f, textvariable=self.u_note, anchor='w', justify='left', wraplength=640)
         self.u_note_label.grid(row=12, column=0, columnspan=5, sticky='w', pady=(8, 0))
         self.u = self.connection_fields(f, 'u', 5)
-        self.u_folder = tk.StringVar(value=str(core.UPLOAD.parent))
+        self.u_folder = tk.StringVar(value=str(core.data('Backups')))
         self.row(f, 'Backup folder', self.u_folder, 'folder', 9, 'a new HS-Upload-<time> folder is made here', info='u_folder')
         buttons = self.ttk.Frame(f)
         buttons.grid(row=11, column=1, columnspan=3, sticky='w')
@@ -1117,6 +1113,10 @@ class App:
     def require(self, fields, files=()):
         from tkinter import messagebox
         missing = [k for k, v in fields.items() if not v.get().strip()]
+        for k in files:                                 # the tool's own Data folders are made when first used
+            value = fields[k].get().strip()
+            if value and core.in_data(value) and not pathlib.Path(value).suffix:
+                pathlib.Path(value).mkdir(parents=True, exist_ok=True)
         absent = [k for k in files if fields[k].get().strip() and not pathlib.Path(fields[k].get()).exists()]
         if missing or absent:
             messagebox.showerror('Gira HomeServer Recovery', '\n'.join(

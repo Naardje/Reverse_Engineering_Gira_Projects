@@ -8,7 +8,7 @@ it. The installer is never run: 7-Zip opens it like an archive. The result is on
 <FOLDER>/HS+FS Experte <version>, with experte.exe, Gira's logic modules (dat/logik.dat and the bundled
 logic/*.hsl), the sample projects (hsv/<language>/*.hspt), the designs and the QuadClient files, as the installer
 holds them. Choose that folder as the Expert folder in the recovery window or in step 03. The default FOLDER is
-Documents\\Gira-Recovery\\Expert. A version that is already unpacked there is used as it is.
+Data\\Expert next to the tools. A version that is already unpacked there is used as it is.
 
 What it gives and what not: the files of Expert are readable without installing anything (dependency checks, the
 sample project as the template, the logic modules of a later Expert version). Opening, checking and saving the
@@ -46,9 +46,8 @@ def sevenzip():
 
 
 def default_dest():
-    import gui_core
-    docs = gui_core.known_folder('Documents') or Path.home() / 'Documents'
-    return Path(docs) / 'Gira-Recovery' / 'Expert'
+    """Data/Expert in the tools' own folder, like everything else the tools make."""
+    return HERE.parent / 'Data' / 'Expert'
 
 
 def listing(seven, exe):
@@ -113,7 +112,7 @@ def unpack(installer, dest, seven=None):
         raise UnpackError('7-Zip is needed to open the Expert installer and was not found. Install 7-Zip (free, '
                           '7-zip.org) and try again, or install Expert with Gira\'s installer and choose its folder')
     dest.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=str(dest), prefix='.unpack-') as tmp:
+    with tempfile.TemporaryDirectory(dir=str(dest), prefix='.u') as tmp:         # short: Windows path length
         exe = setup_exe(installer, tmp)
         name = expert_name(listing(seven, exe), installer)
         folder = dest / name
@@ -122,7 +121,7 @@ def unpack(installer, dest, seven=None):
             return folder
         if folder.exists():
             raise UnpackError('%s exists but holds no experte.exe; remove or rename it first' % folder)
-        part = Path(tmp) / 'files'
+        part = Path(tmp) / 'x'
         print('Unpacking %s (%s) with 7-Zip; this takes about a minute. The installer is not run.'
               % (installer.name, name), flush=True)
         cp = subprocess.run([seven, 'x', '-y', '-bd', '-o' + str(part), str(exe)], stdout=subprocess.PIPE,
@@ -229,7 +228,7 @@ def run_self_test():
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('installer', nargs='?', help='the Expert ZIP from the Gira website, or the setup .exe in it')
-    ap.add_argument('--dest', help='where to put the Expert folder (default Documents\\Gira-Recovery\\Expert)')
+    ap.add_argument('--dest', help='where to put the Expert folder (default Data\\Expert next to the tools)')
     ap.add_argument('--self-test', action='store_true')
     a = ap.parse_args(argv)
     if a.self_test:

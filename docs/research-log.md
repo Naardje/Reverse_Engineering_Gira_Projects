@@ -608,3 +608,5 @@ The Expert download from Gira is a ZIP around an NSIS setup `.exe`. [expert_unpa
 Not verified: 7-Zip versions other than the one here; unpacking on Windows itself (the CI runner's 7-Zip runs the synthetic test).
 
 Tests: 6 checks (`expert_unpack.py`, a synthetic 7-Zip archive standing in for the installer), 1 window check.
+
+Then, on request: everything the window makes now goes into one folder `Data` next to the tools, instead of Documents and the step folders: `Recoveries`, `Downloads`, `Decoded`, `Projects`, `Backups`, `Expert` and `window-settings.json` (the old settings file is read once). `/Data/` is gitignored. The test runs use their own `Data` folder, and a check makes sure none is made in the repository.

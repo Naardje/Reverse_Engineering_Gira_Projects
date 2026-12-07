@@ -21,6 +21,26 @@ EXTRACT = ROOT / '01-extraction' / 'hs_transfer_readonly.py'
 DECODE = ROOT / '02-decoding' / 'prg_decode.py'
 UPLOAD = ROOT / '05-transfer' / 'hs_transfer_upload.py'
 UNPACK = ROOT / '03-reconstruction' / 'expert_unpack.py'
+# Everything the window makes is kept in one folder next to the tools: downloads, decoded programs, projects,
+# backups, recovery folders, unpacked Expert installers and the window's settings. Nothing goes to Documents.
+DATA = ROOT / 'Data'
+
+
+def data(*parts, make=False):
+    """A folder in the tool's own Data folder (Data/Downloads, Data/Projects, ...); made when make is true."""
+    p = DATA.joinpath(*parts)
+    if make:
+        p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def in_data(path):
+    """True when path lies in the tool's Data folder."""
+    try:
+        pathlib.Path(path).resolve().relative_to(DATA.resolve())
+        return True
+    except (ValueError, OSError):
+        return False
 RECONSTRUCT = ROOT / '03-reconstruction' / 'reconstruct.py'
 AUDIT = ROOT / '04-validation' / 'hst_audit.py'
 CONVERT = ROOT / '06-conversion' / 'hs3_to_hs4.py'
@@ -105,11 +125,12 @@ def expert_version(folder):
 
 def installed_experts(env=None):
     """{version: program folder} of every Expert installed in Program Files (any folder under Gira with
-    experte.exe; the version is read from the program itself)."""
+    experte.exe; the version is read from the program itself), and of the installers unpacked into Data/Expert
+    (an installed one comes first)."""
     env = os.environ if env is None else env
     found = {}
-    for var in ('ProgramFiles(x86)', 'ProgramFiles'):
-        gira = pathlib.Path(env[var]) / 'Gira' if env.get(var) else None
+    for var in ('ProgramFiles(x86)', 'ProgramFiles', None):
+        gira = data('Expert') if var is None else pathlib.Path(env[var]) / 'Gira' if env.get(var) else None
         if gira and gira.is_dir():
             for d in sorted(gira.iterdir()):
                 v = expert_version(d) if d.is_dir() else None
@@ -315,9 +336,9 @@ def unpack_command(installer, dest=None):
     return python(UNPACK, installer, '--dest', dest or expert_store())
 
 
-def expert_store(known=known_folder):
-    """Where unpacked Expert installers are kept: Documents\\Gira-Recovery\\Expert, one folder per version."""
-    return (known('Documents') or pathlib.Path.home() / 'Documents') / 'Gira-Recovery' / 'Expert'
+def expert_store():
+    """Where unpacked Expert installers are kept: Data/Expert next to the tools, one folder per version."""
+    return data('Expert')
 
 
 def unpacked_folder(lines):
@@ -503,18 +524,25 @@ def dependency_report(path, expert=None, supplied=None):
 
 
 def config_file(env=None):
-    """Where the window remembers the last recovery folder (only that path): %APPDATA% on Windows, else ~/.config."""
+    """Where the window remembers the last recovery folder and page: Data/window-settings.json."""
+    return data('window-settings.json')
+
+
+def _old_config_file(env=None):
+    """Where earlier versions kept it (%APPDATA% or ~/.config); read once when the new file does not exist yet."""
     env = os.environ if env is None else env
     base = pathlib.Path(env['APPDATA']) if os.name == 'nt' and env.get('APPDATA') else pathlib.Path.home() / '.config'
     return base / 'gira-recovery' / 'window.json'
 
 
 def _window_settings(env=None):
-    try:
-        data = json.loads(config_file(env).read_text('utf-8'))
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    for f in (config_file(env), _old_config_file(env)):
+        try:
+            values = json.loads(f.read_text('utf-8'))
+            return values if isinstance(values, dict) else {}
+        except (OSError, ValueError):
+            continue
+    return {}
 
 
 def remember(env=None, **values):
@@ -546,12 +574,16 @@ def last_page(env=None):
     return 'advanced' if _window_settings(env).get('page') == 'advanced' else 'guided'
 
 
-def default_workspace(known=known_folder, now=None):
-    """A new recovery folder: Documents\\Gira-Recovery\\Recovery-<date-time>."""
+def default_workspace(now=None):
+    """A new recovery folder: Data/Recoveries/Recovery-<date-time>, next to the tools."""
     import datetime
     stamp = (now or datetime.datetime.now()).strftime('%Y%m%d-%H%M')
-    docs = known('Documents') or pathlib.Path.home() / 'Documents'
-    return new_path(docs / 'Gira-Recovery' / ('Recovery-' + stamp))
+    return new_path(data('Recoveries') / ('Recovery-' + stamp))
+
+
+def decode_folder(prg):
+    """Where tab 2 saves a decoded program: next to a PRG.DAT that is already in Data, else Data/Decoded."""
+    return pathlib.Path(prg).parent if in_data(prg) else data('Decoded')
 
 
 GIRA_DOWNLOADS = 'https://download.gira.de/en'
@@ -586,12 +618,13 @@ INFO = {
     'password': 'The password of that user. It is shown as dots, taken when the run starts and then cleared from '
                 'the field. It is not saved, logged or written to the report.',
     'e_folder': 'Where the download is saved. A new folder HS-Recovery-<date-time> is made here with prg\\prg.dat, '
-                'version.dat and a report. Nothing is overwritten.',
+                'version.dat and a report. By default: Data\\Downloads next to the tools. Nothing is overwritten.',
     'd_prg': 'The PRG.DAT of your HomeServer: the compiled program that tab 1 downloads (in the folder '
              'HS-Recovery-<date-time>\\prg). It is only read, never changed.',
     'd_folder': 'Where the decoded program is saved. A new folder PRG-Decode-<date-time> is made here with '
                 'projection.json (readable summary), records.txt (all runtime records) and files\\ (the files inside '
-                'the PRG.DAT: designs, logic modules, QuadClient). Tab 3 reads this folder. Nothing is overwritten.',
+                'the PRG.DAT: designs, logic modules, QuadClient). Tab 3 reads this folder. By default: next to the PRG.DAT '
+                'when it is in the Data folder, else Data\\Decoded. Nothing is overwritten.',
     'r_source': 'The projection.json that tab 2 made (it is filled in automatically after Convert). As soon as it '
                 'is chosen, the panel on the right shows what the project contains and which Expert version it '
                 'needs. A PRG.DAT or an HST exported by Expert also works.',
@@ -600,7 +633,7 @@ INFO = {
                 'downloaded from the Gira website. The template project (Gira\'s sample project) and the logic '
                 'modules, designs and QuadClient parts that come with Expert are taken from this folder. Only Expert '
                 '4.4 is fully verified. "From installer…" takes the ZIP (or setup .exe) downloaded from Gira and '
-                'unpacks it with 7-Zip into Documents\\Gira-Recovery\\Expert, without running or installing it; that '
+                'unpacks it with 7-Zip into the Data\\Expert folder next to the tools, without running or installing it; that '
                 'folder is then filled in. Its files are enough to rebuild the project; opening, checking and saving it '
                 'in Expert still needs Expert installed.',
     'r_supplied': 'Optional. One folder for the files you supply yourself, so you do not have to pick them one by one: '
@@ -608,7 +641,8 @@ INFO = {
                   'made on the first run. Below: what the project needs from outside, where it was found, and what is '
                   'still missing. Put missing files in the matching subfolder; they are found on the next check.',
     'r_out': 'Where the new project is saved: a file <name>.hs3 (or .hs4) and a folder <name>. By default this is '
-             'Expert\'s own Projekte folder, so Expert lists the project at once. Nothing is overwritten.',
+             'Data\\Projects next to the tools, where everything the tools make is kept; open it in Expert with File '
+             '-> Open. Nothing is overwritten.',
     'r_name': 'The name of the new project in Expert: letters, digits, - and _ only.',
     'r_rebuild': 'What to do when the project needs something that is neither in Expert nor in your supplied files '
                  'folder, for example a custom logic module. "Stop" (the default) ends the run before anything is '
@@ -622,14 +656,15 @@ INFO = {
              'is sent.',
     'u_expert': 'Optional; may stay empty. The Expert program folder; with it the HST\'s signature is checked too.',
     'u_folder': 'Where the backup of the project now on the HomeServer is saved, before the upload. A new folder '
-                'HS-Upload-<date-time> is made here. Nothing is overwritten.',
+                'HS-Upload-<date-time> is made here. By default: Data\\Backups next to the tools. Nothing is overwritten.',
     'c_hs3': 'The project of an older Expert 4.x (.hs3). Its project folder (same name, without .hs3) must be '
              'next to it. The conversion rules were measured on Expert 4.4 projects; projects of other 4.x versions '
              'are converted with the same rules and a note in the report. An .hs4 project (Expert 4.12) is opened '
              'in Expert 4.13 directly.',
     'c_blank': 'A new, empty project saved by Expert 4.13 (File -> New, then save). Its settings are the base of '
                'the converted project.',
-    'c_out': 'Where the converted .hs4 project is saved. Nothing is overwritten.',
+    'c_out': 'Where the converted .hs4 project is saved. By default: Data\\Projects next to the tools. Nothing is '
+             'overwritten.',
     'c_import': 'Expert 4.13 does not open a project whose QuadClient templates are not installed. With this option '
                 'the templates and plug-ins the project uses and Expert 4.13 lacks are added to Expert 4.13\'s '
                 'QuadClient folder. Existing ones are never replaced.',
@@ -916,6 +951,19 @@ def run_self_test():
                    and recommended_text(dict(info45, recommended='4.9', recommended_or_newer=True)) ==
                    'Expert 4.9 or newer (3 logic module(s) of Expert 4.9 or newer)'
                    and recommended_text({'expert': '4.4'}) is None))
+    global DATA
+    saved = DATA
+    with tempfile.TemporaryDirectory() as tmp:
+        DATA = pathlib.Path(tmp) / 'tool' / 'Data'
+        outside = pathlib.Path(tmp) / 'Desktop' / 'prg.dat'
+        inside = data('Downloads', 'HS-Recovery-1', 'prg', make=True) / 'prg.dat'
+        checks.append(('one folder for everything: Data next to the tools (downloads, decoded, projects, recoveries, '
+                       'Expert, settings); a PRG.DAT from elsewhere is decoded into Data/Decoded',
+                       ROOT / 'Data' == saved and default_workspace().parent == DATA / 'Recoveries'
+                       and expert_store() == DATA / 'Expert' and config_file().parent == DATA
+                       and decode_folder(inside) == inside.parent and decode_folder(outside) == DATA / 'Decoded'
+                       and not (DATA / 'Recoveries').exists()))
+    DATA = saved
     checks.append(('every tool script exists',
                    all(p.is_file() for p in (EXTRACT, DECODE, RECONSTRUCT, AUDIT, UPLOAD, CONVERT))))
     checks.append(('exit codes explained; unknown codes and a stop by the user too',

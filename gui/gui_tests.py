@@ -52,8 +52,13 @@ def scenarios(tmp, tk):
     simpledialog.askstring = lambda title, prompt, **kw: answers.pop('text', None)
     gui.open_folder = lambda path: shown.append(('open', str(path)))
 
+    core.DATA = tmp / 'tool' / 'Data'                   # the tool's own Data folder, here in the test folder
     root = tk.Tk()
     app = gui.App(root)
+    checks.append(('everything the window makes goes into the Data folder next to the tools by default',
+                   all(pathlib.Path(v.get()).parent == core.DATA for v in (app.e_folder, app.r_out, app.c_out,
+                                                                           app.u_folder))
+                   and core.default_workspace().parent == core.DATA / 'Recoveries'))
     checks.append(('the window opens on the guided recovery, with nothing open and the technical output hidden',
                    app.modes.index('current') == 0 and app.ws is None and not app.details.winfo_manager()
                    and app.g_title.cget('text') == 'Start a recovery'))
@@ -171,13 +176,12 @@ def scenarios(tmp, tk):
     import expert_unpack
     seven = expert_unpack.sevenzip()
     if seven:
-        core.expert_store = lambda known=None: tmp / 'experts'
         (tmp / 'inst').mkdir()
         answers['file'] = str(expert_unpack.synthetic_installer(tmp / 'inst', seven))
         app.from_installer(app.r_expert)
         done = pump(root, lambda: not app.busy, 120)
         checks.append(('"From installer…": the Expert download is unpacked (not run) and its folder becomes the Expert '
-                       'folder', done and app.r_expert.get() == str(tmp / 'experts' / 'HS+FS Experte 9.9')
+                       'folder', done and app.r_expert.get() == str(core.DATA / 'Expert' / 'HS+FS Experte 9.9')
                        and 'unpacked' in app.status.cget('text') and '9.9' in app.r_expert_note.get()))
 
     states = ws.states()

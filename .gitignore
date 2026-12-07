@@ -34,3 +34,7 @@ semantics*.json
 # decisions of a run; the shipped catalogue/catalogue.json holds metadata only
 *expert-catalogue*.json
 dependencies.json
+
+# everything the tools make next to themselves (downloads, decoded programs, projects, backups, recovery folders,
+# unpacked Expert installers, window settings): private and vendor content, never in git
+/Data/

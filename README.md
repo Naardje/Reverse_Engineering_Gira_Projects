@@ -17,7 +17,7 @@ The recovery window is the easiest way to use the toolkit. It is optional: every
    - you open the project in Expert, click *Check* (*Prüfen*) and save it to a file (*Übertragen → In Datei speichern*); the window audits that file against the original;
    - only when Expert accepted it and the audit passed does the window call the project ready for transfer, with Gira's own software.
 
-   Everything is kept in one recovery folder. Close the window at any time; it continues where you left off. If an input changes, only the steps after it run again.
+   Everything is kept in the folder `Data` next to the tools (recoveries, downloads, projects, unpacked Expert); nothing goes to Documents. Close the window at any time; it continues where you left off. If an input changes, only the steps after it run again.
 
 Every field has an **ⓘ** button that explains it. The tools' own output is behind **Show details**. The page *Advanced tools* has the six steps as separate tabs (1 Extract, 2 Decode, 3 Reconstruct, 4 Compare, 5 Upload (experimental), 6 Convert HS3 → HS4) for those who know what they need; the window opens on the page you used last. Only tabs 1 and 5 contact the HomeServer, and only after you type a confirmation. The experimental upload is not part of the guided recovery. More: [recovery window](gui/README.md).
 
