@@ -432,7 +432,8 @@ def _symbol_items(client, files, quad, supplied, deps):
     out = []
     pkgs = {}
     for icon in sorted(users):
-        where_c = compiled.get(icon, [])
+        bare = _icon_name(icon)[0]                      # the project may name it with its package: 5-100_<name>
+        where_c = compiled.get(icon, []) or compiled.get(bare, [])
         for _, pkg in where_c:
             if pkg:
                 pkgs.setdefault(pkg, set()).add(icon)
@@ -440,10 +441,10 @@ def _symbol_items(client, files, quad, supplied, deps):
                    place_in=str(pathlib.Path(deps, SUBDIRS['symbols'])) if deps else None)
         it['required_by'] = [{'elements': len(users[icon]), 'examples': users[icon][:10]}]
         it['why'] = 'named by %d QuadClient menu item(s) or button(s)' % len(users[icon])
-        if icon in installed:
-            it['state'], it['found_at'] = 'available', installed[icon][0][0]
-        elif icon in sup:
-            it['state'], it['found_at'] = 'supplied', sup[icon][0]
+        if icon in installed or bare in installed:
+            it['state'], it['found_at'] = 'available', (installed.get(icon) or installed[bare])[0][0]
+        elif icon in sup or bare in sup:
+            it['state'], it['found_at'] = 'supplied', (sup.get(icon) or sup[bare])[0]
         elif quad is None:
             it['state'] = 'unknown'
         else:
@@ -454,7 +455,7 @@ def _symbol_items(client, files, quad, supplied, deps):
                                                        if where_c else 'not compiled into the input')
         out.append(it)
     for pkg in sorted(pkgs, key=_id_key):
-        have = [n for n in pkgs[pkg] if n in installed]
+        have = [n for n in pkgs[pkg] if n in installed or _icon_name(n)[0] in installed]
         it = _item('quadclient_symbol_package', pkg, category='quadclient',
                    place_in=str(pathlib.Path(deps, SUBDIRS['symbols'])) if deps else None)
         it['required_by'] = [{'icons': sorted(pkgs[pkg])[:20], 'icon_count': len(pkgs[pkg])}]
@@ -720,7 +721,7 @@ def _fixture(tmp):
                '6001|1|9001|0|0', '6003|1|1|0|2|7', '6001|2|9100|0|0', '6001|3|9200|0|0', '6001|4|9300|0|0',
                '6003|4|1|0|2|8', '6001|1000000001|9001|0|0']
     client = ('<project><menu><mnu_item txt1="Light" ico="have.xaml"/><mnu_item txt1="Blinds" ico="lack.xaml"/>'
-              '</menu><plugins><plugin id="0-5" name="Cam" version="1.1"/><plugin id="0-6" name="News" '
+              '<mnu_item txt1="Garden" ico="5-100_have.xaml"/></menu><plugins><plugin id="0-5" name="Cam" version="1.1"/><plugin id="0-6" name="News" '
               'version="1.0"/></plugins><templates><template id="0-1" name="t1" version="1.0"/><template id="0-2" '
               'name="t2" version="2.0"/><template id="0-3" name="t3" version="3.0"/></templates><devices>'
               '<device id="10" txt="Kitchen" template="0-1_2"><connect slot="a" tag="70"/></device>'
@@ -772,6 +773,8 @@ def run_self_test():
              and by[('quadclient_plugin', '0-6')]['required_by'][0]['instance_ids'] == ['32']),
             ('icons: installed (prefix ignored) and missing', st('quadclient_symbol', 'have.xaml') == 'available'
              and st('quadclient_symbol', 'lack.xaml') == 'missing'),
+            ('an icon the project names with its package prefix (5-100_<name>) is found too',
+             st('quadclient_symbol', '5-100_have.xaml') == 'available'),
             ('symbol package from the icon prefix', st('quadclient_symbol_package', '5-100') == 'available'),
             ('QuadClient design compared as XML content', st('quadclient_design', 'design_1') == 'available'),
         ]
