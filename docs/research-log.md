@@ -578,3 +578,23 @@ Merged with the dependency step of `dependencies.py` (developed in parallel): th
 Tests: 23 unit checks (`catalogue_lookup.py`) and 35 integration checks (`test_dependencies.py`, synthetic data only). They include:
 - that the generated project is byte-identical with no catalogue, the catalogue, or a newly imported version;
 - an end-to-end run of the inventory script on a ZIP.
+
+## 2026-12-07 — Recovery window: guided recovery, tunnel option, later Expert versions
+
+Goal: make the toolkit usable for an owner who does not know the PRG.DAT, HST, HS3 or HS4 formats, without a second reconstruction engine: the window only orchestrates the existing tools.
+
+Built:
+- **Guided recovery** ([gui/workspace.py](../gui/workspace.py)): one recovery folder per recovery, with the original download, the decoded program, supplied files, one step 03 work folder per run, the HST files saved in Expert and the reports. `workspace.json` keeps fingerprints of every step's inputs; a changed input makes that step and the later ones outdated, and a closed recovery continues where it was.
+- **Five separate levels**: download intact, project rebuilt, accepted by Expert, same structure as the original, tested on the HomeServer. "Ready for transfer" (with Gira's software) only after the first four.
+- **Dependencies**: a checklist (available, missing, different version, not checked); the experimental rebuild only after an explained, explicit choice, withdrawn when the list changes.
+- **Fixes found on the way**: tab 3 with a decoded JSON failed (no `--reference`); the project panel could lose its result when two files were chosen quickly; folders did not open on macOS.
+- **Detection**: Expert's version from `experte.exe`'s version resource (4.4.0.313 and 4.13.0.1044 read from the installed programs), Documents through the Windows known folder (OneDrive), the firmware of a PRG.DAT for the migration compare.
+- **Tunnel option** (tabs 1 and 5, off by default): also `127.x` for a tunnel ending on the computer; still never a host name or public address.
+- **Later Expert versions**: logic modules whose exact definition only a later catalogued version ships lead to "Recommended use: Expert X". On the 4.4 vendor sample: no recommendation, as expected.
+
+Observed with Expert 4.4 under Wine, through the recovery folder: rebuild (exit 4), Expert check 0 errors, export, audit. The audit of that demo input reported 8 findings, and the window said "do not transfer".
+
+Not verified: the guided recovery on Windows with a real installation; a project that really uses modules of a later version; the tunnel against a device (not tested live by design).
+
+Tests: 31 workspace scenarios, 15 window workflow checks (skipped without a screen), 23 window core checks, 2 catalogue checks for later versions, 1 extractor test for the tunnel option.
+

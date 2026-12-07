@@ -27,7 +27,7 @@ Keep the repository's folder layout: some tools load code from another step's fo
 | 04 | 02 `prg_decode.py` (or a copy next to it) | Decoding the PRG.DAT reference |
 | 05 | 01 `hs_transfer_readonly.py` | Login, signatures and the read requests of the backup |
 | 06 | 03 `hs3_source.py` | Reading `.hs3` projects |
-| recovery window (`gui/`) | 01, 02, 03, 04, 05, 06 | It runs the tools of every step |
+| recovery window (`gui/`) | 01, 02, 03, 04, 05, 06 | The guided recovery runs 01 (optional) to 04 in order; *Advanced tools* runs every step on its own |
 
 ## Exit codes
 

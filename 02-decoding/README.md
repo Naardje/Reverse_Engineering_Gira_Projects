@@ -2,7 +2,7 @@
 
 [Back to project overview](../README.md)
 
-Without the command line: tab **2 · Decode** of the optional [recovery window](../gui/README.md) runs this step.
+Without the command line: the guided recovery of the optional [recovery window](../gui/README.md) runs this step for you, and tab **2 · Decode** under *Advanced tools* runs it directly.
 
 ## PRG.DAT decoder v0.3.0
 

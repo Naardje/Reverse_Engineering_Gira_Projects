@@ -13,7 +13,7 @@ The recovery window is the easiest way to use the toolkit. It is optional: every
 4. **Click "New recovery…"** on the *Guided recovery* page. The window then leads you step by step, and always says what to do next:
    - choose the PRG.DAT you have, or read it from your HomeServer (read only);
    - the window decodes it and checks what the project needs from outside (logic modules, designs, QuadClient parts). Missing files are listed with where to put them;
-   - the window rebuilds an editable project. This needs Gira's HS/FS Expert, a free download from Gira; the window names the version;
+   - the window rebuilds an editable project. This needs Gira's HS/FS Expert, a free download from Gira; the window names the version (and recommends a later one when the project uses its logic modules);
    - you open the project in Expert, click *Check* (*Prüfen*) and save it to a file (*Übertragen → In Datei speichern*); the window audits that file against the original;
    - only when Expert accepted it and the audit passed does the window call the project ready for transfer, with Gira's own software.
 

@@ -2,7 +2,7 @@
 
 [Back to project overview](../README.md)
 
-Without the command line: tab **3 · Reconstruct** of the optional [recovery window](../gui/README.md) runs this step.
+Without the command line: the guided recovery of the optional [recovery window](../gui/README.md) runs this step for you, with the dependency checklist, the Expert instructions and the audit of the HST you save; tab **3 · Reconstruct** under *Advanced tools* runs it directly. The window stops on missing dependencies by default (`--deps-policy stop`), uses the experimental rebuild only after you confirm its explanation, and passes the original PRG.DAT as `--reference`.
 
 **Status: v0.3.0, experimental. A compile environment, a generator from decoded runtime records to an Expert project and a PRG.DAT → HST packager are available. The per-type mappings are checked on one Expert 4.4 installation, the vendor sample project and public demonstration projects ([benchmark](BENCHMARK.md)); a generic, rule-driven translator (rules derived with Expert as an oracle) is in progress. Expert 4.13 inputs are read; converting a 4.4 project to 4.13 is [step 06](../06-conversion/). See the limits below, the [maintenance record](../docs/maintenance-tool03-v0.2.0.md) and the [QuadClient semantics](SEMANTICS.md) added in v0.3.0.**
 
@@ -127,7 +127,11 @@ Where an effect has not been measured, the prompt says so ("not measured"). Meas
 
 ### Without a terminal (benchmarks, CI)
 
-`--deps-policy` decides without asking: `continue`, `rebuild` (the default when there is no terminal, the earlier behaviour) or `stop` (exit 5 as soon as something is open). `ask` is the default on a terminal. The benchmark always uses `rebuild`.
+`--deps-policy` decides without asking: `continue`, `rebuild` (the default when there is no terminal, the earlier behaviour) or `stop` (exit 5 as soon as something is open). `ask` is the default on a terminal. The benchmark always uses `rebuild`. The recovery window uses `stop`, and `rebuild` only after the owner confirmed the explanation for the items open at that moment.
+
+### Modules of a later Expert version
+
+When the input uses logic modules whose exact definition only a later Expert version ships (for example HSL files of Expert 4.5 in a 4.4 project), `--needs` and the recovery window recommend that version: *Recommended use: Expert 4.5*. Newer Expert versions open projects of older ones. The alternative is to keep the earlier Expert and supply those HSL files. Advice only: it changes nothing that is generated ([details](catalogue/README.md#modules-of-a-later-expert-version)).
 
 ### The manifest
 

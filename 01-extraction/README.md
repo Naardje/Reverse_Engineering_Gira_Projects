@@ -22,7 +22,7 @@ python3 hs_transfer_readonly.py
 
 Only proceed if all offline tests pass. The Windows launcher checks this automatically.
 
-The same read is also tab **1 · Extract** of the [recovery window](../gui/README.md). It uses the same checks and asks for the same `PRG` confirmation.
+The same read is also tab **1 · Extract** under *Advanced tools* of the [recovery window](../gui/README.md); in the guided recovery, **Read it from the HomeServer…** opens that tab and puts the download in the recovery folder. It uses the same checks and asks for the same `PRG` confirmation.
 
 Enter your own connection details when prompted:
 

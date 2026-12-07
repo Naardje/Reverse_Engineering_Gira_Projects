@@ -2,7 +2,7 @@
 
 [Back to project overview](../README.md)
 
-Without the command line: tab **4 · Compare** of the optional [recovery window](../gui/README.md) runs this step.
+Without the command line: tab **4 · Compare** under *Advanced tools* of the optional [recovery window](../gui/README.md) runs this step. The guided recovery audits the HST you saved in Expert with it too, through step 03.
 
 Goal: check whether a reconstructed project matches the available source data before anything is transferred, and document omissions and uncertainties. Offline validation only. Nothing is uploaded to a HomeServer; transferring a checked HST is [step 05](../05-transfer/).
 

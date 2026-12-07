@@ -4,7 +4,7 @@ Converts an editable Expert 4.x project (`.hs3` and its folder) into an Expert 4
 
 [Back to project overview](../README.md)
 
-Without the command line: tab **6 · Convert HS3 → HS4** of the optional [recovery window](../gui/README.md) runs this step.
+Without the command line: tab **6 · Convert HS3 → HS4** under *Advanced tools* of the optional [recovery window](../gui/README.md) runs this step.
 
 ## HS3 → HS4 v0.1.0
 
