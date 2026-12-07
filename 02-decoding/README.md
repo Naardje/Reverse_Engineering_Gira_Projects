@@ -2,6 +2,8 @@
 
 [Back to project overview](../README.md)
 
+Without the command line: tab **2 · Decode** of the optional [recovery window](../gui/README.md) runs this step.
+
 ## PRG.DAT decoder v0.3.0
 
 **Experimental.** Reads a PRG.DAT retrieved in [step 01](../01-extraction/) and writes a local JSON projection of what it contains. It runs offline and only reads the input.

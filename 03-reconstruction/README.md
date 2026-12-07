@@ -2,6 +2,8 @@
 
 [Back to project overview](../README.md)
 
+Without the command line: tab **3 · Reconstruct** of the optional [recovery window](../gui/README.md) runs this step.
+
 **Status: v0.3.0, experimental. A compile environment, a generator from decoded runtime records to an Expert project and a PRG.DAT → HST packager are available. The per-type mappings are checked on one Expert 4.4 installation, the vendor sample project and public demonstration projects ([benchmark](BENCHMARK.md)); a generic, rule-driven translator (rules derived with Expert as an oracle) is in progress. Expert 4.13 inputs are read; converting a 4.4 project to 4.13 is [step 06](../06-conversion/). See the limits below, the [maintenance record](../docs/maintenance-tool03-v0.2.0.md) and the [QuadClient semantics](SEMANTICS.md) added in v0.3.0.**
 
 **Private result.** One HomeServer 4.4 installation was reconstructed with private, installation-specific tooling:
@@ -332,6 +334,6 @@ python3 logic_library.py --self-test
 
 The index holds vendor content: it is built from the user's own installation at run time and the optional cache stays local; it is never part of this repository.
 
-Only Expert 4.4 is verified. `versions.py` names the version a project needs. `expert_env.py setup --installer` installs another version from an installer you download from Gira yourself. Checks and record mappings for that version are unverified. Expert 4.13 runs this way: its HSTs (a flat archive instead of a nested `hs.dat`) are read, and its export uses the page "Über USB-Speicher" with "Als Datei:". Its QuadClient conversion does not yet work under Wine (see the research log). With Expert 4.13 (its sample project, or `--base`/`--blank` pointing to `.hs4` files) the generator writes a signed `.hs4` project; Expert 4.13 accepted the rebuilt vendor sample with 0 errors. Lists, logic and visualisation still use the 4.4 mappings. The `.hs4` format itself lives in step 06 ([hs4_source.py](../06-conversion/hs4_source.py)). To convert an existing or rebuilt Expert 4.4 project to Expert 4.13, use [step 06](../06-conversion/).
+Only Expert 4.4 is verified. `versions.py` names the version a project needs. `expert_env.py setup --installer` installs another version from an installer you download from Gira yourself. Checks and record mappings for that version are unverified. Expert 4.13 runs this way: its HSTs (a flat archive instead of a nested `hs.dat`) are read, and its export uses the page "Über USB-Speicher" with "Als Datei:". Its QuadClient conversion does not yet work under Wine (see the research log). With Expert 4.13 (its sample project, or `--base`/`--blank` pointing to `.hs4` files) the generator writes a signed `.hs4` project; Expert 4.13 accepted the rebuilt vendor sample with 0 errors. Lists, logic and visualisation still use the 4.4 mappings. The `.hs4` format itself lives in step 06 ([hs4_source.py](../06-conversion/hs4_source.py)). To convert an existing or rebuilt Expert 4.x project (`.hs3`) to Expert 4.13, use [step 06](../06-conversion/).
 
 Research: [editable format notes](FORMAT-NOTES.md), [QuadConfig template metadata](QUADCONFIG-TEMPLATES.md) and [QuadClient as a semantic reconstruction source](SEMANTICS.md).

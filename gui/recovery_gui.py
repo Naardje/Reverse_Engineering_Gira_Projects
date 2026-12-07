@@ -59,7 +59,7 @@ class App:
         self.progress.pack(side='left', fill='x', expand=True)
         self.stop_button = ttk.Button(bar, text='Stop', command=self.stop, state='disabled')
         self.stop_button.pack(side='left', padx=(6, 0))
-        self.status = tk.Label(bottom, text='Ready.', anchor='w', justify='left', wraplength=1000)
+        self.status = tk.Label(bottom, text='Ready. Fields marked (optional) may stay empty; all others are needed.', anchor='w', justify='left', wraplength=1000)
         self.status.pack(fill='x', pady=4)
         self.log = tk.Text(bottom, height=14, wrap='word', state='disabled')
         scroll = ttk.Scrollbar(bottom, command=self.log.yview)
@@ -99,7 +99,7 @@ class App:
         if extra:
             ttk.Button(frame, text=extra[0], command=extra[1]).grid(row=r, column=3, padx=(4, 0))
         if info:
-            self.info_button(frame, info, label, row=r, column=4, padx=(4, 0))
+            self.info_button(frame, info, label.replace('\n', ' '), row=r, column=4, padx=(4, 0))
         if hint:
             ttk.Label(frame, text=hint, foreground='#666666').grid(row=r + 1, column=1, columnspan=3, sticky='w')
 
@@ -214,8 +214,6 @@ class App:
             core.expert_version(self.r_expert.get()) or '4.4', 'Projekte')))
         self.auto['out'] = self.r_out.get()
         self.r_rebuild = tk.BooleanVar(value=True)
-        self.r_source.trace_add('write', lambda *_: self.r_source.get() and self.r_supplied.set(
-            str(core.work_folder(self.r_source.get()) / 'dependencies')))
         self.r_source.trace_add('write', lambda *_: self.show_info(self.r_source.get()))
         self.r_expert.trace_add('write', lambda *_: self.expert_changed())
         self.row(f, 'Decoded JSON', self.r_source, [('Decoded JSON (tab 2)', 'projection.json *.json'),
@@ -226,9 +224,9 @@ class App:
                  info='r_expert')
         self.ttk.Label(f, textvariable=self.r_expert_note, foreground='#1f4e9c').grid(row=4, column=1, columnspan=4,
                                                                                     sticky='w')
-        self.row(f, 'Supplied files', self.r_supplied, 'folder', 5,
-                 'one folder for everything you supply: hsl\\, designs\\, quadclient\\ (made on the first run)',
-                 extra=('Open', lambda: self.r_supplied.get() and open_folder(self.r_supplied.get())))
+        self.row(f, 'Supplied files\n(optional)', self.r_supplied, 'folder', 5,
+                 'leave empty unless you supply files; empty: a folder next to the input is used',
+                 extra=('Open', lambda: self.supplied_folder() and open_folder(self.supplied_folder())))
         self.ttk.Button(f, text='ⓘ', width=3, command=self.show_dependencies).grid(row=5, column=4, padx=(4, 0))
         self.row(f, 'Save project in', self.r_out, 'folder', 7, "Expert's Projekte folder, so Expert lists it directly",
                  info='r_out')
@@ -247,6 +245,11 @@ class App:
             b.pack(side='left', padx=(0, 8), pady=(10, 0))
             self.buttons.append(b)
         self.expert_changed()
+
+    def supplied_folder(self):
+        """The supplied files folder: the one you chose, else step 03's default in the work folder."""
+        chosen, src = self.r_supplied.get().strip(), self.r_source.get().strip()
+        return chosen or (str(core.work_folder(src) / 'dependencies') if src else '')
 
     def expert_changed(self):
         """Name the Expert version found in the folder, and warn when the project needs another one."""
@@ -269,7 +272,7 @@ class App:
         from tkinter import messagebox
         if not self.require({'Decoded JSON': self.r_source}, files=('Decoded JSON',)):
             return
-        source, expert, supplied = self.r_source.get(), self.r_expert.get().strip(), self.r_supplied.get().strip()
+        source, expert, supplied = self.r_source.get(), self.r_expert.get().strip(), self.supplied_folder()
         self.set_status('busy', 'Checking what the project needs…')
         box = {}
 
@@ -398,23 +401,23 @@ class App:
     # ---- tab 6: step 06
     def convert_tab(self, book):
         tk = self.tk
-        f = self.frame(book, '6 · Convert 4.4 → 4.13')
+        f = self.frame(book, '6 · Convert HS3 → HS4')
         self.c_hs3, self.c_blank = tk.StringVar(), tk.StringVar()
         self.c_out = tk.StringVar(value=self.text(core.documents_folder('4.13', 'Projekte')))
-        self.row(f, 'Expert 4.4 project', self.c_hs3, [('Expert 4.4 project', '*.hs3')], 0,
+        self.row(f, 'Expert 4.x project', self.c_hs3, [('Expert 4.x project', '*.hs3')], 0,
                  'the .hs3 file; its project folder must be next to it', info='c_hs3')
         self.row(f, 'Blank 4.13 project', self.c_blank, [('Expert 4.13 project', '*.hs4')], 2,
                  'a new, empty project saved by Expert 4.13', info='c_blank')
         self.row(f, 'Output folder', self.c_out, 'folder', 4, 'nothing is overwritten', info='c_out')
         self.c_import = tk.BooleanVar(value=False)
-        self.ttk.Checkbutton(f, variable=self.c_import, text='Add the QuadClient templates and plug-ins that Expert '
-                             '4.13 lacks (only adds, never replaces)').grid(row=6, column=1, columnspan=3, sticky='w')
+        self.ttk.Checkbutton(f, variable=self.c_import, text='Optional: add the QuadClient templates and plug-ins that '
+                             'Expert 4.13 lacks (only adds, never replaces)').grid(row=6, column=1, columnspan=3, sticky='w')
         self.info_button(f, 'c_import', 'QuadClient templates and plug-ins', row=6, column=4, padx=(4, 0))
         self.button(f, 'Convert', self.convert, 7)
 
     def convert(self):
-        if not self.require({'Expert 4.4 project': self.c_hs3, 'Blank 4.13 project': self.c_blank,
-                             'Output folder': self.c_out}, files=('Expert 4.4 project', 'Blank 4.13 project')):
+        if not self.require({'Expert 4.x project': self.c_hs3, 'Blank 4.13 project': self.c_blank,
+                             'Output folder': self.c_out}, files=('Expert 4.x project', 'Blank 4.13 project')):
             return
         from tkinter import messagebox
         quad = core.documents_folder('4.13', 'quad')
@@ -465,9 +468,10 @@ class App:
                        'For production transfers use Gira\'s own software.', foreground='#a05a00',
                        wraplength=640).grid(row=0, column=0, columnspan=5, sticky='w', pady=(0, 6))
         self.u_hst = tk.StringVar()
-        self.u_expert = tk.StringVar(value=self.text(core.expert_folder('4.4')))
+        self.u_expert = tk.StringVar()
         self.row(f, 'HST file', self.u_hst, [('HST', '*.hst')], 1, 'saved by Expert 4.4 (Transfer → Save in file)', info='u_hst')
-        self.row(f, 'Expert folder', self.u_expert, 'folder', 3, 'optional: also checks the HST signature', info='u_expert')
+        self.row(f, 'Expert folder\n(optional)', self.u_expert, 'folder', 3, 'may stay empty; with it the HST signature is '
+                 'checked too', info='u_expert')
         self.u = self.connection_fields(f, 'u', 5)
         self.u_folder = tk.StringVar(value=str(core.UPLOAD.parent))
         self.row(f, 'Backup folder', self.u_folder, 'folder', 9, 'a new HS-Upload-<time> folder is made here', info='u_folder')

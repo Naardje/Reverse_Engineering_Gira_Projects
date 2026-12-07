@@ -324,7 +324,7 @@ INFO = {
                 'downloaded from the Gira website. The template project (Gira\'s sample project) and the logic '
                 'modules, designs and QuadClient parts that come with Expert are taken from this folder. Only Expert '
                 '4.4 is fully verified.',
-    'r_supplied': 'One folder for the files you supply yourself, so you do not have to pick them one by one: '
+    'r_supplied': 'Optional. One folder for the files you supply yourself, so you do not have to pick them one by one: '
                   'hsl\\ (logic modules), designs\\ and quadclient\\templates, plugins, symbols. The subfolders are '
                   'made on the first run. Below: what the project needs from outside, where it was found, and what is '
                   'still missing. Put missing files in the matching subfolder; they are found on the next check.',
@@ -339,10 +339,13 @@ INFO = {
                    'from different Expert versions, objects are compared by their source ID.',
     'u_hst': 'The HST to upload, saved by Expert 4.4 with Transfer -> Save in file. It is checked before anything '
              'is sent.',
-    'u_expert': 'Optional. The Expert program folder; with it the HST\'s signature is checked too.',
+    'u_expert': 'Optional; may stay empty. The Expert program folder; with it the HST\'s signature is checked too.',
     'u_folder': 'Where the backup of the project now on the HomeServer is saved, before the upload. A new folder '
                 'HS-Upload-<date-time> is made here. Nothing is overwritten.',
-    'c_hs3': 'The Expert 4.4 project (.hs3). Its project folder (same name, without .hs3) must be next to it.',
+    'c_hs3': 'The project of an older Expert 4.x (.hs3). Its project folder (same name, without .hs3) must be '
+             'next to it. The conversion rules were measured on Expert 4.4 projects; projects of other 4.x versions '
+             'are converted with the same rules and a note in the report. An .hs4 project (Expert 4.12) is opened '
+             'in Expert 4.13 directly.',
     'c_blank': 'A new, empty project saved by Expert 4.13 (File -> New, then save). Its settings are the base of '
                'the converted project.',
     'c_out': 'Where the converted .hs4 project is saved. Nothing is overwritten.',

@@ -3,6 +3,23 @@
 Independent, open-source research and recovery tools for authorized owners and maintainers of Gira HomeServer installations whose original engineering projects are missing.
 I went crazy because my installer fled to the Bahamas and didn't provide the original HS3 file.
 
+## Quick start with the recovery window
+
+The recovery window is the easiest way to use the toolkit. It is optional: every step also runs on its own, with its `.bat` launcher or its Python script ([without the window](#getting-started-without-the-window)).
+
+1. **Download.** [Download the repository ZIP](https://github.com/Naardje/Reverse_Engineering_Gira_Projects/archive/refs/heads/main.zip) and extract it into a folder you can write to, for example `Documents\Gira-Recovery`. Keep the folder layout as it is.
+2. **Install Python.** Install Python 3.8 or newer from [python.org](https://www.python.org/downloads/). The standard installer includes everything the window needs (tkinter); no other packages are needed.
+3. **Start.** Double-click `Gira-Recovery.bat` in the extracted folder. On Linux or macOS, run `python3 gui/recovery_gui.py` (on Linux, install `python3-tk` first).
+4. **Work through the tabs, from left to right:**
+   - **1 · Extract** reads the PRG.DAT from your HomeServer (read only).
+   - **2 · Decode** turns it into a readable JSON. The panel on the right then shows what the project contains and which Expert version it needs, with a link to Gira's download page.
+   - **3 · Reconstruct** rebuilds an editable project. It needs Gira's HS/FS Expert, a free download from Gira. Then open the project in Expert, click *Check* (*Prüfen*), save it to a file (*Übertragen → In Datei speichern*), and click **2. Audit saved HST…**.
+   - **4 · Compare** compares any export with the original.
+   - **5 · Upload** puts an HST on the HomeServer. It is experimental; for production transfers use Gira's own software.
+   - **6 · Convert HS3 → HS4** turns an `.hs3` project of an older Expert 4.x into an Expert 4.13 project.
+
+Every field has an **ⓘ** button that explains it. Fields marked *(optional)* may stay empty. Only tabs 1 and 5 contact the HomeServer, and only after you type a confirmation. More: [recovery window](gui/README.md).
+
 ## Recovery roadmap
 
 ```text
@@ -23,7 +40,7 @@ HomeServer
     v
 05  Upload the HST to the HomeServer (experimental)
 
-06  Convert an Expert 4.4 project to Expert 4.13 (HS3 -> HS4), on its own or after 03
+06  Convert an Expert 4.x project to Expert 4.13 (HS3 -> HS4), on its own or after 03
 ```
 
 | Step | Component | Status |
@@ -33,9 +50,9 @@ HomeServer
 | 03 | [Editable project reconstruction](03-reconstruction/) | Available — experimental v0.3.0 generator (decoded PRG.DAT or HST → Expert 4.4 project with QuadConfig, or a signed `.hs4` project with Expert 4.13; the template is Gira's sample project, taken from the Expert installation; object, worksheet and block names from the QuadClient semantic model, or the names a 4.13 runtime keeps; an interactive dependency check first: logic modules, designs, QuadClient templates, plug-ins and symbols, classified with a version-aware catalogue of Expert 4.0–4.13); verified on one 4.4 installation (private result) and the vendor sample project; refuses unverified versions and damaged inputs by default |
 | 04 | [Offline HST audit](04-validation/) | Available — experimental v0.3.0 HST audit (HST vs PRG.DAT or HST; reads the 4.4 and the flat 4.13 HST layout; a migration mode compares across Expert versions by source object ID); v0.1.0 verified on one 4.4 installation, later versions on synthetic fixtures |
 | 05 | [HST upload](05-transfer/) | Experimental v0.1.0 — puts an Expert 4.4 HST on the HomeServer, as HS Transfer does, after an offline check and a backup; tested only against a simulated HomeServer, not yet on a device |
-| 06 | [HS3 → HS4 conversion](06-conversion/) | Experimental v0.1.0 — converts an Expert 4.4 project (`.hs3`) into an Expert 4.13 project (`.hs4`) offline, with rules measured with Expert 4.13 on the vendor sample; the QuadClient part is not yet compiled under Wine |
+| 06 | [HS3 → HS4 converter](06-conversion/) | Experimental v0.1.0 — converts an Expert 4.x project (`.hs3`) into an Expert 4.13 project (`.hs4`) offline, with rules measured with Expert 4.13 on the Expert 4.4 vendor sample; other 4.x versions are converted with the same rules but not verified; the QuadClient part is not yet compiled under Wine |
 
-**Easiest start on Windows:** double-click [Gira-Recovery.bat](Gira-Recovery.bat): one window with a numbered tab for every step: 1 extract, 2 decode, 3 reconstruct, 4 compare, 5 upload (experimental), 6 convert 4.4 → 4.13 ([details](gui/README.md)). Every step keeps its own `.bat` and `.py` as well.
+The [recovery window](gui/README.md) (`Gira-Recovery.bat`) is optional and offers all six steps in numbered tabs.
 
 ### Result so far
 
@@ -77,11 +94,11 @@ These notes record verified observations and unresolved hypotheses separately. T
 | --- | --- | --- |
 | A running HomeServer, no project | An editable project again | 01 → 02 → 03 → 04, then transfer (HS Transfer or 05) |
 | A PRG.DAT or an HST export | To know what it contains | 02 (PRG.DAT), or 04 to compare two exports |
-| An Expert 4.4 project (`.hs3`) | To work on it with Expert 4.13 | 06 |
+| An Expert 4.x project (`.hs3`) | To work on it with Expert 4.13 | 06 |
 | An audited HST | To put it on the device without Expert | 05 (experimental) |
 | Exports of the same project from Expert 4.4 and 4.13 | To check that a migration kept everything | 04 with `--migration` |
 
-## Getting started
+## Getting started without the window
 
 1. [Download the repository ZIP](https://github.com/Naardje/Reverse_Engineering_Gira_Projects/archive/refs/heads/main.zip) and extract it into a writable directory. Keep the folder layout: some steps use code of other steps (step 03 uses 02, 04 and 06; step 04 uses 02; step 05 uses 01; step 06 uses 03).
 2. Install Python 3.8 or newer. No third-party packages are needed.
@@ -90,7 +107,7 @@ These notes record verified observations and unresolved hypotheses separately. T
 
 Steps 03 and 06 need Gira Expert, a free download from Gira, on Windows or under Wine on Linux:
 - step 03: the version the project needs (4.4 is verified);
-- step 06: Expert 4.13.
+- step 06: Expert 4.13 (for its blank project).
 
 Expert does the project check and the export; the tools prepare the project before that and audit the result after. The tab *Über Netzwerk* (*Via network*) is never used by these tools.
 

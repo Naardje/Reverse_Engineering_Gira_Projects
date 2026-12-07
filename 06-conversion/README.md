@@ -1,8 +1,10 @@
-# Step 06 — Convert an Expert 4.4 project to Expert 4.13 (HS3 → HS4)
+# Step 06 — HS3 → HS4 converter (Expert 4.x project to Expert 4.13)
 
-Converts an editable Expert 4.4 project (`.hs3` and its folder) into an Expert 4.13 project (`.hs4` and its folder), offline. It does this without the 4.4 Expert and without Gira's archive-and-import route.
+Converts an editable Expert 4.x project (`.hs3` and its folder) into an Expert 4.13 project (`.hs4` and its folder), offline. It does this without the old Expert and without Gira's archive-and-import route. The rules were measured on Expert 4.4 projects; see [Other versions](#limitations) below. An `.hs4` project is not converted: Expert 4.13 opens it directly.
 
 [Back to project overview](../README.md)
+
+Without the command line: tab **6 · Convert HS3 → HS4** of the optional [recovery window](../gui/README.md) runs this step.
 
 ## HS3 → HS4 v0.1.0
 
@@ -78,7 +80,7 @@ Export (with test passwords, QuadClient part set aside) compared with Expert 4.4
 
 - **QuadClient not compiled.** QuadConfig 4.13 does not run under wine-mono, because its licence check needs SHA-1 RSA. The QuadClient part of a converted project has therefore not been compiled. Check it on Windows.
 - **One project.** The rules come from one project. Visualisation, lists and logic records are kept unchanged. Expert 4.13 accepted them on that project; other projects may hold families that 4.13 reads differently.
-- **Other versions.** Expert versions other than 4.4 → 4.13 are not covered. The tool warns when the input or the blank project names another version.
+- **Other versions.** The rules are written for any `.hs3` of Expert 4.x: settings records keep their fields and get the blank 4.13 project's values for the fields they lack, whatever their length. Converted offline without error: Expert 4.4 projects, and Gira's sample project in the older format that Expert 2.8 saved (as shipped with Expert 4.4; its settings records are shorter). Only the conversion of Expert 4.4 projects was checked in Expert 4.13. A project of another version is converted with a note in the report: let Expert 4.13 check it. The tool also notes a blank project of another version than 4.13.
 - **Your data.** The blank project, the quad folder and the projects contain vendor and installation content. They stay on your machine and are never part of this repository.
 
 Independent project; not affiliated with or endorsed by Gira.

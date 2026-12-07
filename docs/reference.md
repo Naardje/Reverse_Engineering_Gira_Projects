@@ -10,6 +10,8 @@ Exit codes, output files, backup types, compatibility and troubleshooting for:
 - [`hs_transfer_upload.py`](../05-transfer/) (step 05, experimental);
 - [`hs3_to_hs4.py`](../06-conversion/) (step 06, experimental).
 
+The optional [recovery window](../gui/README.md) runs these same tools; it adds no exit codes or files of its own.
+
 Step 03 has its own exit codes and report; see its [README](../03-reconstruction/README.md). In short:
 - `prg_to_hs3.py --needs`: 0 nothing to supply, 2 something can be supplied, 1 error;
 - `reconstruct.py`: 0 passed, 1 failed, 2 needs review, 3 research case, 4 the Expert steps are next, 5 cancelled in the dependency step.
@@ -25,6 +27,7 @@ Keep the repository's folder layout: some tools load code from another step's fo
 | 04 | 02 `prg_decode.py` (or a copy next to it) | Decoding the PRG.DAT reference |
 | 05 | 01 `hs_transfer_readonly.py` | Login, signatures and the read requests of the backup |
 | 06 | 03 `hs3_source.py` | Reading `.hs3` projects |
+| recovery window (`gui/`) | 01, 02, 03, 04, 05, 06 | It runs the tools of every step |
 
 ## Exit codes
 
@@ -61,6 +64,8 @@ If a run is killed at the wrong moment, such a hidden `.partial` file or folder 
 | 02 | `--records FILE` (`records.txt`) | Runtime records, one per line, in file order |
 | 02 | `--extract DIR` (`files/`) | Every embedded file under its stored path |
 | 02 | `--auto` | All three in a new `PRG-Decode-<time>/` folder next to the input |
+| 02 | `--auto-in DIR` | The same folder, made in `DIR` (what tab 2 of the recovery window does) |
+| 03 | `WORK/template/<hash>/` | Gira's sample project, unpacked from the Expert installation as the template (when `--base` is not given) |
 | 04 | `-o FILE` | JSON audit report, schema `gira-hst-audit` v1 |
 | 05 | `HS-Upload-<time>/prg/`, `rem/` | Backup of the program and the retentive memory, downloaded before the upload |
 | 05 | `HS-Upload-<time>/prot.dat`, `manifest.json` | The device's signed report; the HST check, hashes, steps done and result; no credentials |
@@ -88,14 +93,14 @@ The extractor's code also has a retentive-memory download mode (`rem`), but its 
 | Item | Status | Evidence |
 | --- | --- | --- |
 | Step 05 upload | Transfer version 145 (firmware 4.4) only; Expert 4.4 HSTs. Not tested against a real HomeServer | Offline tests against a simulated HomeServer |
-| Step 06 conversion | Expert 4.4 → 4.13 (build 4.13.0.250731); measured on the vendor sample; QuadClient part not compiled under Wine; not compared with Gira's own archive-and-import route (see below) | Expert 4.13 check and export under Wine; step 04 `--migration` finds the logic isomorphic and the objects equal |
+| Step 06 conversion | Expert 4.4 → 4.13 (build 4.13.0.250731); measured on the vendor sample; `.hs3` of other 4.x versions converted with the same rules (offline: the 2.8 format of the sample), not checked in Expert 4.13; QuadClient part not compiled under Wine; not compared with Gira's own archive-and-import route (see below) | Expert 4.13 check and export under Wine; step 04 `--migration` finds the logic isomorphic and the objects equal |
 | Step 04 migration mode | Expert 4.4 ↔ 4.13 by source object ID | The vendor samples of both versions ([retention study](expert-4.13-runtime-retention.md)) |
 | Python | 3.8–3.14 | GitHub Actions, see below |
 | Linux | Ubuntu 22.04 (Python 3.8, 3.9) and the current `ubuntu-latest`, reported by the runner as Ubuntu 26.04 (Python 3.10–3.14) | GitHub Actions |
 | Windows | `windows-latest`, Python 3.8–3.14 | GitHub Actions. The `.bat` launchers run without input, started by a relative path ([`tests/check_launchers.py`](../tests/check_launchers.py)). |
 | macOS | Not tested | — |
 | Step 03 dependency catalogue | Expert 4.0, 4.3, 4.4, 4.5, 4.9, 4.13 inventoried. Logic definitions comparable at run time: all of 4.0–4.5, 186 of 201 (4.9), 181 of 246 (4.13). No inventory verified complete | Inventory script output reproduced on 4.4 (199 modules, 20 designs, 79 packages); new versions are added with `catalogue/Expert-Catalogue.bat`. See [catalogue](../03-reconstruction/catalogue/README.md#coverage-observed-not-assumed) |
-| Step 03 generator | Expert 4.4 (verified); Expert 4.13 inputs read, `.hs4` from a 4.13 template compiled by Expert 4.13 under Wine | One installation, the vendor sample, public demonstration projects ([benchmark](../03-reconstruction/BENCHMARK.md)) |
+| Step 03 generator | Expert 4.4 (verified, also with the template unpacked from its installation); Expert 4.13 inputs read, `.hs4` from a 4.13 template compiled by Expert 4.13 under Wine; the 4.13 sample unpacked from its installation not yet checked in Expert 4.13 | One installation, the vendor sample, public demonstration projects ([benchmark](../03-reconstruction/BENCHMARK.md)) |
 | HomeServer firmware / Expert | 4.4: one installation confirmed on its device. 4.13 (firmware 207): HSTs read by steps 03 and 04, projects compiled by Expert 4.13 under Wine, no PRG.DAT of a 4.13 device examined, nothing confirmed on a device. Steps 01 and 05 speak transfer version 145 (firmware 4.4) only | Private verification of decoder and audit v0.1.0; the device confirmed the reconstruction. Private Windows run of the launchers, redaction and audit after v0.3.0 ([details](maintenance-v0.3.0.md#launcher-fix-after-v030)) |
 | Other firmware | Unverified. Layouts that differ in known ways are reported; unknown layouts are refused. | — |
 
@@ -146,6 +151,8 @@ Run [47633660502](https://github.com/Naardje/Reverse_Engineering_Gira_Projects/a
 | Step 01 `Antwoordhandtekening ongeldig` / `HTTP-aanvraag niet aanvaard` | Wrong password or user, a non-admin user, or the wrong port | Use the Expert admin account and the Expert transfer port. Nothing was saved. |
 | Step 05 `flat layout of a newer Expert` | The HST was saved by a newer Expert (seen with 4.13) | Not supported. Export with Expert 4.4, or transfer with Gira's own tools. |
 | Step 05 report without `WRITE OK` (`CHECK ERR`, `Projekt zu gross`, ...) | The device refused the project | Nothing was stored. Read `prot.dat` in the run folder; the backup is next to it. |
+| Step 06 `is already an .hs4 project` | The input was saved by Expert 4.12 or newer | Nothing to convert: open it in Expert 4.13 directly. |
+| Step 03 `no template: give the Expert program folder` | Neither `--expert` nor `--base` was given, or the Expert folder has no `hsv\<language>\*.hspt` sample | Choose the Expert program folder itself (the one with `experte.exe`). |
 | Step 06 `does not match its own signature` | The `.hs3` was changed outside Expert | Open and save it in Expert 4.4 first, or use `--allow-modified` if you know the change. |
 | Step 06 `QuadClient template(s)/plug-in(s) ... not installed` | Expert 4.13 keeps them in its `quad` folder | Run with `--quad` and `--quad-import`, or use "QuadClient Import" in Expert 4.13. |
 | Expert 4.13 `Das verwendete Passwort erfüllt nicht die notwendigen Voraussetzungen` | Stricter password rules in 4.13 | Set a new password for that user in Expert 4.13; it does not transfer until then. |

@@ -2,6 +2,8 @@
 
 [Back to project overview](../README.md)
 
+Without the command line: tab **4 · Compare** of the optional [recovery window](../gui/README.md) runs this step.
+
 Goal: check whether a reconstructed project matches the available source data before anything is transferred, and document omissions and uncertainties. Offline validation only. Nothing is uploaded to a HomeServer; transferring a checked HST is [step 05](../05-transfer/).
 
 ## HST audit v0.3.0
@@ -117,7 +119,7 @@ Before v0.3.0, `--strict` exited 0 when only instance keys differed, although th
 
 ### Verification
 
-- 31 offline tests on synthetic fixtures run under `--self-test`. They cover:
+- 32 offline tests on synthetic fixtures run under `--self-test`. They cover:
   - an identical export that differs only in Expert's comments;
   - renumbered, changed and symmetric logic, plus a regression test for the defect described in AUDIT.md;
   - regression tests for the v0.2.0 corrections: duplicate object and instance IDs, decoder diagnostics, formula order, unmodelled logic fields, same-named QuadClient functions that swap connections or places, navigation order, counts beyond the example limit, and withheld credential records;

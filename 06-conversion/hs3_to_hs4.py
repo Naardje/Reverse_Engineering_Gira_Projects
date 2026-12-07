@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert a Gira HS/FS Expert 4.4 project (.hs3 and its folder) into an Expert 4.13 project (.hs4). Experimental.
+"""Convert a Gira HS/FS Expert 4.x project (.hs3 and its folder) into an Expert 4.13 project (.hs4). Experimental.
 
 Gira's documented route is "Projekt archivieren" in the old Expert and "Projekt importieren" in the new one. This
 tool does the same offline, without either Expert, from rules measured with Expert 4.13 as the judge (see the
@@ -15,6 +15,11 @@ Rules, each reported with what it changed:
 - device type (99997 field 5, empty in 4.4): the blank project's value;
 - the project folder is copied; QuadClient templates and plug-ins of the project that the target Expert has not
   installed are reported, and with --quad-import added to its quad folder (as "QuadClient Import" does).
+
+The rules were measured on Expert 4.4 projects. They are written for any older version: settings records keep
+their fields and get the blank project's values for the fields they lack, whatever their length. Converted offline
+without error: a project in the format Expert 2.8 saved (Gira's sample project, as shipped with Expert 4.4) and
+Expert 4.4 projects. Other versions are converted with a note in the report and are not verified.
 
 The result is a project to open, check and export in Expert 4.13; it is not validated until that Expert's check
 and the step 04 audit have been done.
@@ -212,18 +217,18 @@ def convert(hs3, blank, out_dir, name=None, quad=None, quad_import=False, allow_
     raw = hs3.read_bytes()
     header, body = hs3_source.read(raw)
     if hs3_source.is_hs4(header):
-        raise ConvertError('%s is already an .hs4 project' % hs3.name)
+        raise ConvertError('%s is already an .hs4 project: open it in Expert 4.13 directly' % hs3.name)
+    version = next((r[4] for r in map(f, body) if r[0] == '99999' and len(r) > 4), '')
     ok, _, _ = hs3_source.verify(raw)
     if not ok and not allow_modified:
         raise ConvertError('%s does not match its own signature (changed outside Expert); use --allow-modified to '
                            'convert it anyway' % hs3.name)
     if not ok:
         report['assumptions'].append('the input did not match its signature; converted with --allow-modified')
-    version = next((r[4] for r in map(f, body) if r[0] == '99999' and len(r) > 4), '')
     report['input_expert_version'] = version
     if version and not version.startswith('4.4'):
-        report['assumptions'].append('the rules were measured on Expert 4.4 projects; this project names Expert %s'
-                                     % version)
+        report['assumptions'].append('the rules were measured on Expert 4.4 projects; this project names Expert %s '
+                                     '(converted with the same rules, not verified for that version)' % version)
 
     braw = blank.read_bytes()
     bheader, bbody = hs4_source.read(braw)
@@ -260,7 +265,7 @@ def convert(hs3, blank, out_dir, name=None, quad=None, quad_import=False, allow_
         'open %s in Expert 4.13 and run its project check (Prüfen)' % target.name,
         'Expert 4.13 checks passwords against stricter rules: set new passwords where its check reports '
         '"Das verwendete Passwort erfüllt nicht die notwendigen Voraussetzungen"; it does not transfer until then',
-        'export the project to a file and audit it against the 4.4 export or PRG.DAT with step 04',
+        'export the project to a file and audit it against the original export or PRG.DAT with step 04',
     ]
     report['written'] = datetime.datetime.now().isoformat(timespec='seconds')
     return report
@@ -366,9 +371,20 @@ def run_self_test():
             checks.append(('an .hs3 that does not match its signature is refused', True))
         try:
             convert(t / 'out' / 'p.hs4', t / 'blank.hs4', t / 'out5')
-            checks.append(('an .hs4 input is refused', False))
+            checks.append(('an .hs4 input is refused (open it in Expert 4.13 directly)', False))
         except (ConvertError, hs3_source.SourceError):
-            checks.append(('an .hs4 input is refused', True))
+            checks.append(('an .hs4 input is refused (open it in Expert 4.13 directly)', not (t / 'out5').exists()))
+        # Older versions save .hs3 with shorter settings records (here the 2.8 format of Gira's sample project).
+        body28 = ['99999|1|o.hs3|01.01.12|2.8|01.01.08|2.8.120507|0'] + [
+            '10001|0|Alt|0|0|0|0|0|1|0|0|1' if l.startswith('10001|') else l for l in body[1:]]
+        (t / 'o.hs3').write_bytes(_hs3(body28))
+        shutil.copytree(t / 'p', t / 'o')
+        rep28 = convert(t / 'o.hs3', t / 'blank.hs4', t / 'out28')
+        b28 = hs4_source.read((t / 'out28' / 'o.hs4').read_bytes())[1]
+        checks.append(('a project in the older 2.8 format: its shorter settings record gets the blank project\'s '
+                       'values for every field it lacks',
+                       next(l for l in b28 if l.startswith('10001|')) == '10001|0|Alt|0|0|0|0|0|1|0|0|1|0|1|0'
+                       and rep28['changes']['settings_extended']['10001']['fields'] == '12 -> 15'))
     ok = hs4_source.run_self_test()
     for label, good in checks:
         print('%s %s' % ('ok  ' if good else 'FAIL', label))
@@ -376,7 +392,7 @@ def run_self_test():
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description='Convert an Expert 4.4 project (.hs3) into an Expert 4.13 project '
+    ap = argparse.ArgumentParser(description='Convert an Expert 4.x project (.hs3) into an Expert 4.13 project '
                                              '(.hs4), offline (experimental).')
     ap.add_argument('hs3', nargs='?', help='the .hs3 file; its project folder must be next to it')
     ap.add_argument('--blank', help='a blank project saved by Expert 4.13 (.hs4): the reference for the rules')
