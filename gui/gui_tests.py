@@ -62,7 +62,7 @@ def scenarios(tmp, tk):
     app.new_workspace()
     ws = app.ws
     checks.append(('"New recovery…" makes a recovery folder and asks for the PRG.DAT first',
-                   ws is not None and ws.folder.parent == tmp and app.g_title.cget('text').startswith('Get the program')))
+                   ws is not None and ws.folder.parent == tmp.resolve() and app.g_title.cget('text').startswith('Get the program')))
     app.g_expert.set(str(expert))
     app.g_out.set(str(tmp / 'Projekte'))
 

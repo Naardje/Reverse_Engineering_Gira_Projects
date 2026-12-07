@@ -89,7 +89,7 @@ class Workspace:
     """A recovery folder and its workspace.json. Opening an existing folder resumes where it was left."""
 
     def __init__(self, folder):
-        self.folder = pathlib.Path(folder)
+        self.folder = pathlib.Path(folder).resolve()       # one spelling of the path (8.3 names on Windows)
         self.path = self.folder / FILE
         self._sha = {}
         if self.path.is_file():

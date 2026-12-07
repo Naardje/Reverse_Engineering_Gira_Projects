@@ -732,7 +732,8 @@ def run_self_test():
                        project_info(t / 'syn.dat')['counts'] == info['counts']))
         checks.append(('projects in Documents, the QuadClient folder in Public Documents',
                        documents_folder('4.4', 'Projekte', env, t) == t / 'Documents/Gira/HS+FS Experte 4.4/Projekte'
-                       and documents_folder('4.13', 'quad', env) == t / 'pub/Documents/Gira/HS+FS Experte 4.13/quad'))
+                       and documents_folder('4.13', 'quad', env, known=lambda n: None) ==
+                       t / 'pub/Documents/Gira/HS+FS Experte 4.13/quad'))
         pe = t / 'pf' / 'Gira' / 'Expert-renamed'
         pe.mkdir()
         (pe / 'experte.exe').write_bytes(b'MZ' + b'\0' * 64 + b'\xbd\x04\xef\xfe' +

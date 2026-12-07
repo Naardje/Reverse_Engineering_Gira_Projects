@@ -82,6 +82,7 @@ def scenarios(tmp):
     expert, prg, other = fixture(tmp)
     folder = tmp / 'Recovery'
     ws = wsm.Workspace(folder)
+    folder = ws.folder                                  # resolved, as the workspace spells it
     st = ws.states()
     checks.append(('a new workspace starts at the download; every later step is locked',
                    st['download'] == 'not started' and all(st[k] == 'locked' for k in wsm.STEPS[1:])
@@ -99,13 +100,13 @@ def scenarios(tmp):
     before = core.sha256(prg)
     copy = ws.set_download(prg)
     checks.append(('the PRG.DAT is copied into the workspace; the original is only read',
-                   copy.parent == folder / wsm.FOLDERS['download'] and core.sha256(prg) == before
+                   copy.parent == folder.resolve() / wsm.FOLDERS['download'] and core.sha256(prg) == before
                    and core.sha256(copy) == before and ws.state('decode') == 'not started'))
 
     code, lines = run(ws.plan_decode())
     checks.append(('decode runs the real step 02 into the workspace and passes its output on',
                    code == 0 and ws.finish_decode(code, lines) == 'passed'
-                   and pathlib.Path(ws.out('decode')['json']).parent.parent.parent == folder / wsm.FOLDERS['decoded']
+                   and pathlib.Path(ws.out('decode')['json']).resolve().parent.parent.parent == folder.resolve() / wsm.FOLDERS['decoded']
                    and ws.out('decode')['integrity'] is True))
     checks.append(('without an Expert folder the next step asks for it',
                    ws.state('dependencies') == 'not started' and ws.next_step()[1] == 'Choose your Gira Expert'))
@@ -195,7 +196,7 @@ def scenarios(tmp):
     cmd = ws.plan_audit(saved, checked=True)
     hst = pathlib.Path(ws.out('audit')['hst'])
     checks.append(('the saved HST is copied into the exports folder and audited there',
-                   hst.parent == folder / wsm.FOLDERS['exports'] and str(hst) in cmd and '--checked' in cmd))
+                   hst.parent == folder.resolve() / wsm.FOLDERS['exports'] and str(hst) in cmd and '--checked' in cmd))
     checks.append(('a stopped audit is not counted as passed',
                    ws.finish_audit(None, []) == 'stopped' and not ws.ready_for_transfer()))
     cmd = ws.plan_audit(saved, checked=True)
