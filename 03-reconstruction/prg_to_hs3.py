@@ -101,6 +101,7 @@ def load_source(path):
         files = {}
         root = path / 'files'
         if root.is_dir():
+            root = pathlib.Path(prg_decode.long_path(root.resolve()))   # deep embedded paths on Windows
             for f in root.rglob('*'):
                 if f.is_file():
                     files[f.relative_to(root).as_posix().upper()] = f.read_bytes()

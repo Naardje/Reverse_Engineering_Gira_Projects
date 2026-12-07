@@ -886,6 +886,20 @@ def check_extractable(files):
         require(safe_relative_path(name) is not None, 'refusing unsafe embedded file name %r' % name)
 
 
+def long_path(path, nt=None):
+    """On Windows, an absolute path in extended-length form (\\\\?\\C:\\..., \\\\?\\UNC\\server\\share\\...), so that a
+    deep folder plus the embedded paths of a PRG.DAT may exceed the 260 characters of MAX_PATH (WinError 206).
+    Unchanged elsewhere, and when already in that form."""
+    nt = os.name == 'nt' if nt is None else nt
+    text = str(path)
+    if not nt or text.startswith('\\\\?\\'):
+        return text
+    text = os.path.abspath(text) if os.name == 'nt' else text
+    if text.startswith('\\\\'):
+        return '\\\\?\\UNC\\' + text[2:]
+    return '\\\\?\\' + text
+
+
 def _staging_name(path):
     path = pathlib.Path(path)
     return path.with_name('.%s.%s.partial' % (path.name, os.urandom(4).hex()))
@@ -905,16 +919,17 @@ def extract(files, target):
         root = staging.resolve()
         written = 0
         for name, data in files.items():
-            dest = (root / safe_relative_path(name)).resolve()
+            rel = safe_relative_path(name)
+            dest = root / rel                 # safe_relative_path refuses '..', so dest stays below root
             require(root in dest.parents, 'refusing path outside the extraction directory: %r' % name)
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            with open(dest, 'xb') as fh:
+            os.makedirs(long_path(dest.parent), exist_ok=True)
+            with open(long_path(dest), 'xb') as fh:
                 fh.write(data)
             written += 1
         require(not target.exists(), 'extraction directory %s appeared while writing' % target)
-        os.rename(str(staging), str(target))
+        os.rename(long_path(staging.resolve()), long_path(target.resolve()))
     except BaseException:
-        shutil.rmtree(str(staging), ignore_errors=True)
+        shutil.rmtree(long_path(staging.resolve()), ignore_errors=True)
         raise
     return written
 
@@ -1007,10 +1022,10 @@ def main(argv=None):
                 extract(files, args.extract)
             if folder is not None:
                 require(not folder.exists(), 'output folder %s appeared while writing' % folder)
-                os.rename(str(staging), str(folder))
+                os.rename(long_path(staging), long_path(folder))
         except BaseException:
             if staging is not None:
-                shutil.rmtree(str(staging), ignore_errors=True)
+                shutil.rmtree(long_path(staging), ignore_errors=True)
             raise
     except (DecodeError, OSError) as exc:
         print('ERROR: %s' % exc, file=sys.stderr)
@@ -1356,6 +1371,36 @@ def run_self_test():
                     sys.stderr = stderr
                 self.assertIn('unsafe embedded file name', err.getvalue())
                 self.assertEqual(os.listdir(tmp), ['prg.dat'])             # nothing written, no temp left
+
+        def test_long_paths(self):
+            # WinError 206: a deep download folder plus the staging folders and the embedded paths exceeded the
+            # 260 characters of MAX_PATH on Windows. Extended-length paths lift the limit.
+            self.assertEqual(long_path('C:\\a\\b', nt=True), '\\\\?\\C:\\a\\b')
+            self.assertEqual(long_path('\\\\srv\\share\\a', nt=True), '\\\\?\\UNC\\srv\\share\\a')
+            self.assertEqual(long_path('\\\\?\\C:\\a', nt=True), '\\\\?\\C:\\a')
+            self.assertEqual(long_path('/tmp/a', nt=False), '/tmp/a')
+            files = dict(SAMPLE_FILES)
+            deep = 'OPT/HSRV-GIRA_EN/' + '/'.join(['D' * 60] * 4) + '/script.js'
+            files[deep] = b'x'
+            with tempfile.TemporaryDirectory() as tmp:
+                folder = os.path.join(tmp, *(['Reverse_Engineering_Gira_Projects-main'] * 2), 'HS-Recovery-1', 'prg')
+                os.makedirs(long_path(folder))
+                src = os.path.join(folder, 'prg.dat')
+                with open(long_path(src), 'wb') as fh:
+                    fh.write(build_prg(SAMPLE_RECORDS, files))
+                out = io.StringIO()
+                stdout, sys.stdout = sys.stdout, out
+                try:
+                    self.assertEqual(main([src, '--auto']), 0)
+                finally:
+                    sys.stdout = stdout
+                made = [n for n in os.listdir(long_path(folder)) if n.startswith('PRG-Decode-')]
+                self.assertEqual(len(made), 1)
+                target = os.path.join(folder, made[0], 'files', *deep.upper().split('/'))
+                self.assertGreater(len(target), 300)
+                with open(long_path(target), 'rb') as fh:
+                    self.assertEqual(fh.read(), b'x')
+                shutil.rmtree(long_path(tmp), ignore_errors=True)
 
         def test_write_new_is_atomic_and_never_overwrites(self):
             with tempfile.TemporaryDirectory() as tmp:

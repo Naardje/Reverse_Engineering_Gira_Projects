@@ -143,6 +143,7 @@ Run [47633660502](https://github.com/Naardje/Reverse_Engineering_Gira_Projects/a
 | `header_md5_mismatch` under `problems` | First 16 bytes are not the MD5 of the rest: another firmware layout, or damage | Every extent was still checked against its own MD5. Treat the result with care. |
 | `XML with DTD or entities refused` | The QuadClient project (or the admin-init reply in step 01) declares a DTD | Not expected from a HomeServer. Do not work around it. |
 | `refusing unsafe embedded file name` | An embedded name could escape the target folder or is not valid on Windows | Nothing was written. Decode without `--extract`, or report the name pattern (not the file). |
+| `[WinError 206] The filename or extension is too long` (Dutch Windows: *De bestandsnaam of -extensie is te lang*) | Before the fix: a deep folder plus the embedded paths of the PRG.DAT went over the 260 characters Windows allows | Update the repository: steps 02 and 03 now use extended-length paths. With an older copy, decode into a short folder such as `C:\Gira`. |
 | `File exists` / `already exists` | An output name is taken | Choose a new name. The tools never overwrite. |
 | `duplicate member name in the HST archive` / `in hs.dat` | The ZIP has two members with one name; readers disagree about which one counts | Export the HST again from Expert. |
 | Audit finding `export: stamm_line_not_a_record (n)` | Lines in `stamm.dat` that are neither records nor `#` comments | Inspect those line numbers locally. |

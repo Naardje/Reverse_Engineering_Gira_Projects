@@ -776,6 +776,22 @@ def run_self_test():
         checks.append(('project summary of a synthetic PRG.DAT: versions and counts only',
                        info['integrity'] is True and info['compiled'] == '2015-10-01'
                        and dict(info['counts'])['Records'] == 2 and any(l.startswith('Expert needed') for l in lines)))
+        deep_name = 'OPT/HSRV-GIRA_EN/' + '/'.join(['D' * 60] * 4) + '/SCRIPT.JS'
+        deep_dir = t / 'deep' / ('Reverse_Engineering_Gira_Projects-main/' * 2) / 'prg'
+        os.makedirs(prg_decode.long_path(deep_dir))
+        with open(prg_decode.long_path(deep_dir / 'prg.dat'), 'wb') as fh:
+            fh.write(prg_decode.build_prg(records, {deep_name: b'x'}))
+        import subprocess
+        made = subprocess.run(decode_command(deep_dir / 'prg.dat', deep_dir), stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT).stdout.decode('utf-8', 'replace').splitlines()
+        deep_json = decoded_json(made)
+        deep_info = project_info(deep_json) if deep_json else None
+        checks.append(('a deep folder with embedded paths over 260 characters (WinError 206 on Windows) is decoded '
+                       'and read back by step 03',
+                       deep_info is not None and dict(deep_info['counts'])['Embedded files'] == 1
+                       and len(str(pathlib.Path(deep_json).parent / 'files' / deep_name)) > 300))
+        import shutil
+        shutil.rmtree(prg_decode.long_path(t / 'deep'), ignore_errors=True)
         counts, text = dependency_report(t / 'syn.dat')
         checks.append(('dependency list of a program that needs nothing from outside; nothing written',
                        counts == {} and 'Nothing' in text and sorted(p.name for p in t.iterdir()) ==
