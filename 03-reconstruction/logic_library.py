@@ -63,8 +63,12 @@ def parse_hsl(module_id, text, source):
 
 
 def documents_dirs(program):
-    """Expert's documents folders (<drive>/users/*/Documents/Gira/<Expert folder>) for a program folder."""
+    """Expert's documents folders (<drive>/users/*/Documents/Gira/<Expert folder>) for a program folder; for an
+    installer unpacked with expert_unpack.py, the documents part it holds ($DOCUMENTS/Gira/<Expert folder>)."""
     program = pathlib.Path(program).resolve()
+    unpacked = program / '$DOCUMENTS' / 'Gira' / program.name
+    if unpacked.is_dir():
+        return [unpacked]
     drive = next((p for p in program.parents if p.name.lower() == 'drive_c' or p.parent == p), None)
     users = next((d for d in drive.iterdir() if d.name.lower() == 'users'), None) if drive and drive.is_dir() else None
     if users is None:

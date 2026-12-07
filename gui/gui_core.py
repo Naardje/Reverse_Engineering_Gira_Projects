@@ -20,6 +20,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 EXTRACT = ROOT / '01-extraction' / 'hs_transfer_readonly.py'
 DECODE = ROOT / '02-decoding' / 'prg_decode.py'
 UPLOAD = ROOT / '05-transfer' / 'hs_transfer_upload.py'
+UNPACK = ROOT / '03-reconstruction' / 'expert_unpack.py'
 RECONSTRUCT = ROOT / '03-reconstruction' / 'reconstruct.py'
 AUDIT = ROOT / '04-validation' / 'hst_audit.py'
 CONVERT = ROOT / '06-conversion' / 'hs3_to_hs4.py'
@@ -309,6 +310,24 @@ def original_download(source):
     return None
 
 
+def unpack_command(installer, dest=None):
+    """Unpack the Expert installer downloaded from Gira (ZIP or setup .exe) with 7-Zip; it is never run."""
+    return python(UNPACK, installer, '--dest', dest or expert_store())
+
+
+def expert_store(known=known_folder):
+    """Where unpacked Expert installers are kept: Documents\\Gira-Recovery\\Expert, one folder per version."""
+    return (known('Documents') or pathlib.Path.home() / 'Documents') / 'Gira-Recovery' / 'Expert'
+
+
+def unpacked_folder(lines):
+    """The Expert folder expert_unpack.py made (its last line), or None."""
+    for line in reversed(lines):
+        if line.startswith('Expert folder: '):
+            return line[len('Expert folder: '):].strip()
+    return None
+
+
 def reconstruct_command(source, out, name, work, expert=None, supplied=None, blank=None, rebuild=False, template=None,
                         reference=None):
     """Step 03, up to the generated project (the Expert check and export are done in Expert afterwards). Without a
@@ -580,7 +599,10 @@ INFO = {
                 'Experte 4.4. Use the version the panel on the right names under "Expert needed". Expert can be '
                 'downloaded from the Gira website. The template project (Gira\'s sample project) and the logic '
                 'modules, designs and QuadClient parts that come with Expert are taken from this folder. Only Expert '
-                '4.4 is fully verified.',
+                '4.4 is fully verified. "From installer…" takes the ZIP (or setup .exe) downloaded from Gira and '
+                'unpacks it with 7-Zip into Documents\\Gira-Recovery\\Expert, without running or installing it; that '
+                'folder is then filled in. Its files are enough to rebuild the project; opening, checking and saving it '
+                'in Expert still needs Expert installed.',
     'r_supplied': 'Optional. One folder for the files you supply yourself, so you do not have to pick them one by one: '
                   'hsl\\ (logic modules), designs\\ and quadclient\\templates, plugins, symbols. The subfolders are '
                   'made on the first run. Below: what the project needs from outside, where it was found, and what is '
@@ -622,6 +644,9 @@ MEANING = {
     'upload': {0: ('ok', 'Upload accepted. The HomeServer restarts now; wait until it answers again.'),
                1: ('error', 'Stopped or not confirmed by the HomeServer. See the messages above; the backup and the '
                             'report are in the backup folder.')},
+    'unpack': {0: ('ok', 'Expert installer unpacked; its folder is filled in as the Expert folder. Nothing was '
+                         'installed. To open and check the project in Expert, Expert itself must be installed.'),
+               1: ('error', 'The installer was not unpacked. See the messages above.')},
     'decode': {0: ('ok', 'Decoded. The JSON is filled in on tab 3 (Reconstruct). Problems in the data, if any, are '
                          'listed under "problems" in the JSON.'),
                1: ('error', 'Error: not a readable PRG.DAT, or the folder cannot be written. Nothing was written.')},
@@ -651,6 +676,10 @@ MEANING = {
 # Known messages of the tools, explained for someone who does not know the file formats: what happened, and what
 # to do. The tool's own message stays visible under "Details".
 EXPLAIN = [
+    (r'7-Zip is needed', 'Install 7-Zip (free, from 7-zip.org) and try "From installer…" again. Or install Expert '
+                         'with Gira\'s installer and choose its program folder instead.'),
+    (r'not a Gira Expert installer|should hold one setup', 'Choose the Expert download from the Gira website: the '
+                         'ZIP named like gira_Experte_Setup_v4.4.0.zip, or the setup .exe inside it.'),
     (r'needs --reference', 'The original PRG.DAT was not found next to the decoded folder. Keep the PRG.DAT and the '
                            'PRG-Decode folder together (as tabs 1 and 2 save them), or use the guided recovery, which '
                            'keeps them together for you.'),

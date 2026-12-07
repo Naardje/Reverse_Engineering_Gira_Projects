@@ -182,7 +182,8 @@ class App:
         sets.columnconfigure(1, weight=1)
         self.g_expert, self.g_out, self.g_name = tk.StringVar(), tk.StringVar(), tk.StringVar()
         self.g_expert_note = tk.StringVar()
-        self.row(sets, 'Gira Expert folder', self.g_expert, 'folder', 0, info='r_expert')
+        self.row(sets, 'Gira Expert folder', self.g_expert, 'folder', 0, info='r_expert',
+                 extra=('From installer…', lambda: self.from_installer(self.g_expert)))
         ttk.Label(sets, textvariable=self.g_expert_note, foreground='#1f4e9c').grid(row=1, column=1, columnspan=4,
                                                                                   sticky='w')
         self.row(sets, 'Save project in', self.g_out, 'folder', 2, info='r_out')
@@ -329,6 +330,7 @@ class App:
                             self.check_dependencies)
             else:
                 self.action('Choose the Expert folder…', lambda: self.browse(self.g_expert, 'folder'))
+                self.action('Use the Expert installer from Gira…', lambda: self.from_installer(self.g_expert))
                 if needed:
                     self.action('Download Expert %s from the Gira website' % needed,
                                 lambda: __import__('webbrowser').open(core.GIRA_DOWNLOADS))
@@ -609,6 +611,21 @@ class App:
         if hint:
             ttk.Label(frame, text=hint, foreground='#666666').grid(row=r + 1, column=1, columnspan=3, sticky='w')
 
+    def from_installer(self, var):
+        """Unpack the Expert download from Gira (ZIP or setup .exe) with 7-Zip, without running it, and use the
+        unpacked folder as the Expert folder."""
+        from tkinter import filedialog
+        path = filedialog.askopenfilename(title='Expert installer downloaded from Gira', filetypes=[
+            ('Expert installer (ZIP or setup .exe)', '*.zip *.ZIP *.exe *.EXE'), ('All', '*')])
+        if not path:
+            return
+
+        def then(code):
+            folder = core.unpacked_folder(self.output)
+            if code == 0 and folder:
+                var.set(folder)
+        self.run('unpack', core.unpack_command(os.path.normpath(path)), then=then)
+
     def browse(self, var, kind):
         from tkinter import filedialog
         start = var.get() and pathlib.Path(var.get())
@@ -734,8 +751,8 @@ class App:
                                                      ('PRG.DAT or HST', '*.dat *.DAT *.hst'), ('All', '*')], 0,
                  'projection.json from tab 2 (a PRG.DAT or HST also works)', info='r_source')
         self.row(f, 'Expert folder', self.r_expert, 'folder', 2,
-                 'program folder of HS+FS Experte, any version. Can be downloaded from the Gira website.',
-                 info='r_expert')
+                 'program folder of HS+FS Experte, any version, or "From installer…" for the download from Gira',
+                 extra=('From installer…', lambda: self.from_installer(self.r_expert)), info='r_expert')
         self.ttk.Label(f, textvariable=self.r_expert_note, foreground='#1f4e9c').grid(row=4, column=1, columnspan=4,
                                                                                     sticky='w')
         self.row(f, 'Supplied files\n(optional)', self.r_supplied, 'folder', 5,

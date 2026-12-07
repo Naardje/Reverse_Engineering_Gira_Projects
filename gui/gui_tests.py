@@ -167,6 +167,19 @@ def scenarios(tmp, tk):
                    app.panel.cget('text').startswith('prg.dat') and str(app.info_for) == str(b)
                    and 'Records: 2' in app.panel.cget('text')))
 
+    sys.path.insert(0, str(HERE.parent / '03-reconstruction'))
+    import expert_unpack
+    seven = expert_unpack.sevenzip()
+    if seven:
+        core.expert_store = lambda known=None: tmp / 'experts'
+        (tmp / 'inst').mkdir()
+        answers['file'] = str(expert_unpack.synthetic_installer(tmp / 'inst', seven))
+        app.from_installer(app.r_expert)
+        done = pump(root, lambda: not app.busy, 120)
+        checks.append(('"From installer…": the Expert download is unpacked (not run) and its folder becomes the Expert '
+                       'folder', done and app.r_expert.get() == str(tmp / 'experts' / 'HS+FS Experte 9.9')
+                       and 'unpacked' in app.status.cget('text') and '9.9' in app.r_expert_note.get()))
+
     states = ws.states()
     app.modes.select(1)
     root.update()

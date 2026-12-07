@@ -598,3 +598,13 @@ Not verified: the guided recovery on Windows with a real installation; a project
 
 Tests: 31 workspace scenarios, 15 window workflow checks (skipped without a screen), 23 window core checks, 2 catalogue checks for later versions, 1 extractor test for the tunnel option.
 
+
+## 2026-12-07 — Expert installer unpacked without installing
+
+The Expert download from Gira is a ZIP around an NSIS setup `.exe`. [expert_unpack.py](../03-reconstruction/expert_unpack.py) (and **From installer…** in the window) opens it with 7-Zip, never running it, into `HS+FS Experte <version>`. Layout measured on 4.4 and 4.13: the program files at the top (`experte.exe`, `dat/logik.dat`, `hsv/<language>/*.hspt`, `designs/`, `quad_config/`), the documents part under `$DOCUMENTS/Gira/HS+FS Experte <version>/` (the bundled `logic/*.hsl`: 112 in 4.4, 164 in 4.13), and `$APPDATA`. The installer's `$PLUGINSDIR` is left out. Unpacking took about 11 s (4.4) and 26 s (4.13, from the ZIP) here.
+
+`logic_library.documents_dirs` now also looks in `$DOCUMENTS/Gira/<folder>` of such a folder. On a demo project, all 11 logic modules were *available* with the unpacked 4.4 folder. The door-communication modules 16914, 16916, 16918 and 16930 are among the bundled `.hsl` files of 4.4 and 4.13: Gira standard modules, not custom ones.
+
+Not verified: 7-Zip versions other than the one here; unpacking on Windows itself (the CI runner's 7-Zip runs the synthetic test).
+
+Tests: 6 checks (`expert_unpack.py`, a synthetic 7-Zip archive standing in for the installer), 1 window check.
