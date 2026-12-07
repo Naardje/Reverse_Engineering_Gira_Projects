@@ -42,7 +42,8 @@ python3 catalogue/catalogue_lookup.py --summary                                 
 `--catalogue FILE` uses another catalogue; `--catalogue none` uses none (both tools). `--needs` keeps its exit codes (0 nothing to supply, 2 something can be supplied, 1 error), and the existing JSON keys (`design`, `logic_modules`, `asks`) keep their meaning. New keys are only added:
 - per item: `class`, `reason`, `catalogue`, `available`, `can_continue`, `where`, `instances`;
 - `generated_logic_modules`, `quadclient_templates`, `quadclient_plugins`;
-- `expert_version`, `catalogue`, `checklist`.
+- `expert_version`, `catalogue`, `checklist`;
+- `later_version_modules`: see [Modules of a later Expert version](#modules-of-a-later-expert-version).
 
 ### In the dependency step
 
@@ -74,6 +75,15 @@ The **expected version** is the one `versions.py` recommends: firmware first, th
 - *not comparable*: only raw fingerprints are known.
 
 **QuadClient templates** are checked against the slots and parameters the project's devices use. A local template that lacks one is reported as incompatible (another version of the template). **Plug-ins** are identified by their class ID.
+
+## Modules of a later Expert version
+
+An installer may have used logic modules (HSL files) of a later Expert version in a project made with an earlier one, for example modules of Expert 4.5 in a 4.4 project. `later_versions()` finds them: a module of the input whose exact definition (runtime fingerprint) the expected version does not ship, but a later catalogued version does. It then recommends the lowest later version that ships all of them.
+
+- `--needs` adds `later_version_modules` (`recommended_expert`, `or_newer`, `modules` with each module's first catalogued version) and a "recommended use" note on the Expert version line.
+- The recovery window shows *Recommended use: Expert 4.5 (3 logic module(s) of Expert 4.5)* under *Expert needed* in the project panel, says it under the Expert folder field, and marks those modules in the checklist (column *Since Expert*). The details of such a module also give the alternative: keep the earlier Expert and supply that HSL file from the logic folder of the later one.
+
+Only an exact match counts: a module with another definition, or one known by raw fingerprint only, is never counted. The catalogue holds six versions; when it skips versions before the recommended one (4.5 to 4.9), the advice reads "Expert 4.9 or newer", because the module may have come with a version in between. Newer Expert versions open projects of older ones, not the other way round. The advice changes nothing that is generated.
 
 ## Fingerprints
 

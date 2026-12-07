@@ -192,10 +192,10 @@ class App:
 
         deps = ttk.LabelFrame(right, text='What the project needs', padding=8)
         deps.pack(fill='both', expand=True, pady=(8, 0))
-        cols = ('status', 'part', 'name')
+        cols = ('status', 'part', 'name', 'since')
         self.g_tree = ttk.Treeview(deps, columns=cols, show='headings', height=5)
-        for c, w in zip(cols, (130, 220, 280)):
-            self.g_tree.heading(c, text=c.capitalize())
+        for c, w, title in zip(cols, (130, 220, 260, 100), ('Status', 'Part', 'Name', 'Since Expert')):
+            self.g_tree.heading(c, text=title)
             self.g_tree.column(c, width=w, stretch=c == 'name')
         for group, level in (('missing', 'error'), ('incompatible', 'warn'), ('uncertain', 'busy'),
                              ('available', 'ok')):
@@ -305,12 +305,11 @@ class App:
             mark, level = LEVEL.get(status, ('?', 'busy'))
             self.g_levels[key].configure(text='%s  %s' % (mark, label), fg=COLOURS[level])
         v = core.expert_version(self.g_expert.get().strip())
-        needed = ws.needed_expert() if states['decode'] == 'passed' else None
+        project = ws.out('decode') if states['decode'] == 'passed' else {}
+        needed = project.get('recommended') or project.get('expert')
         self.g_expert_note.set(
             'No Expert program in this folder (experte.exe is missing). Expert can be downloaded from the Gira website.'
-            if self.g_expert.get().strip() and not v else
-            'Expert %s found; this project was made with Expert %s. Use Expert %s if you can.' % (v, needed, needed)
-            if v and needed and v != needed else 'Expert %s found.' % v if v else
+            if self.g_expert.get().strip() and not v else core.expert_note(v, project) if v else
             'Choose the program folder of HS/FS Expert. Expert can be downloaded from the Gira website.')
         self.show_checklist()
         step, title, text = ws.next_step()
@@ -365,7 +364,8 @@ class App:
         for n, r in sorted(enumerate(rows), key=lambda x: (order[x[1]['group']], x[0])):
             self.g_tree.insert('', 'end', iid=str(n), tags=(r['group'],),
                                values=(wsm.GROUP_TEXT[r['group']], '%s %s' % (r['kind'], r['id']),
-                                       r['name'] + (' (version %s)' % r['version'] if r['version'] else '')))
+                                       r['name'] + (' (version %s)' % r['version'] if r['version'] else ''),
+                                       r.get('since', '') + (' (later)' if r.get('later') else '')))
         counts = {}
         for r in rows:
             counts[r['group']] = counts.get(r['group'], 0) + 1
@@ -397,6 +397,13 @@ class App:
             if r['place_in']:
                 lines.append('Put the file in: %s' % r['place_in'])
             lines.append('Without it: %s' % (r['without_it'] or 'not known'))
+        if r.get('later'):
+            made = self.ws.out('decode').get('expert') or ''
+            lines += ['', 'This is the definition of Expert %s; Expert %s does not ship it. Recommended use: %s. Or keep '
+                      'Expert %s and put %s_<name>.hsl from the logic folder of Expert %s (Documents\\Gira\\HS+FS '
+                      'Experte %s\\logic) in the supplied files folder (hsl).' % (
+                          r['since'], made, core.recommended_text(self.ws.out('decode')) or 'Expert ' + r['since'],
+                          made, r['id'], r['since'], r['since'])]
         if r['detail']:
             lines += ['', r['detail']]
         self.text_window('What the project needs', '\n'.join(lines))
@@ -770,16 +777,12 @@ class App:
         """Name the Expert version found in the folder, and warn when the project needs another one."""
         folder = self.r_expert.get().strip()
         version = core.expert_version(folder)
-        needed = getattr(self, 'needed_expert', None)
         if not folder:
             note = 'No Expert folder chosen. Expert can be downloaded from the Gira website.'
         elif version is None:
             note = 'No Expert program found in this folder (experte.exe is missing).'
-        elif needed and version != needed:
-            note = 'Expert %s found; this project was made with Expert %s. Use Expert %s if you can.' % (
-                version, needed, needed)
         else:
-            note = 'Expert %s found.' % version
+            note = core.expert_note(version, getattr(self, 'project', None))
         self.r_expert_note.set(note)
 
     def show_dependencies(self):
@@ -884,11 +887,15 @@ class App:
             return
         self.panel.configure(text='%s\n\n%s' % (pathlib.Path(path).name, '\n'.join(core.info_lines(info))),
                              fg='#000000')
-        self.needed_expert = info['expert']
+        self.needed_expert, self.project = info['expert'], info
         self.panel_url = info['download_page'] or core.GIRA_DOWNLOADS
-        self.panel_link.configure(text='Download Expert %s from the Gira website' % (info['expert'] or ''))
-        if info['expert']:
-            installed = core.installed_experts().get(info['expert'])
+        want = info['recommended'] or info['expert']       # the recommended version first, when there is one
+        self.panel_link.configure(text='Download Expert %s from the Gira website' % (want or ''))
+        if info['recommended']:
+            self.panel_url = core.GIRA_DOWNLOADS
+        if want:
+            installed = core.installed_experts().get(info['recommended']) or core.installed_experts().get(
+                info['expert'])
             if installed and self.r_expert.get() in ('', self.auto['expert']):
                 self.r_expert.set(str(installed))
                 self.auto['expert'] = self.r_expert.get()

@@ -242,6 +242,16 @@ class Workspace:
         p.mkdir()
         return p
 
+    @staticmethod
+    def versions_of(path):
+        """The Expert version the program was made with, and the one recommended because it uses logic modules
+        of a later version (read once, when it is decoded); empty when unknown."""
+        try:
+            info = core.project_info(path)
+        except Exception:                               # the Expert version is then not suggested
+            return {}
+        return {k: info.get(k) for k in ('expert', 'recommended', 'recommended_or_newer', 'later_modules')}
+
     def is_hst(self):
         """An HST saved by Expert is read by step 03 directly; it needs no decoding by step 02."""
         prg = self.out('download').get('prg') or ''
@@ -260,11 +270,10 @@ class Workspace:
             core._step03()
             import prg_to_hs3
             integrity = prg_to_hs3.load_source(hst)[2].get('integrity_ok')
-            expert = core.project_info(hst)['expert']
         except Exception as exc:
             self.record('decode', 'failed', message='This file is not an HST the toolkit can read: %s' % exc)
             return 'failed'
-        self.record('decode', 'passed', {'json': hst, 'integrity': integrity, 'expert': expert})
+        self.record('decode', 'passed', dict({'json': hst, 'integrity': integrity}, **self.versions_of(hst)))
         return 'passed'
 
     def finish_decode(self, code, lines):
@@ -281,11 +290,7 @@ class Workspace:
             integrity = prg_to_hs3.load_source(j)[2].get('integrity_ok')
         except Exception:                               # shown as "not confirmed"
             pass
-        try:
-            expert = core.project_info(j)['expert']
-        except Exception:                               # the Expert version is then not suggested
-            expert = None
-        self.record('decode', 'passed', {'json': j, 'integrity': integrity, 'expert': expert})
+        self.record('decode', 'passed', dict({'json': j, 'integrity': integrity}, **self.versions_of(j)))
         return 'passed'
 
     # ---- step 3: dependencies
@@ -301,7 +306,11 @@ class Workspace:
         deps = dependencies.init_folder(self.dir('dependencies'))
         records, files, _ = prg_to_hs3.load_source(self.out('decode')['json'])
         items = dependencies.inventory(records, files, s['expert'], deps)
-        rows = [{'group': GROUPS.get(it['state'], 'uncertain'), 'kind': KINDS.get(it['kind'], it['kind']),
+        later = core.later_versions(records, self.out('decode').get('expert'))
+        late = {x['id'] for x in later['later']}
+        rows = [{'since': later['modules'].get(str(it['id']), '') if it['kind'] == 'logic_module' else '',
+                 'later': it['kind'] == 'logic_module' and str(it['id']) in late,
+                 'group': GROUPS.get(it['state'], 'uncertain'), 'kind': KINDS.get(it['kind'], it['kind']),
                  'id': str(it['id']), 'name': it['name'] or '', 'version': it['version'] or '', 'state': it['state'],
                  'why': it['why'] or '', 'place_in': it['place_in'] or '', 'without_it': it['without_it'] or '',
                  'rebuild': bool(it['rebuild'].get('possible')), 'found_at': it['found_at'] or '',
@@ -501,8 +510,10 @@ class Workspace:
             if core.expert_version(s['expert']) is None:
                 return step, 'Choose your Gira Expert', (
                     'The project is rebuilt with Gira\'s HS/FS Expert, a free download from the Gira website%s. '
-                    'Choose its program folder (the folder that holds experte.exe).' %
-                    (' (this project needs Expert %s)' % v if v else ''))
+                    'Choose its program folder (the folder that holds experte.exe).' % (
+                        ' (recommended use: %s; made with Expert %s)' % (
+                            core.recommended_text(self.out('decode')), v) if self.out('decode').get('recommended')
+                        else ' (this project needs Expert %s)' % v if v else ''))
             if state == 'needs_choice':
                 n = len(self.open_items())
                 return step, '%d part(s) missing' % n, (

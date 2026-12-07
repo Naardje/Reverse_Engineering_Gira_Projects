@@ -123,6 +123,18 @@ def scenarios(tmp):
     checks.append(('the experimental rebuild is not chosen by default', ws.policy() == 'stop'
                    and not ws.consent_valid()))
 
+    real = core.later_versions
+    core.later_versions = lambda records, expected: {'modules': {'9001': '4.4', '9100': '4.5'},
+                                                     'later': [{'id': '9100', 'first': '4.5'}],
+                                                     'recommended': '4.5', 'or_newer': False}
+    try:
+        rows_lv = {r['id']: r for r in ws.checklist() if r['kind'] == 'Logic module'}
+    finally:
+        core.later_versions = real
+    checks.append(('a logic module of a later Expert version is marked in the checklist (column "Since Expert")',
+                   rows_lv['9100']['since'] == '4.5' and rows_lv['9100']['later']
+                   and rows_lv['9001']['since'] == '4.4' and not rows_lv['9001']['later']))
+    ws.checklist()
     hsl = folder / wsm.FOLDERS['dependencies'] / 'hsl'
     (hsl / '9300_Custom.hsl').write_bytes(b'5000|"Custom"|0\r\n5001|1|1|0|0\r\n5002|1|0\r\n')
     checks.append(('a file put in the supplied files folder makes the check outdated',

@@ -1572,6 +1572,9 @@ def requirements(source, expert_root=None, design_dirs=(), hsl_dirs=(), template
         out['quadclient_%ss' % kind].append(item)
     out['expert_version'] = {'firmware': det['firmware'], 'recommended': det['recommended'],
                              'catalogue_evidence': catalogue_lookup.version_evidence(cat, records, resolved)}
+    lv = catalogue_lookup.later_versions(cat, records, det['recommended'])
+    out['later_version_modules'] = {'recommended_expert': lv['recommended'], 'or_newer': lv['or_newer'],
+                                    'modules': lv['later']}         # advice only; nothing generated changes
     out['catalogue'] = None if cat is None else {
         'versions': cat.versions, 'complete': cat.complete,
         'expected_version': cat.versions[expect] if expect is not None else None}
@@ -1600,6 +1603,10 @@ def needs_text(need):
             else:
                 line += '; no logic definition matches a catalogued version'
             line += ' (supplementary evidence)'
+        lvm = need.get('later_version_modules') or {}
+        if lvm.get('recommended_expert'):
+            line += ('; recommended use: Expert %s%s (%d logic module(s) are the definitions of that version)'
+                     % (lvm['recommended_expert'], ' or newer' if lvm['or_newer'] else '', len(lvm['modules'])))
         if need.get('catalogue') is None:
             line += '; no catalogue loaded'
         elif not need['catalogue']['complete']:

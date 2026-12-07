@@ -347,7 +347,7 @@ def compare_command(export, reference, report, migration):
 
 
 def _step03():
-    for d in (ROOT / '03-reconstruction', ROOT / '02-decoding'):
+    for d in (ROOT / '03-reconstruction', ROOT / '02-decoding', ROOT / '03-reconstruction' / 'catalogue'):
         if str(d) not in sys.path:
             sys.path.insert(0, str(d))
 
@@ -384,11 +384,14 @@ def project_info(path):
     objects = list(rec['objects'].values())
     rec_v = v.get('recommended')
     prof = versions.PROFILES.get(rec_v or '', {})
+    later = later_versions(records, rec_v)
     return {
         'input': source.get('kind') if isinstance(source, dict) else None,
         'integrity': source.get('integrity_ok') if isinstance(source, dict) else None,
         'compiled': v.get('compiled'), 'firmware': v.get('firmware'),
         'expert': rec_v, 'expert_verified': bool(prof.get('verified')), 'download_page': prof.get('download_page'),
+        'recommended': later['recommended'], 'recommended_or_newer': later['or_newer'],
+        'later_modules': len(later['later']),
         'counts': [('Objects', len(objects)),
                    ('with a group address', sum(o.get('group_address') is not None for o in objects)),
                    ('Logic modules', len(rec['modules'])), ('Logic blocks', len(rec['instances'])),
@@ -399,6 +402,43 @@ def project_info(path):
     }
 
 
+def later_versions(records, expected):
+    """Logic modules that are the exact definitions of a later Expert version than the one the project was made
+    with, and the version to recommend (catalogue_lookup.later_versions); advice only."""
+    _step03()
+    import catalogue_lookup
+    try:
+        return catalogue_lookup.later_versions(catalogue_lookup.load(), records, expected)
+    except (OSError, ValueError):                       # no catalogue: no advice
+        return {'modules': {}, 'later': [], 'recommended': None, 'or_newer': False}
+
+
+def recommended_text(info):
+    """'Expert 4.5 (3 logic modules of Expert 4.5)', or None."""
+    if not info.get('recommended'):
+        return None
+    v = info['recommended'] + (' or newer' if info.get('recommended_or_newer') else '')
+    return 'Expert %s (%d logic module(s) of Expert %s)' % (v, info['later_modules'], v)
+
+
+def expert_note(found, info):
+    """The line under an Expert folder field: which version is there, and which one the project needs or is
+    recommended (info: project_info(), or the same keys)."""
+    info = info or {}
+    needed, rec = info.get('expert'), info.get('recommended')
+    if found is None:
+        return None
+    if rec and version_key(found) >= version_key(rec):
+        return 'Expert %s found; recommended for this project (it uses %d logic module(s) of Expert %s).' % (
+            found, info.get('later_modules', 0), rec)
+    if rec:
+        return 'Expert %s found; recommended use: %s.' % (found, recommended_text(info))
+    if needed and found != needed:
+        return 'Expert %s found; this project was made with Expert %s. Use Expert %s if you can.' % (
+            found, needed, needed)
+    return 'Expert %s found.' % found
+
+
 def info_lines(info):
     """The panel text for project_info()."""
     yes = {True: 'OK', False: 'FAILED', None: 'not confirmed'}
@@ -406,8 +446,10 @@ def info_lines(info):
              'Compiled on: %s' % (info['compiled'] or 'unknown'),
              'Firmware: %s' % (info['firmware'] or 'unknown (not in the input)'),
              'Expert needed: %s%s' % (info['expert'] or 'unknown',
-                                      '' if info['expert_verified'] or not info['expert'] else ' (not verified here)'),
-             '']
+                                      '' if info['expert_verified'] or not info['expert'] else ' (not verified here)')]
+    if recommended_text(info):
+        lines.append('Recommended use: %s' % recommended_text(info))
+    lines.append('')
     lines += ['%s%s: %s' % ('   ' if label.islower() else '', label, n) for label, n in info['counts']]
     return lines
 
@@ -816,6 +858,19 @@ def run_self_test():
                    and explain(['Stopped: Geen geldig admin-init XML; login niet bevestigd.'])[0].startswith(
                        'The HomeServer did not accept the login')
                    and explain(['all fine']) == []))
+    info45 = {'expert': '4.4', 'recommended': '4.5', 'recommended_or_newer': False, 'later_modules': 3}
+    checks.append(('modules of a later Expert version: "Recommended use" under "Expert needed", and the Expert '
+                   'folder line says which version is there',
+                   'Recommended use: Expert 4.5 (3 logic module(s) of Expert 4.5)' in info_lines(dict(
+                       info45, integrity=True, compiled=None, firmware='145', expert_verified=True, counts=[]))
+                   and expert_note('4.4', info45) == 'Expert 4.4 found; recommended use: Expert 4.5 (3 logic module(s) '
+                                                     'of Expert 4.5).'
+                   and expert_note('4.5', info45).startswith('Expert 4.5 found; recommended for this project')
+                   and expert_note('4.13', info45).startswith('Expert 4.13 found; recommended')
+                   and expert_note('4.4', {'expert': '4.4'}) == 'Expert 4.4 found.'
+                   and recommended_text(dict(info45, recommended='4.9', recommended_or_newer=True)) ==
+                   'Expert 4.9 or newer (3 logic module(s) of Expert 4.9 or newer)'
+                   and recommended_text({'expert': '4.4'}) is None))
     checks.append(('every tool script exists',
                    all(p.is_file() for p in (EXTRACT, DECODE, RECONSTRUCT, AUDIT, UPLOAD, CONVERT))))
     checks.append(('exit codes explained; unknown codes and a stop by the user too',

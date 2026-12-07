@@ -340,6 +340,51 @@ def version_evidence(cat, records, resolved=None):
                     'verified complete'}
 
 
+def later_versions(cat, records, expected):
+    """Logic modules of the input whose exact definition the expected Expert version does not ship, but a later
+    catalogued version does (for example HSL files of Expert 4.5 used in a 4.4 project), and the Expert version to
+    recommend for them: the lowest later version that ships all of them. Only an exact runtime match counts; a
+    module with another definition, or one known by raw fingerprint only, is never counted. Advice only: it changes
+    nothing that is generated.
+
+    Returns {'modules': {id: first catalogued version}, 'later': [{'id', 'first', 'versions', 'gap'}],
+    'recommended': version or None, 'or_newer': True when the catalogue skips versions before it}."""
+    out = {'modules': {}, 'later': [], 'recommended': None, 'or_newer': False}
+    if cat is None:
+        return out
+    exp = cat.index(expected) if expected else None
+    generated = logic_library.generated_only(records)
+    masks = []
+    for mid, rows in sorted(logic_library.runtime_modules(records).items()):
+        if mid in generated:
+            continue
+        variant = cat.module_match(mid, runtime_fingerprint(rows))
+        if not variant:
+            continue
+        vers = sorted(cat.names(variant['v']), key=version_sort)
+        out['modules'][mid] = _short(vers[0])
+        if exp is None or variant['v'] >> exp & 1:
+            continue
+        first = cat.versions.index(vers[0])
+        if first <= exp:                                # an older definition, removed later: not a later version
+            continue
+        prev = cat.versions[first - 1]
+        gap = version_sort(vers[0])[:2] != (version_sort(prev)[0], version_sort(prev)[1] + 1)
+        out['later'].append({'id': mid, 'first': _short(vers[0]), 'versions': [_short(v) for v in vers], 'gap': gap})
+        masks.append(variant['v'])
+    if masks:
+        common = masks[0]
+        for m in masks[1:]:
+            common &= m
+        later = [i for i in range(exp + 1, len(cat.versions)) if common >> i & 1]
+        pick = later[0] if later else max(cat.versions.index(next(
+            v for v in cat.versions if _short(v) == x['first'])) for x in out['later'])
+        out['recommended'] = _short(cat.versions[pick])
+        prev = cat.versions[pick - 1]
+        out['or_newer'] = version_sort(cat.versions[pick])[:2] != (version_sort(prev)[0], version_sort(prev)[1] + 1)
+    return out
+
+
 # --------------------------------------------------------------------------- classification
 
 def _where_logic(variant, cat, mid, other_versions=()):
@@ -789,6 +834,32 @@ def run_self_test():
         checks.append(('foreign file refused', False))
     except ValueError:
         checks.append(('foreign file refused', True))
+    def mod(mid, formula):
+        return [r.replace('90001', mid).replace('EN[1]+EN[2]', formula) for r in a]
+    lv = Catalogue({'schema': SCHEMA, 'schema_version': SCHEMA_VERSION,
+                    'versions': [{'key': '4.4.0'}, {'key': '4.5.0'}, {'key': '4.9.0'}],
+                    'logic_modules': {
+                        '91001': [{'name': 'Old', 'raw': 'x1', 'runtime': runtime_fingerprint(mod('91001', 'EN[1]')),
+                                   'v': 3}],
+                        '91002': [{'name': 'New45', 'raw': 'x2', 'runtime': runtime_fingerprint(mod('91002', 'EN[2]')),
+                                   'v': 6}],
+                        '91003': [{'name': 'New49', 'raw': 'x3', 'runtime': runtime_fingerprint(mod('91003', 'EN[3]')),
+                                   'v': 4}],
+                        '91004': [{'name': 'Other', 'raw': 'x4', 'runtime': runtime_fingerprint(mod('91004', 'EN[4]')),
+                                   'v': 6}]},
+                    'designs': {}, 'quad_packages': {}, 'known_external': {}})
+    used = mod('91001', 'EN[1]') + mod('91002', 'EN[2]') + mod('91004', 'EN[1]*9')
+    r45 = later_versions(lv, used, '4.4')
+    r49 = later_versions(lv, used + mod('91003', 'EN[3]'), '4.4')
+    checks.append(('modules of a later Expert version in a 4.4 project: 4.5 recommended; a module with another '
+                   'definition does not count; nothing to recommend for the version that ships them',
+                   r45['recommended'] == '4.5' and not r45['or_newer']
+                   and [x['id'] for x in r45['later']] == ['91002'] and r45['modules'] == {'91001': '4.4', '91002': '4.5'}
+                   and later_versions(lv, used, '4.5')['recommended'] is None
+                   and later_versions(None, used, '4.4')['recommended'] is None))
+    checks.append(('a module first catalogued after a gap (4.5 -> 4.9): "4.9 or newer", the version that ships all',
+                   r49['recommended'] == '4.9' and r49['or_newer']
+                   and {x['id']: x['gap'] for x in r49['later']} == {'91002': False, '91003': True}))
     if DEFAULT.is_file():
         real = load()
         checks.append(('shipped catalogue loads, 128-bit fingerprints only',
