@@ -6,7 +6,7 @@ HS-Transfer-ReadOnly.bat and HS-Transfer-Upload.bat get end-of-input at their fi
 
 Both launchers are started by a relative path from the repository root, with a relative input
 path, so that a launcher which resolves its own folder or the input after "cd /d" fails here.
-Gira-Recovery.bat runs the tests of the recovery window with --self-test (no window is opened).
+Gira-Recovery.bat runs the tests of the recovery window with --self-test (no window is opened, nothing is sent).
 """
 import os
 import pathlib

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The part of the Gira Recovery window that needs no screen: default folders, the command lines of steps 02, 03,
-04 and 06, and what their exit codes mean. The window (recovery_gui.py) only shows fields and runs these commands.
+"""The part of the Gira Recovery window that needs no screen: default folders, loading steps 01 and 05, the command
+lines of steps 02, 03, 04, 05 (offline check) and 06, and what their exit codes mean. The window (recovery_gui.py) only shows fields and runs these commands.
 
   python3 gui_core.py --self-test
 """
@@ -11,11 +11,44 @@ import sys
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+EXTRACT = ROOT / '01-extraction' / 'hs_transfer_readonly.py'
 DECODE = ROOT / '02-decoding' / 'prg_decode.py'
+UPLOAD = ROOT / '05-transfer' / 'hs_transfer_upload.py'
 RECONSTRUCT = ROOT / '03-reconstruction' / 'reconstruct.py'
 AUDIT = ROOT / '04-validation' / 'hst_audit.py'
 CONVERT = ROOT / '06-conversion' / 'hs3_to_hs4.py'
 HST_LIMIT = 512 * 1024 * 1024
+
+
+def load(script):
+    """Steps 01 and 05 as modules: the window calls their extract() and upload_flow() in a thread, so the password
+    goes from the masked field to the tool without a command line, environment variable or file."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(pathlib.Path(script).stem, str(script))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def password_bytes(text):
+    """The password as the tools take it (ISO-8859-1), or None when it cannot be encoded."""
+    try:
+        return text.encode('latin-1')
+    except UnicodeError:
+        return None
+
+
+def downloaded_prg(lines):
+    """The PRG.DAT that step 01 reported as verified, or None."""
+    for line in reversed(list(lines)):
+        if line.startswith('Verified download: '):
+            return line[len('Verified download: '):].strip()
+    return None
+
+
+def check_upload_command(hst, expert=None):
+    """Step 05 without network: check the HST as the upload would (with Expert's signature salt when given)."""
+    return python(UPLOAD, *(['--expert', expert] if expert else []), '--check', hst)
 
 
 def python(script, *args):
@@ -125,6 +158,13 @@ def compare_command(export, reference, report, migration):
 
 
 MEANING = {
+    'extract': {0: ('ok', 'PRG.DAT downloaded and verified. It is filled in on tab 2 (Decode).'),
+                1: ('error', 'Stopped. See the messages above; nothing was written to the HomeServer.')},
+    'check': {0: ('ok', 'HST check passed. Nothing was sent.'),
+              1: ('error', 'The HST was refused. See the messages above. Nothing was sent.')},
+    'upload': {0: ('ok', 'Upload accepted. The HomeServer restarts now; wait until it answers again.'),
+               1: ('error', 'Stopped or not confirmed by the HomeServer. See the messages above; the backup and the '
+                            'report are in the backup folder.')},
     'decode': {0: ('ok', 'Decoded. Problems in the data, if any, are listed under "problems" in the JSON.'),
                1: ('error', 'Error: not a readable PRG.DAT, or the JSON file already exists. Nothing was written.')},
     'reconstruct': {0: ('ok', 'Passed: the audit found no differences.'),
@@ -204,7 +244,15 @@ def run_self_test():
                    decode_command('PRG.DAT', 'out.json')[n - 1:] == [str(DECODE), 'PRG.DAT', '-o', 'out.json']
                    and decode_json('/x/PRG.DAT') == pathlib.Path('/x/PRG-projection.json')
                    and outcome('decode', 0)[0] == 'ok'))
-    checks.append(('every tool script exists', all(p.is_file() for p in (DECODE, RECONSTRUCT, AUDIT, CONVERT))))
+    checks.append(('steps 01 and 05 load as modules with the functions the window calls; nothing is sent',
+                   hasattr(load(EXTRACT), 'extract') and hasattr(load(UPLOAD), 'upload_flow')))
+    checks.append(('password encoding, the verified download found in the output, offline HST check command',
+                   password_bytes('pässword') == 'pässword'.encode('latin-1') and password_bytes('\u20ac') is None
+                   and downloaded_prg(['x', 'Verified download: /d/prg/prg.dat', 'SHA-256: 0']) == '/d/prg/prg.dat'
+                   and downloaded_prg(['Stopped: x']) is None
+                   and check_upload_command('a.hst', 'E')[n:] == ['--expert', 'E', '--check', 'a.hst']))
+    checks.append(('every tool script exists',
+                   all(p.is_file() for p in (EXTRACT, DECODE, RECONSTRUCT, AUDIT, UPLOAD, CONVERT))))
     checks.append(('exit codes explained; unknown codes and a stop by the user too',
                    outcome('reconstruct', 4)[0] == 'next' and outcome('convert', 2)[0] == 'warn'
                    and outcome('compare', 9)[0] == 'error' and outcome('compare', None)[1] == 'Stopped by you.'))

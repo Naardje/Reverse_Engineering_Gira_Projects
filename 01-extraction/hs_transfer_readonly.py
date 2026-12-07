@@ -383,8 +383,8 @@ def interactive():
     print('Gira 4.4 transfer protocol 145. Read-only request; no project upload.')
     print('Use only on your own or explicitly authorized HomeServer on a trusted LAN.')
     print('Legacy transport is not encrypted. Internal server errors may cause a restart.')
-    host, port = local_target(input('HomeServer IP address: ').strip(),
-                              input('HomeServer Expert port [8000]: ').strip())
+    host_text, port_text = input('HomeServer IP address: ').strip(), input('HomeServer Expert port [8000]: ').strip()
+    local_target(host_text, port_text)
     user = input('HomeServer Expert username: ').strip()
     init_request(user)
     try:
@@ -393,10 +393,24 @@ def interactive():
             password = getpass.getpass('HomeServer Expert password: ').encode('latin-1')
     except (UnicodeError, getpass.GetPassWarning):
         raise Blocked('Secure password input unavailable or unsupported encoding.') from None
-    require(1 <= len(password) <= 64, 'Password must be 1-64 ISO-8859-1 bytes.')
-    require(input('Type PRG to confirm the read request and possible interruption: ') == 'PRG',
-            'Cancelled; nothing sent.')
-    folder = Path(__file__).resolve().parent / ('HS-Recovery-' + dt.datetime.now().strftime('%Y%m%d-%H%M%S-%f'))
+    try:
+        return extract(host_text, port_text, user, password,
+                       lambda: input('Type PRG to confirm the read request and possible interruption: ') == 'PRG')
+    finally:
+        del password
+
+
+def extract(host_text, port_text, user, password, confirm, progress=None, base=None, connector=None):
+    """Read PRG.DAT from the HomeServer into a new HS-Recovery-<time> folder in base (default: this folder).
+    The inputs are checked first; confirm() is asked before anything is sent and must return True. Used by the
+    console (interactive) and by the recovery window, which passes the password from a masked field."""
+    progress = progress or (lambda s: print(s, flush=True))
+    host, port = local_target(host_text.strip(), port_text.strip())
+    user = user.strip()
+    init_request(user)
+    require(isinstance(password, bytes) and 1 <= len(password) <= 64, 'Password must be 1-64 ISO-8859-1 bytes.')
+    require(confirm(), 'Cancelled; nothing sent.')
+    folder = Path(base or Path(__file__).resolve().parent) / ('HS-Recovery-' + dt.datetime.now().strftime('%Y%m%d-%H%M%S-%f'))
     folder.mkdir(exist_ok=False)
     report = {'tool': 'Gira HomeServer PRG.DAT Extractor v0.1.0',
               'firmware_transfer_version': 145,
@@ -404,26 +418,25 @@ def interactive():
               'complete': False, 'results': {}}
     code = 1
     try:
-        files, details = fetch('prg', user, password, progress=lambda s: print(s, flush=True),
-                               connector=lambda: socket.create_connection((host, port), timeout=8))
+        files, details = fetch('prg', user, password, progress=progress,
+                               connector=connector or (lambda: socket.create_connection((host, port), timeout=8)))
         dest = save_files(folder, 'prg', files)
         report['results']['prg'] = {'status': 'verified_download', **details}
         report['complete'] = True
-        print('Verified download: ' + str(dest / 'prg.dat'))
-        print('SHA-256: ' + details['files']['prg.dat']['sha256'])
+        progress('Verified download: ' + str(dest / 'prg.dat'))
+        progress('SHA-256: ' + details['files']['prg.dat']['sha256'])
         code = 0
     except Blocked as e:
         report['results']['prg'] = {'status': 'blocked_or_incomplete', 'reason': str(e)}
-        print('Stopped: ' + str(e))
+        progress('Stopped: ' + str(e))
     except (OSError, EOFError, zipfile.BadZipFile, RuntimeError, ValueError, struct.error) as e:
         report['results']['prg'] = {'status': 'failed', 'error_type': type(e).__name__}
-        print('Stopped: ' + type(e).__name__ + '. No automatic retry.')
+        progress('Stopped: ' + type(e).__name__ + '. No automatic retry.')
     finally:
-        del password
         report['finished_utc'] = dt.datetime.now(dt.timezone.utc).isoformat()
         write_new(folder / 'manifest.json', json.dumps(report, indent=2).encode('utf-8'))
-        print('Local report: ' + str(folder / 'manifest.json'))
-        print('Project files may contain confidential data. Do not publish them.')
+        progress('Local report: ' + str(folder / 'manifest.json'))
+        progress('Project files may contain confidential data. Do not publish them.')
     return code
 
 
@@ -483,6 +496,38 @@ def selftest():
             for name in ['a&cmd=upload', 'a\r\n', 'x?reset', 'a/b']:
                 with self.assertRaises(Blocked): init_request(name)
             with self.assertRaises(Blocked): transfer_request('prg', b'example', b'123', b'1&x=2')
+        def test_extract_confirms_before_sending(self):
+            import tempfile
+            asked, calls = [], []
+            def connector():
+                calls.append(1)
+                raise AssertionError('no connection before the confirmation')
+            with tempfile.TemporaryDirectory() as tmp:
+                with self.assertRaises(Blocked):            # refused confirmation: nothing sent, nothing written
+                    extract('10.0.0.5', '', 'admin', b'example', lambda: False, lambda _: None, tmp, connector)
+                with self.assertRaises(Blocked):            # bad input: refused before the confirmation is asked
+                    extract('8.8.8.8', '', 'admin', b'example', lambda: asked.append(1) or True, lambda _: None,
+                            tmp, connector)
+                with self.assertRaises(Blocked):
+                    extract('10.0.0.5', '', 'admin', b'', lambda: asked.append(1) or True, lambda _: None, tmp, connector)
+                self.assertEqual((asked, calls, list(Path(tmp).iterdir())), ([], [], []))
+        def test_extract_writes_download_and_report(self):
+            import tempfile
+            tan, data = b'123456', bytearray(128)
+            struct.pack_into('<i', data, 25, len(data))
+            output = zip_fixture([('version.dat', VERSION), ('prg.dat', bytes(data)), ('prot.dat', b'OK')])
+            s1 = MockSocket(b'HTTP/1.0 200 OK\r\nContent-Type: text/html; charset=ISO-8859-1\r\n\r\n<HS tan="123456"><HND>9999</HND><KEY>example</KEY><SNO>example</SNO></HS>')
+            s2 = MockSocket(b'HTTP/1.0 200 OK\r\nContent-Type: Application/octet-stream\r\n\r\n' + output + sign(b'example', tan, output))
+            sockets, lines = iter([s1, s2]), []
+            with tempfile.TemporaryDirectory() as tmp:
+                code = extract('10.0.0.5', '8000', 'admin', b'example', lambda: True, lines.append, tmp, lambda: next(sockets))
+                folder = next(Path(tmp).iterdir())
+                manifest = (folder / 'manifest.json').read_text('utf-8')
+                self.assertEqual(code, 0)
+                self.assertEqual((folder / 'prg' / 'prg.dat').read_bytes(), bytes(data))
+                self.assertIn('"complete": true', manifest)
+                self.assertNotIn('example', manifest)        # the password is never written
+                self.assertTrue(any(l.startswith('Verified download: ') for l in lines))
         def test_complete_mock_transfer(self):
             for mode in MODES:
                 tan = b'123456'

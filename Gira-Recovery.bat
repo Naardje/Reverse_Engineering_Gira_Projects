@@ -1,7 +1,7 @@
 @echo off
 setlocal
-rem Gira HomeServer Recovery: one window for decode (02), reconstruct (03), convert 4.4 to 4.13 (06) and compare (04).
-rem Nothing is sent to a HomeServer. "Gira-Recovery.bat --self-test" runs the offline tests of the window.
+rem Gira HomeServer Recovery: one window with a tab for each step, 1 to 6 (extract, decode, reconstruct, compare, upload, convert).
+rem Tabs 1 and 5 contact a HomeServer only after a typed confirmation. "Gira-Recovery.bat --self-test" runs the offline tests.
 set "HERE=%~dp0"
 set "PYEXE="
 set "PYW="

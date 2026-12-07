@@ -2,11 +2,18 @@
 
 [Back to project overview](../README.md)
 
-One window with four tabs: **decode** ([step 02](../02-decoding/)), **reconstruct** ([step 03](../03-reconstruction/)), **convert 4.4 → 4.13** ([step 06](../06-conversion/)) and **compare** ([step 04](../04-validation/)).
+One window with a numbered tab for every step of the toolkit:
 
-Steps 01 and 05 are not in it. They talk to a HomeServer, keep their own launchers, and ask for every confirmation on purpose. Step 02 also keeps its launcher, `PRG-Decode.bat`.
+1. **Extract** ([step 01](../01-extraction/));
+2. **Decode** ([step 02](../02-decoding/));
+3. **Reconstruct** ([step 03](../03-reconstruction/));
+4. **Compare** ([step 04](../04-validation/));
+5. **Upload**, experimental ([step 05](../05-transfer/));
+6. **Convert 4.4 → 4.13** ([step 06](../06-conversion/)).
 
-The window runs the same command lines the step READMEs describe and shows their output. It has no logic of its own ([gui_core.py](gui_core.py) builds the commands). Nothing is sent to a HomeServer.
+The window is optional. Every step keeps its own `.bat` launcher and `.py` script, and they work exactly as before.
+
+The window has no logic of its own. Tabs 2, 3, 4 and 6 and **Check HST (offline)** run the same command lines that the step READMEs describe, and show their output ([gui_core.py](gui_core.py) builds the commands). Tabs 1 and 5 call the same functions as the console tools, with the same checks. Only tabs 1 and 5 contact a HomeServer, and only after you type the confirmation.
 
 ## Start
 
@@ -19,10 +26,14 @@ It needs Python 3.8 or newer with tkinter. The installer from python.org include
 
 | Tab | You choose | It runs |
 | --- | --- | --- |
-| **Decode** | the PRG.DAT; where to save the JSON (filled in as `<name>-projection.json` next to it) | `prg_decode.py -o`. **Convert** writes the JSON, a new file only. |
-| **Reconstruct** | the PRG.DAT or HST; a template project made in Expert from its vendor sample; the Expert folder (found in Program Files when installed); one **supplied files** folder; what to do when something is missing | `reconstruct.py`. **1. Generate project** writes the project and stops: then check and export it in Expert. **2. Audit saved HST…** audits the file you saved. |
-| **Convert 4.4 → 4.13** | the `.hs3`; a blank project saved by Expert 4.13; the output folder | `hs3_to_hs4.py`. Optionally adds the QuadClient templates and plug-ins that Expert 4.13 lacks. It only adds, never replaces, and the option is off by default. |
-| **Compare** | the exported HST and the reference (PRG.DAT or HST) | `hst_audit.py --strict`. When the two files come from different Expert versions (firmware 145 and 207), it compares by source object ID (`--migration`). The report is written next to the export, under a new name. |
+| **1 · Extract** | the HomeServer's IP address (RFC 1918 private only), Expert port, username and password; the folder for the download | the read-only request of step 01. **Read PRG.DAT** asks you to type `PRG` before anything is sent. The download goes into a new `HS-Recovery-<time>` folder. After a successful read, tab 2 is filled in with the downloaded PRG.DAT. |
+| **2 · Decode** | the PRG.DAT; where to save the JSON (filled in as `<name>-projection.json` next to it) | `prg_decode.py -o`. **Convert** writes the JSON, a new file only. |
+| **3 · Reconstruct** | the PRG.DAT or HST; a template project made in Expert from its vendor sample; the Expert folder (found in Program Files when installed); one **supplied files** folder; what to do when something is missing | `reconstruct.py`. **1. Generate project** writes the project and stops: then check and export it in Expert. **2. Audit saved HST…** audits the file you saved. |
+| **4 · Compare** | the exported HST and the reference (PRG.DAT or HST) | `hst_audit.py --strict`. When the two files come from different Expert versions (firmware 145 and 207), it compares by source object ID (`--migration`). The report is written next to the export, under a new name. |
+| **5 · Upload** | the HST; optionally the Expert folder (to check the signature too); the HomeServer's address, port, username and password; the backup folder | **Check HST (offline)** only checks the file and sends nothing. **Back up and upload…** first saves a backup of the project on the HomeServer in a new `HS-Upload-<time>` folder. Only then does it ask you to type `UPLOAD`; anything else stops with nothing uploaded. Experimental: for production transfers use Gira's own software. |
+| **6 · Convert 4.4 → 4.13** | the `.hs3`; a blank project saved by Expert 4.13; the output folder | `hs3_to_hs4.py`. Optionally adds the QuadClient templates and plug-ins that Expert 4.13 lacks. It only adds, never replaces, and the option is off by default. |
+
+**Password.** The password field shows dots. Its contents are taken and the field is cleared when a run starts. The password is not saved, logged or passed on a command line, and it is not written to the report.
 
 **Supplied files.** Instead of choosing every HSL file or design, put everything you supply in one folder, in these subfolders:
 - `hsl\`;
@@ -31,8 +42,8 @@ It needs Python 3.8 or newer with tkinter. The installer from python.org include
 
 The first run creates them. **Open** shows the folder. Step 03 uses what it finds there. Only what is still missing is rebuilt from the input, or the run stops, as you choose ([Dependencies](../03-reconstruction/README.md#dependencies-what-the-input-needs-dependenciespy)).
 
-While a tool runs, the bar moves and **Stop** ends it. The line under the bar explains the exit code in plain words.
+While a tool runs, the bar moves and **Stop** ends it. Stop is not available during a transfer with a HomeServer (tabs 1 and 5), so that a transfer is never cut off halfway. The window asks before it closes during one. The line under the bar explains the exit code in plain words.
 
 ## Tests
 
-`python3 gui/recovery_gui.py --self-test`, or `Gira-Recovery.bat --self-test`, runs the tests without opening a window. They cover the command lines, the default folders, version detection and the exit-code texts. They are part of `tests/run_all.py`; the Windows launcher check runs them through the `.bat`.
+`python3 gui/recovery_gui.py --self-test`, or `Gira-Recovery.bat --self-test`, runs the tests without opening a window. They cover the command lines, the default folders, version detection, password handling and the exit-code texts. They contact no HomeServer. The transfer functions of tabs 1 and 5 are tested in steps 01 and 05 against a simulated HomeServer. They are part of `tests/run_all.py`; the Windows launcher check runs them through the `.bat`.

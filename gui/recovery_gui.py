@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Gira HomeServer Recovery: one window with four tabs for steps 02 (decode), 03 (reconstruct), 06 (convert 4.4 to
-4.13) and 04 (compare). It runs the same command lines as the README describes and shows their output; it has no logic of
-its own (see gui_core.py). Nothing is sent to a HomeServer.
+"""Gira HomeServer Recovery: one window with a numbered tab per step of the toolkit, 1 to 6. Steps 02, 03, 04 and
+06 run the same command lines as the READMEs describe; steps 01 and 05, which talk to a HomeServer, are called in a
+thread so that the password goes from the masked field to the tool directly, and they ask the same typed
+confirmations as on the console. The window has no logic of its own (see gui_core.py).
 
   Double-click Gira-Recovery.bat, or: python3 recovery_gui.py      (--self-test runs the offline tests)
 """
@@ -36,13 +37,15 @@ class App:
         self.root = root
         root.title('Gira HomeServer Recovery')
         root.minsize(760, 600)
-        self.proc, self.lines, self.buttons = None, queue.Queue(), []
-        book = ttk.Notebook(root)
+        self.proc, self.lines, self.buttons, self.busy, self.output = None, queue.Queue(), [], False, []
+        self.book = book = ttk.Notebook(root)
         book.pack(fill='x', padx=8, pady=(8, 4))
+        self.extract_tab(book)
         self.decode_tab(book)
         self.reconstruct_tab(book)
-        self.convert_tab(book)
         self.compare_tab(book)
+        self.upload_tab(book)
+        self.convert_tab(book)
 
         bottom = ttk.Frame(root)
         bottom.pack(fill='both', expand=True, padx=8, pady=(0, 8))
@@ -63,16 +66,19 @@ class App:
 
     def close(self):
         from tkinter import messagebox
-        if self.proc and self.proc.poll() is None:
-            if not messagebox.askyesno('Gira HomeServer Recovery', 'A tool is still running. Stop it and close?'):
+        if self.busy:
+            question = ('A tool is still running. Stop it and close?' if self.proc else
+                        'A transfer with the HomeServer is running. Closing may interrupt it. Close anyway?')
+            if not messagebox.askyesno('Gira HomeServer Recovery', question):
                 return
-            self.proc.terminate()
+            if self.proc and self.proc.poll() is None:
+                self.proc.terminate()
         self.root.destroy()
 
     # ---- form helpers
     def row(self, frame, label, var, kind, r, hint=None, extra=None):
         ttk = self.ttk
-        ttk.Label(frame, text=label).grid(row=r, column=0, sticky='w', pady=2)
+        ttk.Label(frame, text=label).grid(row=r, column=0, sticky='w', pady=2, padx=(0, 8))
         ttk.Entry(frame, textvariable=var, width=62).grid(row=r, column=1, sticky='we', pady=2)
         ttk.Button(frame, text='Browse…', command=lambda: self.browse(var, kind)).grid(row=r, column=2, padx=(4, 0))
         if extra:
@@ -100,6 +106,25 @@ class App:
         book.add(f, text=title)
         return f
 
+    def field(self, frame, label, var, r, hint=None, show=None, width=30):
+        ttk = self.ttk
+        ttk.Label(frame, text=label).grid(row=r, column=0, sticky='w', pady=2, padx=(0, 8))
+        line = ttk.Frame(frame)
+        line.grid(row=r, column=1, columnspan=3, sticky='w', pady=2)
+        ttk.Entry(line, textvariable=var, width=width, show=show or '').pack(side='left')
+        if hint:
+            ttk.Label(line, text=hint, foreground='#666666').pack(side='left', padx=(8, 0))
+
+    def connection_fields(self, f, prefix, r):
+        """IP address, port, username and password of the HomeServer; returns the variables."""
+        tk = self.tk
+        v = {k: tk.StringVar(value='8000' if k == 'port' else '') for k in ('host', 'port', 'user', 'password')}
+        self.field(f, 'HomeServer IP address', v['host'], r, 'a private address on your own LAN', width=20)
+        self.field(f, 'Expert port', v['port'], r + 1, width=20)
+        self.field(f, 'Username', v['user'], r + 2, width=20)
+        self.field(f, 'Password', v['password'], r + 3, 'not stored; cleared after each run', show='•', width=20)
+        return v
+
     def button(self, frame, text, command, r, c=1):
         b = self.ttk.Button(frame, text=text, command=command)
         b.grid(row=r, column=c, sticky='w', pady=(10, 0))
@@ -110,10 +135,36 @@ class App:
     def text(path):
         return str(path) if path else ''
 
-    # ---- tab 0: step 02
+    # ---- tab 1: step 01
+    def extract_tab(self, book):
+        tk = self.tk
+        f = self.frame(book, '1 · Extract')
+        self.ttk.Label(f, text='Reads PRG.DAT from the HomeServer (read only; no project is sent). Use only on your own or '
+                       'explicitly authorized HomeServer on a trusted LAN.', foreground='#1f4e9c',
+                       wraplength=700).grid(row=0, column=0, columnspan=4, sticky='w', pady=(0, 6))
+        self.e = self.connection_fields(f, 'e', 1)
+        self.e_folder = tk.StringVar(value=str(core.EXTRACT.parent))
+        self.row(f, 'Save in folder', self.e_folder, 'folder', 5, 'a new HS-Recovery-<time> folder is made here')
+        self.button(f, 'Read PRG.DAT', self.extract, 7)
+
+    def extract(self):
+        v = self.e
+        if not self.require({'HomeServer IP address': v['host'], 'Username': v['user'], 'Password': v['password'],
+                             'Save in folder': self.e_folder}, files=('Save in folder',)):
+            return
+        password = self.take_password(v['password'])
+        if password is None:
+            return
+        tool = core.load(core.EXTRACT)
+        host, port, user, folder = v['host'].get(), v['port'].get(), v['user'].get(), self.e_folder.get()
+        self.run_inline('extract', lambda progress, ask: tool.extract(
+            host, port, user, password,
+            lambda: ask('Type PRG to confirm the read request and possible interruption:', 'PRG'), progress, folder))
+
+    # ---- tab 2: step 02
     def decode_tab(self, book):
         tk = self.tk
-        f = self.frame(book, 'Decode')
+        f = self.frame(book, '2 · Decode')
         self.d_prg, self.d_json = tk.StringVar(), tk.StringVar()
         self.d_prg.trace_add('write', lambda *_: self.d_prg.get() and self.d_json.set(
             str(core.decode_json(self.d_prg.get()))))
@@ -132,10 +183,10 @@ class App:
             return
         self.run('decode', core.decode_command(self.d_prg.get(), self.d_json.get()))
 
-    # ---- tab 1: step 03
+    # ---- tab 3: step 03
     def reconstruct_tab(self, book):
         tk = self.tk
-        f = self.frame(book, 'Reconstruct')
+        f = self.frame(book, '3 · Reconstruct')
         self.r_source, self.r_template = tk.StringVar(), tk.StringVar()
         self.r_expert = tk.StringVar(value=self.text(core.expert_folder('4.4')))
         self.r_supplied, self.r_name = tk.StringVar(), tk.StringVar(value='Recovered')
@@ -192,10 +243,10 @@ class App:
                                                       '(Keine Fehler gefunden)?')
         self.run('reconstruct', core.resume_command(work, os.path.normpath(hst), checked))
 
-    # ---- tab 2: step 06
+    # ---- tab 6: step 06
     def convert_tab(self, book):
         tk = self.tk
-        f = self.frame(book, 'Convert 4.4 → 4.13')
+        f = self.frame(book, '6 · Convert 4.4 → 4.13')
         self.c_hs3, self.c_blank = tk.StringVar(), tk.StringVar()
         self.c_out = tk.StringVar(value=self.text(core.documents_folder('4.13', 'Projekte')))
         self.row(f, 'Expert 4.4 project', self.c_hs3, [('Expert 4.4 project', '*.hs3')], 0,
@@ -220,10 +271,10 @@ class App:
         self.run('convert', core.convert_command(self.c_hs3.get(), self.c_blank.get(), self.c_out.get(),
                                                  quad if quad.is_dir() else None, self.c_import.get()))
 
-    # ---- tab 3: step 04
+    # ---- tab 4: step 04
     def compare_tab(self, book):
         tk = self.tk
-        f = self.frame(book, 'Compare')
+        f = self.frame(book, '4 · Compare')
         self.k_export, self.k_reference = tk.StringVar(), tk.StringVar()
         self.k_mode = tk.StringVar(value='')
         for v in (self.k_export, self.k_reference):
@@ -252,6 +303,61 @@ class App:
         self.run('compare', core.compare_command(str(e), self.k_reference.get(), str(report),
                                                  core.across_versions(str(e), self.k_reference.get())))
 
+    # ---- tab 5: step 05
+    def upload_tab(self, book):
+        tk = self.tk
+        f = self.frame(book, '5 · Upload')
+        self.ttk.Label(f, text='Experimental. Replaces the project on the HomeServer and restarts it, after a backup. '
+                       'For production transfers use Gira\'s own software.', foreground='#a05a00',
+                       wraplength=700).grid(row=0, column=0, columnspan=4, sticky='w', pady=(0, 6))
+        self.u_hst = tk.StringVar()
+        self.u_expert = tk.StringVar(value=self.text(core.expert_folder('4.4')))
+        self.row(f, 'HST file', self.u_hst, [('HST', '*.hst')], 1, 'saved by Expert 4.4 (Transfer → Save in file)')
+        self.row(f, 'Expert folder', self.u_expert, 'folder', 3, 'optional: also checks the HST signature')
+        self.u = self.connection_fields(f, 'u', 5)
+        self.u_folder = tk.StringVar(value=str(core.UPLOAD.parent))
+        self.row(f, 'Backup folder', self.u_folder, 'folder', 9, 'a new HS-Upload-<time> folder is made here')
+        buttons = self.ttk.Frame(f)
+        buttons.grid(row=11, column=1, columnspan=3, sticky='w')
+        for text, cmd in (('Check HST (offline)', self.check_upload), ('Back up and upload…', self.upload)):
+            b = self.ttk.Button(buttons, text=text, command=cmd)
+            b.pack(side='left', padx=(0, 8), pady=(10, 0))
+            self.buttons.append(b)
+
+    def check_upload(self):
+        if self.require({'HST file': self.u_hst}, files=('HST file',)):
+            self.run('check', core.check_upload_command(self.u_hst.get(), self.u_expert.get() or None))
+
+    def upload(self):
+        v = self.u
+        if not self.require({'HST file': self.u_hst, 'HomeServer IP address': v['host'], 'Username': v['user'],
+                             'Password': v['password'], 'Backup folder': self.u_folder},
+                            files=('HST file', 'Backup folder')):
+            return
+        password = self.take_password(v['password'])
+        if password is None:
+            return
+        tool = core.load(core.UPLOAD)
+        hst, expert, folder = self.u_hst.get(), self.u_expert.get(), self.u_folder.get()
+        host, port, user = v['host'].get(), v['port'].get(), v['user'].get()
+
+        def work(progress, ask):
+            salt = tool.find_salt(expert) if expert and pathlib.Path(expert).exists() else None
+            return tool.upload_flow(hst, host, port, user, password,
+                                    lambda: ask('Backup saved. Type UPLOAD to replace the project on %s and restart '
+                                                'it:' % host.strip(), 'UPLOAD'), progress, salt, folder)
+        self.run_inline('upload', work)
+
+    def take_password(self, var):
+        """The password as bytes, cleared from the field at once (the tools keep it only for the run)."""
+        from tkinter import messagebox
+        password = core.password_bytes(var.get())
+        var.set('')
+        if password is None:
+            messagebox.showerror('Gira HomeServer Recovery', 'The password has characters the HomeServer does not '
+                                                             'accept (ISO-8859-1 only).')
+        return password
+
     # ---- running a tool
     def require(self, fields, files=()):
         from tkinter import messagebox
@@ -263,17 +369,42 @@ class App:
             return False
         return True
 
-    def run(self, tool, cmd):
-        self.tool = tool
+    def start(self, tool, stoppable):
+        self.tool, self.busy, self.output = tool, True, []
         self.log.configure(state='normal')
         self.log.delete('1.0', 'end')
         self.log.configure(state='disabled')
         self.set_status('busy', 'Running…')
         for b in self.buttons:
             b.configure(state='disabled')
-        self.stop_button.configure(state='normal')
+        self.stop_button.configure(state='normal' if stoppable else 'disabled')
         self.progress.configure(mode='indeterminate')
         self.progress.start(12)
+
+    def run_inline(self, tool, work):
+        """Steps 01 and 05: work(progress, ask) runs in a thread; ask() shows a typed confirmation in the window."""
+        self.proc = None
+        self.start(tool, stoppable=False)
+
+        def target():
+            try:
+                code = work(self.lines.put, self.ask)
+            except Exception as exc:                    # the tools stop with Blocked before anything is sent
+                self.lines.put('Stopped: %s' % (exc if type(exc).__name__ == 'Blocked' else type(exc).__name__))
+                code = 1
+            self.lines.put(('done', code))
+        threading.Thread(target=target, daemon=True).start()
+        self.root.after(100, self.poll)
+
+    def ask(self, prompt, expected):
+        """Called from the worker thread: wait for the answer typed in the window."""
+        done, box = threading.Event(), {}
+        self.lines.put(('ask', prompt, expected, done, box))
+        done.wait()
+        return box.get('ok', False)
+
+    def run(self, tool, cmd):
+        self.start(tool, stoppable=True)
         flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
         try:
             self.proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -301,6 +432,17 @@ class App:
                 code = self.proc.wait()
                 self.finish(None if self.stopped else code)
                 return
+            if isinstance(line, tuple) and line[0] == 'done':
+                self.finish(line[1])
+                return
+            if isinstance(line, tuple) and line[0] == 'ask':
+                from tkinter import simpledialog
+                _, prompt, expected, done, box = line
+                answer = simpledialog.askstring('Confirm', prompt, parent=self.root)
+                box['ok'] = answer == expected
+                done.set()
+                continue
+            self.output.append(line)
             self.log_line(line)
 
     def stop(self):
@@ -314,10 +456,13 @@ class App:
         self.stop_button.configure(state='disabled')
         for b in self.buttons:
             b.configure(state='normal')
+        self.busy = False
         if error:
             self.log_line(error)
         level, text = core.outcome(self.tool, code)
         self.set_status(level, text)
+        if self.tool == 'extract' and code == 0 and core.downloaded_prg(self.output):
+            self.d_prg.set(core.downloaded_prg(self.output))
 
     def set_status(self, level, text):
         self.status.configure(text=text, fg=COLOURS[level])

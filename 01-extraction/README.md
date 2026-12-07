@@ -20,7 +20,9 @@ python3 hs_transfer_readonly.py --self-test
 python3 hs_transfer_readonly.py
 ```
 
-Only proceed if all eleven offline tests pass. The Windows launcher checks this automatically.
+Only proceed if all offline tests pass. The Windows launcher checks this automatically.
+
+The same read is also tab **1 · Extract** of the [recovery window](../gui/README.md). It uses the same checks and asks for the same `PRG` confirmation.
 
 Enter your own connection details when prompted:
 
@@ -50,11 +52,12 @@ The accepted `prg.dat` is at most 96 MiB, the same limit as the [decoder](../02-
 ### Compatibility and verification
 
 - Original authenticated proof of concept: Gira HomeServer 4.4, transfer protocol 145, through an authorized ISE connection.
-- This LAN adaptation passes eleven offline tests, including:
+- This LAN adaptation passes thirteen offline tests, including:
   - mock transfers and malformed response rejection;
   - read-only archive validation and address/port validation;
   - refusal of a DTD in any XML encoding;
-  - atomic, never-overwriting output.
+  - atomic, never-overwriting output;
+  - no connection and no folder when the input is invalid or the confirmation is refused.
 
   GitHub Actions runs them on Linux and Windows for Python 3.8–3.14 (see [compatibility](../docs/reference.md#compatibility)).
 - Direct LAN transfer and Windows launcher execution against a device have not yet been live-tested. Other firmware versions are unverified.

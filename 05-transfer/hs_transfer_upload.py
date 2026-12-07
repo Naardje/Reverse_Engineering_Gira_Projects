@@ -256,14 +256,10 @@ def interactive(path, salt=None):
     print(TOOL + ' (experimental)')
     print('Firmware transfer version 145 (Expert 4.4). Replaces the project on the HomeServer and restarts it.')
     print('Use only on your own or explicitly authorized HomeServer on a trusted LAN.')
-    raw = Path(path).read_bytes()
-    hs_dat, report = check_hst(raw, salt)
-    print('HST checked: %s, Expert %s, saved %s, signature %s, %d dat files.'
-          % (report['device'], report['expert'] or '?', report['saved'] or '?', report['code'],
-             report['members']['dat']))
-    print('SHA-256: ' + report['hst_sha256'])
-    host, port = rc.local_target(input('HomeServer IP address: ').strip(),
-                                 input('HomeServer Expert port [8000]: ').strip())
+    checked = check_hst(Path(path).read_bytes(), salt)
+    describe(checked[1], print)
+    host_text, port_text = input('HomeServer IP address: ').strip(), input('HomeServer Expert port [8000]: ').strip()
+    host, _ = rc.local_target(host_text, port_text)
     user = input('HomeServer Expert username: ').strip()
     rc.init_request(user)
     try:
@@ -272,43 +268,69 @@ def interactive(path, salt=None):
             password = getpass.getpass('HomeServer Expert password: ').encode('latin-1')
     except (UnicodeError, getpass.GetPassWarning):
         raise Blocked('Secure password input unavailable or unsupported encoding.') from None
-    require(1 <= len(password) <= 64, 'Password must be 1-64 ISO-8859-1 bytes.')
-    folder = HERE / ('HS-Upload-' + dt.datetime.now().strftime('%Y%m%d-%H%M%S-%f'))
+    try:
+        return upload_flow(path, host_text, port_text, user, password,
+                           lambda: input('Type UPLOAD to replace the project on %s and restart it: ' % host) == 'UPLOAD',
+                           salt=salt, checked=checked)
+    finally:
+        del password
+
+
+def describe(report, progress):
+    progress('HST checked: %s, Expert %s, saved %s, signature %s, %d dat files.'
+             % (report['device'], report['expert'] or '?', report['saved'] or '?', report['code'],
+                report['members']['dat']))
+    progress('SHA-256: ' + report['hst_sha256'])
+
+
+def upload_flow(path, host_text, port_text, user, password, confirm_upload, progress=None, salt=None, base=None,
+                connector=None, checked=None):
+    """Check the HST, back up the current program and remanent memory into a new HS-Upload-<time> folder in base
+    (default: this folder), then ask confirm_upload() and only if it returns True upload the HST. Used by the
+    console (interactive) and by the recovery window, which passes the password from a masked field."""
+    progress = progress or (lambda s: print(s, flush=True))
+    if checked is None:
+        checked = check_hst(Path(path).read_bytes(), salt)
+        describe(checked[1], progress)
+    hs_dat, report = checked
+    host, port = rc.local_target(host_text.strip(), port_text.strip())
+    user = user.strip()
+    rc.init_request(user)
+    require(isinstance(password, bytes) and 1 <= len(password) <= 64, 'Password must be 1-64 ISO-8859-1 bytes.')
+    folder = Path(base or HERE) / ('HS-Upload-' + dt.datetime.now().strftime('%Y%m%d-%H%M%S-%f'))
     folder.mkdir(exist_ok=False)
     manifest = {'tool': TOOL, 'firmware_transfer_version': 145, 'hst': report,
                 'started_utc': dt.datetime.now(dt.timezone.utc).isoformat(), 'backup': None,
                 'upload': None, 'complete': False}
-    connect = lambda: socket.create_connection((host, port), timeout=8)
+    connect = connector or (lambda: socket.create_connection((host, port), timeout=8))
     code = 1
     try:
-        print('Step 1/2: backup of the current program and remanent memory (read only).')
-        manifest['backup'] = backup(folder, user, password, lambda s: print(s, flush=True), connect)
-        print('Backup saved in ' + str(folder))
-        require(input('Type UPLOAD to replace the project on %s and restart it: ' % host) == 'UPLOAD',
-                'Cancelled after the backup; nothing uploaded.')
-        print('Step 2/2: upload.')
-        prot, accepted, details = upload(user, password, hs_dat, lambda s: print(s, flush=True), connect)
+        progress('Step 1/2: backup of the current program and remanent memory (read only).')
+        manifest['backup'] = backup(folder, user, password, progress, connect)
+        progress('Backup saved in ' + str(folder))
+        require(confirm_upload(), 'Cancelled after the backup; nothing uploaded.')
+        progress('Step 2/2: upload.')
+        prot, accepted, details = upload(user, password, hs_dat, progress, connect)
         rc.write_new(folder / 'prot.dat', prot)
         manifest['upload'] = {'status': 'accepted' if accepted else 'refused_or_unclear', **details}
         manifest['complete'] = accepted
-        print('HomeServer report (prot.dat):')
-        print(prot.decode('latin-1', 'replace').strip()[:4000])
+        progress('HomeServer report (prot.dat):')
+        progress(prot.decode('latin-1', 'replace').strip()[:4000])
         if accepted:
-            print('Upload accepted. The HomeServer restarts now; wait until it answers again.')
+            progress('Upload accepted. The HomeServer restarts now; wait until it answers again.')
             code = 0
         else:
-            print('The HomeServer did not confirm "WRITE OK". Check prot.dat; the backup is in ' + str(folder))
+            progress('The HomeServer did not confirm "WRITE OK". Check prot.dat; the backup is in ' + str(folder))
     except Blocked as e:
         manifest['error'] = str(e)
-        print('Stopped: ' + str(e))
+        progress('Stopped: ' + str(e))
     except (OSError, EOFError, zipfile.BadZipFile, RuntimeError, ValueError, struct.error) as e:
         manifest['error'] = type(e).__name__
-        print('Stopped: %s. No automatic retry.' % type(e).__name__)
+        progress('Stopped: %s. No automatic retry.' % type(e).__name__)
     finally:
-        del password
         manifest['finished_utc'] = dt.datetime.now(dt.timezone.utc).isoformat()
         rc.write_new(folder / 'manifest.json', json.dumps(manifest, indent=2).encode('utf-8'))
-        print('Local report: ' + str(folder / 'manifest.json'))
+        progress('Local report: ' + str(folder / 'manifest.json'))
     return code
 
 
@@ -448,6 +470,29 @@ def selftest():
             self.assertEqual(server.received, [hs])           # hs.dat arrives unchanged
             self.assertEqual(det['progress_acknowledgements'], 1)
             self.assertIn(b'WRITE OK', prot)
+
+        def test_upload_flow_backup_before_confirmation(self):
+            hs = project()
+            with tempfile.TemporaryDirectory() as tmp:
+                (Path(tmp) / 'p.hst').write_bytes(hst(hs))
+                server, asked = HomeServer(), []
+                def refuse():
+                    asked.append(sorted(p.name for p in next(Path(tmp, 'out').iterdir()).iterdir()))
+                    return False
+                Path(tmp, 'out').mkdir()
+                code = upload_flow(Path(tmp) / 'p.hst', '10.0.0.5', '', 'admin', PW, refuse, lambda _: None,
+                                   base=Path(tmp, 'out'), connector=server.connection)
+                self.assertEqual((code, server.received), (1, []))    # refused: nothing uploaded
+                self.assertEqual(asked, [['prg', 'rem']])             # asked only once the backup was saved
+                server = HomeServer()
+                code = upload_flow(Path(tmp) / 'p.hst', '10.0.0.5', '8000', 'admin', PW, lambda: True,
+                                   lambda _: None, base=Path(tmp, 'out'), connector=server.connection)
+                self.assertEqual((code, server.received), (0, [hs]))
+                for m in Path(tmp, 'out').glob('*/manifest.json'):
+                    self.assertNotIn(PW.decode('latin-1'), m.read_text('utf-8'))
+                with self.assertRaises(Blocked):                      # bad input: refused before any connection
+                    upload_flow(Path(tmp) / 'p.hst', '8.8.8.8', '', 'admin', PW, lambda: True, lambda _: None,
+                                base=Path(tmp, 'out'), connector=lambda: self.fail('connected'))
 
         def test_refusals_reported(self):
             for prot in (b'CHECK ERR stamm\r\n', b'Projekt zu gross: 1/2\r\n', b'nothing\r\n'):
