@@ -632,12 +632,18 @@ class App:
             self.info_button(line, info, label)
         if hint:
             ttk.Label(line, text=hint, foreground='#666666').pack(side='left', padx=(8, 0))
+        return line
 
     def connection_fields(self, f, prefix, r):
         """IP address, port, username and password of the HomeServer; returns the variables."""
         tk = self.tk
         v = {k: tk.StringVar(value='8000' if k == 'port' else '') for k in ('host', 'port', 'user', 'password')}
-        self.field(f, 'HomeServer IP address', v['host'], r, 'a private address on your own LAN', width=20, info='host')
+        line = self.field(f, 'HomeServer IP address', v['host'], r, 'a private address on your own LAN', width=20,
+                          info='host')
+        v['tunnel'] = tk.BooleanVar(value=False)      # opt-in, off at every start: also 127.x (local tunnel)
+        self.ttk.Checkbutton(line, text='through a tunnel on this computer (127.0.0.1)',
+                             variable=v['tunnel']).pack(side='left', padx=(12, 0))
+        self.info_button(line, 'tunnel', 'Tunnel on this computer')
         self.field(f, 'Expert port', v['port'], r + 1, width=20, info='port')
         self.field(f, 'Username', v['user'], r + 2, width=20, info='user')
         self.field(f, 'Password', v['password'], r + 3, 'not stored; cleared after each run', show='•', width=20,
@@ -677,9 +683,11 @@ class App:
             return
         tool = core.load(core.EXTRACT)
         host, port, user, folder = v['host'].get(), v['port'].get(), v['user'].get(), self.e_folder.get()
+        tunnel = v['tunnel'].get()
         self.run_inline('extract', lambda progress, ask: tool.extract(
             host, port, user, password,
-            lambda: ask('Type PRG to confirm the read request and possible interruption:', 'PRG'), progress, folder))
+            lambda: ask('Type PRG to confirm the read request and possible interruption:', 'PRG'), progress, folder,
+            tunnel=tunnel))
 
     # ---- tab 2: step 02
     def decode_tab(self, book):
@@ -1061,13 +1069,14 @@ class App:
             return
         tool = core.load(core.UPLOAD)
         hst, expert, folder = self.u_hst.get(), self.u_expert.get(), self.u_folder.get()
-        host, port, user = v['host'].get(), v['port'].get(), v['user'].get()
+        host, port, user, tunnel = v['host'].get(), v['port'].get(), v['user'].get(), v['tunnel'].get()
 
         def work(progress, ask):
             salt = tool.find_salt(expert) if expert and pathlib.Path(expert).exists() else None
             return tool.upload_flow(hst, host, port, user, password,
                                     lambda: ask('Backup saved. Type UPLOAD to replace the project on %s and restart '
-                                                'it:' % host.strip(), 'UPLOAD'), progress, salt, folder)
+                                                'it:' % host.strip(), 'UPLOAD'), progress, salt, folder,
+                                    tunnel=tunnel)
         self.run_inline('upload', work)
 
     def take_password(self, var):

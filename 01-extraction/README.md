@@ -34,7 +34,7 @@ HomeServer Expert password: [hidden input]
 Type PRG to confirm the read request and possible interruption:
 ```
 
-The IP address and username above are examples. Port 8000 is the default from the original pilot; use the actual Expert transfer port on your installation, not necessarily the visualization web port. Only RFC 1918 private IPv4 addresses are accepted. Hostnames and public IPs are not supported.
+The IP address and username above are examples. Port 8000 is the default from the original pilot; use the actual Expert transfer port on your installation, not necessarily the visualization web port. Only RFC 1918 private IPv4 addresses are accepted. Hostnames and public IPs are not supported. Through a VPN that routes your home network (WireGuard, OpenVPN, a Tailscale subnet router), enter the HomeServer's own address. For a tunnel that ends on your own computer, such as an SSH port forward, the recovery window has an opt-in tick box (off by default) that also accepts `127.x`; the run's manifest then records `through_local_tunnel`. A tunnel is slower and can drop; the read is safe to repeat.
 
 ### Output
 

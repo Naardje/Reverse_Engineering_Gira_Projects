@@ -513,6 +513,12 @@ INFO = {
                 'window call the project ready for transfer, with Gira\'s own software.',
     'host': 'The IP address of your HomeServer on your own network, for example 192.168.x.y. Only private addresses '
             '(10.x, 172.16-31.x, 192.168.x) are accepted; host names and internet addresses are refused.',
+    'tunnel': 'Off by default; it is off again every time the window starts. Tick it only when you reach the '
+              'HomeServer through a tunnel that ends on this computer, for example an SSH port forward '
+              '(ssh -L 18000:192.168.x.y:8000 ...): then enter 127.0.0.1 and the local port of the tunnel. '
+              'A VPN that routes your home network (WireGuard, OpenVPN, a Tailscale subnet router) needs no tick: '
+              'enter the HomeServer\'s own address. Host names and internet addresses are never accepted. A tunnel '
+              'is slower and can drop; read (tab 1) through it, but do an upload (tab 5) on site.',
     'port': 'The port Expert uses to transfer projects to the HomeServer. 8000 unless it was changed in the project. '
             'This is not necessarily the port of the visualisation web page.',
     'user': 'An Expert user of the HomeServer with the right to transfer projects (administrator).',
@@ -652,6 +658,10 @@ EXPLAIN = [
     (r'login niet bevestigd|login not confirmed|HTTP Error 401|Antwoordhandtekening ongeldig|HTTP-aanvraag niet aanvaard', 'The HomeServer did not accept the login. Check the '
                                                                  'username and password: use an Expert user with the '
                                                                  'right to transfer projects.'),
+    (r'Only RFC 1918 private', 'This address is not on a home or office network (10.x, 172.16-31.x, 192.168.x). '
+                               'Nothing was sent. Enter the HomeServer\'s address on its own network. Through an '
+                               'SSH tunnel on this computer: tick "through a tunnel" and enter 127.0.0.1 and the '
+                               'tunnel\'s port. Through a VPN: enter the HomeServer\'s own address.'),
     (r'valid local IPv4|Explicit local connection', 'Enter the HomeServer\'s address on your own network, for example '
                                                     '192.168.x.y, and its Expert port (normally 8000).'),
 ]

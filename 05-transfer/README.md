@@ -34,7 +34,7 @@ python3 hs_transfer_upload.py [--expert …] project.hst
 On Windows, drop the `.hst` file on `HS-Transfer-Upload.bat`, or start the launcher and type the path. The launcher runs the offline tests first and sends nothing if they fail. The same upload is also tab **5 · Upload** of the [recovery window](../gui/README.md). It makes the backup first and asks for `UPLOAD` only after that.
 
 `--check` sends nothing: it only checks the file. Without `--check`, the tool asks for:
-- the HomeServer's IP address (RFC 1918 private IPv4 only) and its Expert port (default 8000);
+- the HomeServer's IP address (RFC 1918 private IPv4 only; `127.x` only with the window's opt-in tunnel tick box, recorded as `through_local_tunnel`) and its Expert port (default 8000). Do an upload on site rather than through a tunnel: if the connection drops halfway, someone has to be at the device;
 - an Expert user with administrator rights and that user's password.
 
 ### Output

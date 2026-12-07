@@ -7,7 +7,7 @@ Covered: a new recovery, choosing the PRG.DAT, decoding with the real step 02, a
 experimental rebuild declined and then chosen, a rebuild that fails without Gira's sample project (with its
 explanation in plain words), a run stopped with Stop, another PRG.DAT making the later steps outdated, closing and
 reopening the window (the recovery continues), the project panel when two files are chosen quickly, and the upload
-tab's warning for an HST that was not audited.
+tab's warning for an HST that was not audited, and the tunnel option of tab 1.
 
   python3 gui_tests.py --self-test
 """
@@ -134,6 +134,25 @@ def scenarios(tmp, tk):
                    len(shown) == count + 1 and shown[-1][0] == 'Not audited' and not app.busy
                    and app.u['password'].get() == 'p'))
     app.u['password'].set('')
+
+    app.e['host'].set('127.0.0.1')
+    app.e['port'].set('18000')
+    app.e['user'].set('u')
+    app.e['password'].set('p')
+    app.e_folder.set(str(tmp))
+    off = app.e['tunnel'].get() is False
+    app.extract()
+    pump(root, lambda: not app.busy, 30)
+    refused = any('Only RFC 1918' in l for l in app.output) and 'tick "through a tunnel"' in app.explanation.cget('text')
+    app.e['tunnel'].set(True)
+    app.e['password'].set('p')
+    answers['text'] = 'no'                              # not PRG: the read is not confirmed
+    app.extract()
+    pump(root, lambda: not app.busy, 30)
+    checks.append(('tunnel option: off by default, 127.0.0.1 refused with an explanation; ticked, the address is '
+                   'accepted and the read still waits for the typed PRG (nothing sent, no folder made)',
+                   off and refused and any('nothing sent' in l for l in app.output)
+                   and not any(p.name.startswith('HS-Recovery-') for p in tmp.iterdir())))
 
     a, b = tmp / 'a' / 'prg.dat', tmp / 'b' / 'prg.dat'
     a.parent.mkdir()

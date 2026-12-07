@@ -284,7 +284,7 @@ def describe(report, progress):
 
 
 def upload_flow(path, host_text, port_text, user, password, confirm_upload, progress=None, salt=None, base=None,
-                connector=None, checked=None):
+                connector=None, checked=None, tunnel=False):
     """Check the HST, back up the current program and remanent memory into a new HS-Upload-<time> folder in base
     (default: this folder), then ask confirm_upload() and only if it returns True upload the HST. Used by the
     console (interactive) and by the recovery window, which passes the password from a masked field."""
@@ -293,7 +293,7 @@ def upload_flow(path, host_text, port_text, user, password, confirm_upload, prog
         checked = check_hst(Path(path).read_bytes(), salt)
         describe(checked[1], progress)
     hs_dat, report = checked
-    host, port = rc.local_target(host_text.strip(), port_text.strip())
+    host, port = rc.local_target(host_text.strip(), port_text.strip(), tunnel)   # tunnel: 127.x too (opt-in)
     user = user.strip()
     rc.init_request(user)
     require(isinstance(password, bytes) and 1 <= len(password) <= 64, 'Password must be 1-64 ISO-8859-1 bytes.')
@@ -301,7 +301,7 @@ def upload_flow(path, host_text, port_text, user, password, confirm_upload, prog
     folder.mkdir(exist_ok=False)
     manifest = {'tool': TOOL, 'firmware_transfer_version': 145, 'hst': report,
                 'started_utc': dt.datetime.now(dt.timezone.utc).isoformat(), 'backup': None,
-                'upload': None, 'complete': False}
+                'upload': None, 'complete': False, 'through_local_tunnel': bool(tunnel)}
     connect = connector or (lambda: socket.create_connection((host, port), timeout=8))
     code = 1
     try:

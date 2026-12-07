@@ -365,15 +365,19 @@ def save_files(root, mode, files):
     return dest
 
 
-def local_target(host, port):
+def local_target(host, port, tunnel=False):
+    """(address, port) of the HomeServer: an RFC 1918 private IPv4 address only. With tunnel (an explicit opt-in,
+    for a tunnel such as an SSH port forward that ends on this computer) a loopback address 127.x is accepted too;
+    a host name or a public address never is."""
     try:
         address = ipaddress.IPv4Address(host)
         number = int(port or '8000')
     except ValueError:
         raise Blocked('Enter a valid local IPv4 address and TCP port.') from None
-    networks = ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')
+    networks = ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16') + (('127.0.0.0/8',) if tunnel else ())
     require(any(address in ipaddress.IPv4Network(n) for n in networks),
-            'Only RFC 1918 private IPv4 addresses are supported.')
+            'Only RFC 1918 private IPv4 addresses are supported%s.' % (
+                ' (or 127.x through a local tunnel)' if tunnel else ''))
     require(1 <= number <= 65535, 'TCP port must be between 1 and 65535.')
     return str(address), number
 
@@ -400,12 +404,13 @@ def interactive():
         del password
 
 
-def extract(host_text, port_text, user, password, confirm, progress=None, base=None, connector=None):
+def extract(host_text, port_text, user, password, confirm, progress=None, base=None, connector=None, tunnel=False):
     """Read PRG.DAT from the HomeServer into a new HS-Recovery-<time> folder in base (default: this folder).
     The inputs are checked first; confirm() is asked before anything is sent and must return True. Used by the
-    console (interactive) and by the recovery window, which passes the password from a masked field."""
+    console (interactive) and by the recovery window, which passes the password from a masked field. tunnel: also
+    accept 127.x, for a tunnel ending on this computer (explicit opt-in of the window)."""
     progress = progress or (lambda s: print(s, flush=True))
-    host, port = local_target(host_text.strip(), port_text.strip())
+    host, port = local_target(host_text.strip(), port_text.strip(), tunnel)
     user = user.strip()
     init_request(user)
     require(isinstance(password, bytes) and 1 <= len(password) <= 64, 'Password must be 1-64 ISO-8859-1 bytes.')
@@ -415,7 +420,7 @@ def extract(host_text, port_text, user, password, confirm, progress=None, base=N
     report = {'tool': 'Gira HomeServer PRG.DAT Extractor v0.1.0',
               'firmware_transfer_version': 145,
               'started_utc': dt.datetime.now(dt.timezone.utc).isoformat(),
-              'complete': False, 'results': {}}
+              'complete': False, 'results': {}, 'through_local_tunnel': bool(tunnel)}
     code = 1
     try:
         files, details = fetch('prg', user, password, progress=progress,
@@ -471,6 +476,12 @@ def selftest():
             self.assertEqual(local_target('10.0.0.5', '8123'), ('10.0.0.5', 8123))
             for host, port in [('8.8.8.8', '8000'), ('localhost', '8000'), ('127.0.0.1', '8000'), ('192.168.1.1', '0'), ('192.168.1.1', '65536')]:
                 with self.assertRaises(Blocked): local_target(host, port)
+        def test_local_target_tunnel(self):
+            # opt-in for a tunnel ending on this computer: 127.x too, but never a host name or a public address
+            self.assertEqual(local_target('127.0.0.1', '18000', tunnel=True), ('127.0.0.1', 18000))
+            self.assertEqual(local_target('192.168.1.10', '', tunnel=True), ('192.168.1.10', 8000))
+            for host in ('8.8.8.8', 'localhost', '169.254.1.1', '100.64.0.1'):
+                with self.assertRaises(Blocked): local_target(host, '8000', tunnel=True)
         def test_signed_vector(self):
             # Fixed vector calculated independently from the recovered legacy formula.
             self.assertEqual(sign(b'example', b'123456', b'test'),

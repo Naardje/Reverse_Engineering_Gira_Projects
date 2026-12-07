@@ -150,6 +150,7 @@ Run [47633660502](https://github.com/Naardje/Reverse_Engineering_Gira_Projects/a
 | Audit exit status 3 | Only unjudged differences (6001 instance keys) under `--strict` | Review them. Use `--ignore-unjudged` once you have accepted them. |
 | `unexpected_group_address` under `problems` | A group address outside main 0–31, middle 0–7, sub 0–255 | Kept as written. Check the object in the original project. |
 | Step 01 `Antwoordhandtekening ongeldig` / `HTTP-aanvraag niet aanvaard` | Wrong password or user, a non-admin user, or the wrong port | Use the Expert admin account and the Expert transfer port. Nothing was saved. |
+| Step 01/05 `Only RFC 1918 private IPv4 addresses are supported` | The address is not on a home or office network (for example a public address, `169.254.x`, a Tailscale `100.x` address or `127.0.0.1`) | Enter the HomeServer's own LAN address; through a VPN that routes your home network this works as is. For an SSH tunnel ending on this computer, tick *through a tunnel on this computer* in the window and enter `127.0.0.1`. |
 | Step 05 `flat layout of a newer Expert` | The HST was saved by a newer Expert (seen with 4.13) | Not supported. Export with Expert 4.4, or transfer with Gira's own tools. |
 | Step 05 report without `WRITE OK` (`CHECK ERR`, `Projekt zu gross`, ...) | The device refused the project | Nothing was stored. Read `prot.dat` in the run folder; the backup is next to it. |
 | Step 06 `is already an .hs4 project` | The input was saved by Expert 4.12 or newer | Nothing to convert: open it in Expert 4.13 directly. |
