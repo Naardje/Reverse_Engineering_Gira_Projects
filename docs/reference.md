@@ -10,7 +10,7 @@ Exit codes, output files, backup types, compatibility and troubleshooting for:
 - [`hs_transfer_upload.py`](../05-transfer/) (step 05, experimental);
 - [`hs3_to_hs4.py`](../06-conversion/) (step 06, experimental).
 
-The optional [recovery window](../gui/README.md) runs these same tools; it adds no exit codes or files of its own.
+The optional [recovery window](../gui/README.md) runs these same tools; it adds no exit codes of its own. Its guided recovery keeps their outputs together in one recovery folder (see [output files](#output-files)).
 
 Step 03 has its own exit codes and report; see its [README](../03-reconstruction/README.md). In short:
 - `prg_to_hs3.py --needs`: 0 nothing to supply, 2 something can be supplied, 1 error;
@@ -70,6 +70,7 @@ If a run is killed at the wrong moment, such a hidden `.partial` file or folder 
 | 05 | `HS-Upload-<time>/prg/`, `rem/` | Backup of the program and the retentive memory, downloaded before the upload |
 | 05 | `HS-Upload-<time>/prot.dat`, `manifest.json` | The device's signed report; the HST check, hashes, steps done and result; no credentials |
 | 06 | `--out`: `NAME.hs4`, `NAME/`, `NAME-conversion.json` | The Expert 4.13 project, a copy of the project folder, and the report of every change |
+| window | recovery folder: `workspace.json`, `1-download/` … `6-reports/` | The guided recovery: the steps done with fingerprints of their inputs, a copy of the download, the decoded program, supplied files, one step 03 work folder per run, the HST files saved in Expert, copies of the reports |
 
 Every output except `manifest.json` describes your installation. By default the decoder output includes user names, passwords and PINs. Keep it local. `--redact` reduces what the decoder output contains but [does not make it safe to publish](../02-decoding/README.md#redaction).
 
@@ -152,6 +153,7 @@ Run [47633660502](https://github.com/Naardje/Reverse_Engineering_Gira_Projects/a
 | Step 05 `flat layout of a newer Expert` | The HST was saved by a newer Expert (seen with 4.13) | Not supported. Export with Expert 4.4, or transfer with Gira's own tools. |
 | Step 05 report without `WRITE OK` (`CHECK ERR`, `Projekt zu gross`, ...) | The device refused the project | Nothing was stored. Read `prot.dat` in the run folder; the backup is next to it. |
 | Step 06 `is already an .hs4 project` | The input was saved by Expert 4.12 or newer | Nothing to convert: open it in Expert 4.13 directly. |
+| Step 03 `a decoded folder as input needs --reference` | The audit later compares the saved HST with the original PRG.DAT, and a decoded folder does not say where that is | Give `--reference` with the original PRG.DAT. The window finds it next to the decoded folder by its checksum, or asks for it. |
 | Step 03 `no template: give the Expert program folder` | Neither `--expert` nor `--base` was given, or the Expert folder has no `hsv\<language>\*.hspt` sample | Choose the Expert program folder itself (the one with `experte.exe`). |
 | Step 06 `does not match its own signature` | The `.hs3` was changed outside Expert | Open and save it in Expert 4.4 first, or use `--allow-modified` if you know the change. |
 | Step 06 `QuadClient template(s)/plug-in(s) ... not installed` | Expert 4.13 keeps them in its `quad` folder | Run with `--quad` and `--quad-import`, or use "QuadClient Import" in Expert 4.13. |

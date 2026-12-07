@@ -6,10 +6,13 @@ and runs these commands.
 
   python3 gui_core.py --self-test
 """
+import hashlib
 import io
+import json
 import os
 import pathlib
 import re
+import struct
 import sys
 import zipfile
 
@@ -64,24 +67,51 @@ def version_key(v):
     return tuple(int(x) for x in re.findall(r'\d+', v or '')[:3])
 
 
+def exe_version(path):
+    """File version of a Windows program ('4.13.0.1044') from its version resource (VS_FIXEDFILEINFO), or None."""
+    try:
+        p = pathlib.Path(path)
+        if not p.is_file() or p.stat().st_size > 256 * 1024 * 1024:
+            return None
+        data = p.read_bytes()
+    except OSError:
+        return None
+    if data[:2] != b'MZ':
+        return None
+    i = data.find(b'\xbd\x04\xef\xfe')
+    while i >= 0:
+        if i + 16 <= len(data) and struct.unpack_from('<I', data, i + 4)[0] in (0x10000, 0x10001):
+            ms, ls = struct.unpack_from('<II', data, i + 8)
+            return '%d.%d.%d.%d' % (ms >> 16, ms & 0xffff, ls >> 16, ls & 0xffff)
+        i = data.find(b'\xbd\x04\xef\xfe', i + 4)
+    return None
+
+
 def expert_version(folder):
-    """Expert version of a program folder ('4.4', '4.13') from its name, when it holds experte.exe; else None."""
+    """Expert version of a program folder ('4.4', '4.13') when it holds experte.exe: read from the program's own
+    version resource, else from the folder name; None without experte.exe."""
     if not folder:
         return None
     p = pathlib.Path(folder)
+    if not (p / 'experte.exe').is_file():
+        return None
+    v = exe_version(p / 'experte.exe')
+    if v and not v.startswith('0.'):
+        return '.'.join(v.split('.')[:2])
     m = re.search(r'(\d+\.\d+)\s*$', p.name)
-    return m.group(1) if m and (p / 'experte.exe').is_file() else None
+    return m.group(1) if m else None
 
 
 def installed_experts(env=None):
-    """{version: program folder} of every Expert installed in Program Files."""
+    """{version: program folder} of every Expert installed in Program Files (any folder under Gira with
+    experte.exe; the version is read from the program itself)."""
     env = os.environ if env is None else env
     found = {}
     for var in ('ProgramFiles(x86)', 'ProgramFiles'):
         gira = pathlib.Path(env[var]) / 'Gira' if env.get(var) else None
         if gira and gira.is_dir():
-            for d in gira.glob('HS+FS Experte *'):
-                v = expert_version(d)
+            for d in sorted(gira.iterdir()):
+                v = expert_version(d) if d.is_dir() else None
                 if v:
                     found.setdefault(v, d)
     return found
@@ -97,39 +127,111 @@ def default_expert(env=None, wanted=None):
 
 def expert_folder(version, env=None):
     """Program folder of an installed Expert ('4.4', '4.13'), or None."""
+    return installed_experts(env).get(version)
+
+
+FOLDERIDS = {'Documents': '{FDD39AD0-238F-46AF-ADB4-6C85480369C7}',
+             'PublicDocuments': '{ED4824AF-DCE4-45A8-81E2-FC7965083634}'}
+
+
+def known_folder(name):
+    """A Windows known folder ('Documents', 'PublicDocuments') where it really is, also when it was moved, for
+    example to OneDrive: asked from Windows (SHGetKnownFolderPath), else from the registry; None elsewhere."""
+    if os.name != 'nt':
+        return None
+    try:
+        import ctypes
+        import uuid
+        from ctypes import wintypes
+
+        class GUID(ctypes.Structure):
+            _fields_ = [('d1', wintypes.DWORD), ('d2', wintypes.WORD), ('d3', wintypes.WORD),
+                        ('d4', ctypes.c_ubyte * 8)]
+        u = uuid.UUID(FOLDERIDS[name])
+        g = GUID(u.time_low, u.time_mid, u.time_hi_version, (ctypes.c_ubyte * 8)(*u.bytes[8:]))
+        out = ctypes.c_wchar_p()
+        if ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(g), 0, None, ctypes.byref(out)) == 0:
+            path = out.value
+            ctypes.windll.ole32.CoTaskMemFree(out)
+            if path:
+                return pathlib.Path(path)
+    except (OSError, AttributeError, ValueError, KeyError):
+        pass
+    try:
+        import winreg
+        key, value = ((winreg.HKEY_CURRENT_USER, 'Personal') if name == 'Documents' else
+                      (winreg.HKEY_LOCAL_MACHINE, 'Common Documents'))
+        with winreg.OpenKey(key, r'Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders') as k:
+            return pathlib.Path(os.path.expandvars(winreg.QueryValueEx(k, value)[0]))
+    except (OSError, ImportError):
+        return None
+
+
+def documents_folder(version, sub, env=None, home=None, known=known_folder):
+    """Expert's own folder in Documents ('Projekte'), or the shared 'quad' folder in Public Documents. Documents is
+    where Windows says it is (also when moved to OneDrive); home, when given, is used as is (tests)."""
     env = os.environ if env is None else env
-    for var in ('ProgramFiles(x86)', 'ProgramFiles'):
-        if env.get(var):
-            p = pathlib.Path(env[var]) / 'Gira' / ('HS+FS Experte ' + version)
-            if (p / 'experte.exe').is_file():
-                return p
+    tail = pathlib.Path('Gira') / ('HS+FS Experte ' + version) / sub
+    if sub == 'quad':
+        public = None if home else known('PublicDocuments')
+        if public:
+            return public / tail
+        if env.get('PUBLIC'):
+            return pathlib.Path(env['PUBLIC']) / 'Documents' / tail
+    docs = None if home else known('Documents')
+    return (docs or pathlib.Path(home or pathlib.Path.home()) / 'Documents') / tail
+
+
+def _hst_firmware(p):
+    with zipfile.ZipFile(str(p)) as z:
+        names = {n.lower(): n for n in z.namelist()}
+        if 'project/version.dat' in names:
+            return z.read(names['project/version.dat']).decode('latin-1').strip() or None
+        if 'info.dat' in names:
+            for line in z.read(names['info.dat']).decode('latin-1').splitlines():
+                if line.startswith('FW='):
+                    return line[3:].strip() or None
     return None
 
 
-def documents_folder(version, sub, env=None, home=None):
-    """Expert's own folder in Documents ('Projekte'), or the shared 'quad' folder in Public Documents."""
-    env = os.environ if env is None else env
-    base = pathlib.Path(env['PUBLIC']) if sub == 'quad' and env.get('PUBLIC') else pathlib.Path(home or pathlib.Path.home())
-    return base / 'Documents' / 'Gira' / ('HS+FS Experte ' + version) / sub
+_FIRMWARE = {}
 
 
 def firmware(path):
-    """Firmware build named in an HST ('145' for Expert 4.4, '207' for 4.13), or None (PRG.DAT, unreadable)."""
+    """Firmware build of an HST ('145' for Expert 4.4, '207' for 4.13) or of a PRG.DAT (its VERSION.DAT, saved
+    next to it by step 01, else the Expert version whose record layout it matches); None when unknown."""
     try:
         p = pathlib.Path(path)
         if not p.is_file() or p.stat().st_size > HST_LIMIT:
             return None
-        with zipfile.ZipFile(str(p)) as z:
-            names = {n.lower(): n for n in z.namelist()}
-            if 'project/version.dat' in names:
-                return z.read(names['project/version.dat']).decode('latin-1').strip() or None
-            if 'info.dat' in names:
-                for line in z.read(names['info.dat']).decode('latin-1').splitlines():
-                    if line.startswith('FW='):
-                        return line[3:].strip() or None
+        key = (str(p.resolve()), p.stat().st_size, p.stat().st_mtime_ns)
+        if key in _FIRMWARE:
+            return _FIRMWARE[key]
+        if zipfile.is_zipfile(str(p)):
+            fw = _hst_firmware(p)
+        else:
+            fw = _program_firmware(p)
+        _FIRMWARE[key] = fw
+        return fw
     except (OSError, zipfile.BadZipFile, KeyError, ValueError):
         return None
-    return None
+
+
+def _program_firmware(p):
+    _step03()
+    import prg_to_hs3
+    import versions
+    try:
+        records, files, _ = prg_to_hs3.load_source(p)
+    except Exception:                                   # not a program download
+        return None
+    files = dict(files)
+    raw = files.get('VERSION.DAT') or _version_dat(p)
+    if raw:
+        return raw.decode('latin-1').strip() or None
+    v = versions.detect(records, files)
+    matching = [ver for ver, d in v['layout'].items() if not d]
+    return versions.PROFILES.get(matching[0], {}).get('firmware') if len(matching) == 1 else None
 
 
 def across_versions(export, reference):
@@ -171,10 +273,51 @@ def decoded_json(lines):
     return None
 
 
-def reconstruct_command(source, out, name, work, expert=None, supplied=None, blank=None, rebuild=True, template=None):
+def sha256(path):
+    h = hashlib.sha256()
+    with open(str(path), 'rb') as f:
+        for block in iter(lambda: f.read(1 << 20), b''):
+            h.update(block)
+    return h.hexdigest()
+
+
+def original_download(source):
+    """The PRG.DAT a decoded folder was made from: its SHA-256 is in projection.json; looked for next to the decoded
+    folder and one level up (where tabs 1 and 2 save). The input itself for a PRG.DAT or HST; None when not found."""
+    s = pathlib.Path(source)
+    if not s.name.lower().endswith('.json'):
+        return s if s.is_file() else None
+    try:
+        want = json.loads(s.read_text('utf-8')).get('source', {}).get('sha256')
+    except (OSError, ValueError):
+        return None
+    if not want:
+        return None
+    decoded = s.parent
+    seen = set()
+    for folder in (decoded.parent, decoded.parent / 'prg', decoded.parent.parent, decoded.parent.parent / 'prg'):
+        if not folder.is_dir():
+            continue
+        for f in sorted(folder.iterdir()):
+            if f.is_file() and f.suffix.lower() in ('.dat', '.hst') and f not in seen:
+                seen.add(f)
+                try:
+                    if f.stat().st_size <= HST_LIMIT and sha256(f) == want:
+                        return f
+                except OSError:
+                    continue
+    return None
+
+
+def reconstruct_command(source, out, name, work, expert=None, supplied=None, blank=None, rebuild=False, template=None,
+                        reference=None):
     """Step 03, up to the generated project (the Expert check and export are done in Expert afterwards). Without a
-    template, step 03 unpacks Gira's sample project from the Expert folder."""
+    template, step 03 unpacks Gira's sample project from the Expert folder. The reference is the original PRG.DAT
+    the saved HST is audited against later (needed for a decoded folder). Missing dependencies stop the run unless
+    the experimental rebuild was chosen."""
     args = [source, '--out', out, '--name', name, '--work', work, '--deps-policy', 'rebuild' if rebuild else 'stop']
+    if reference:
+        args += ['--reference', reference]
     if template:
         args += ['--base', template]
     if expert:
@@ -298,10 +441,76 @@ def dependency_report(path, expert=None, supplied=None):
     return counts, '\n'.join(text)
 
 
+def config_file(env=None):
+    """Where the window remembers the last recovery folder (only that path): %APPDATA% on Windows, else ~/.config."""
+    env = os.environ if env is None else env
+    base = pathlib.Path(env['APPDATA']) if os.name == 'nt' and env.get('APPDATA') else pathlib.Path.home() / '.config'
+    return base / 'gira-recovery' / 'window.json'
+
+
+def _window_settings(env=None):
+    try:
+        data = json.loads(config_file(env).read_text('utf-8'))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def remember(env=None, **values):
+    """Remember window settings (the last recovery folder, the last page); a convenience only."""
+    try:
+        data = _window_settings(env)
+        data.update(values)
+        f = config_file(env)
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(data), 'utf-8')
+    except OSError:
+        pass
+
+
+def last_workspace(env=None):
+    try:
+        p = pathlib.Path(_window_settings(env)['workspace'])
+        return p if (p / 'workspace.json').is_file() else None
+    except (KeyError, TypeError):
+        return None
+
+
+def remember_workspace(folder, env=None):
+    remember(env, workspace=str(folder))
+
+
+def last_page(env=None):
+    """The page used last: 'guided' (the default) or 'advanced' (the six tabs)."""
+    return 'advanced' if _window_settings(env).get('page') == 'advanced' else 'guided'
+
+
+def default_workspace(known=known_folder, now=None):
+    """A new recovery folder: Documents\\Gira-Recovery\\Recovery-<date-time>."""
+    import datetime
+    stamp = (now or datetime.datetime.now()).strftime('%Y%m%d-%H%M')
+    docs = known('Documents') or pathlib.Path.home() / 'Documents'
+    return new_path(docs / 'Gira-Recovery' / ('Recovery-' + stamp))
+
+
 GIRA_DOWNLOADS = 'https://download.gira.de/en'
 
 # The text behind each (i) button of the window, by field.
 INFO = {
+    'g_folder': 'One folder per recovery. It keeps everything together: the original download (1-download), the '
+                'decoded program (2-decoded), the files you supply (3-supplied-files), the work folders of each '
+                'rebuild (4-work), the HST files you save in Expert (5-expert-exports) and the reports (6-reports). '
+                'Close the window at any time: open the same folder later and the recovery continues where it '
+                'was. Nothing in it is ever overwritten.',
+    'g_checklist': 'What the project uses from outside the PRG.DAT: logic modules, designs and QuadClient templates, '
+                   'plug-ins and symbols. Available: found in Expert or in your supplied files. Missing: found '
+                   'nowhere. Different version: found, but not the version the project was made with. Not checked: '
+                   'the toolkit cannot tell. Double-click a line for details. Put missing files in the folder '
+                   'named in the list (button Open folder, or Add files), then Check again.',
+    'g_levels': 'Five separate things. Each says only what it says: an intact download does not mean the project '
+                'can be rebuilt, a project Expert accepts is not necessarily the same as the original, and the same '
+                'structure is not the same as a tested installation. Only when the first four are green does the '
+                'window call the project ready for transfer, with Gira\'s own software.',
     'host': 'The IP address of your HomeServer on your own network, for example 192.168.x.y. Only private addresses '
             '(10.x, 172.16-31.x, 192.168.x) are accepted; host names and internet addresses are refused.',
     'port': 'The port Expert uses to transfer projects to the HomeServer. 8000 unless it was changed in the project. '
@@ -332,8 +541,10 @@ INFO = {
              'Expert\'s own Projekte folder, so Expert lists the project at once. Nothing is overwritten.',
     'r_name': 'The name of the new project in Expert: letters, digits, - and _ only.',
     'r_rebuild': 'What to do when the project needs something that is neither in Expert nor in your supplied files '
-                 'folder, for example a custom logic module. "Rebuild" reconstructs it from the program where '
-                 'possible and lists it in the report. "Stop" ends the run so you can supply the files first.',
+                 'folder, for example a custom logic module. "Stop" (the default) ends the run before anything is '
+                 'written, so you can supply the original files first. "Experimental rebuild" reconstructs what it '
+                 'can from the program, which is not the original file, leaves out what it cannot, and lists both '
+                 'in the report; you are asked to confirm it.',
     'k_export': 'The HST you saved in Expert with Transfer -> Save in file (Übertragen -> In Datei speichern).',
     'k_reference': 'What to compare with: the original PRG.DAT of the HomeServer, or another HST. When the two come '
                    'from different Expert versions, objects are compared by their source ID.',
@@ -372,16 +583,88 @@ MEANING = {
                     3: ('error', 'Not supported yet: this input is a research case (work folder: research.json).'),
                     4: ('next', 'Project written. Next, in Expert: open it, click Check (Prüfen), then Transfer '
                                 '(Übertragen) → Save in file (In Datei speichern). Then click "Audit saved HST".'),
-                    5: ('warn', 'Stopped: something the input needs is missing. Put it in the supplied files folder '
-                                'and run again, or choose "rebuild from the input".')},
+                    5: ('warn', 'Stopped before anything was written: the project needs a file that is missing. Put '
+                                'it in the supplied files folder and run again. Only if the original cannot be found: '
+                                'choose the experimental rebuild.')},
+    'physical': {0: ('ok', 'Your test on the installation is recorded in the report.'),
+                 1: ('error', 'The test could not be recorded. See the explanation below.')},
     'convert': {0: ('ok', 'Converted; nothing to review. Next, in Expert 4.13: open the .hs4, check it and export it.'),
                 1: ('error', 'Error; nothing was written. See the messages above.'),
                 2: ('warn', 'Converted, with items to review in the report (NAME-conversion.json).')},
     'compare': {0: ('ok', 'No judged differences found.'),
-                1: ('error', 'Error: a file could not be read. See the messages above.'),
-                2: ('warn', 'Differences found. See the list above and the report.'),
-                3: ('warn', 'Only differences whose effect is unknown were found. See the list above and the report.')},
+                1: ('error', 'A file could not be read; nothing was compared. See the explanation below.'),
+                2: ('warn', 'Differences found: the export is not the same as the reference. Do not transfer it '
+                            'before the differences are understood. The report lists them.'),
+                3: ('warn', 'Only differences whose effect is unknown were found. Treat them as differences until '
+                            'they are understood; the report lists them.')},
 }
+
+
+# Known messages of the tools, explained for someone who does not know the file formats: what happened, and what
+# to do. The tool's own message stays visible under "Details".
+EXPLAIN = [
+    (r'needs --reference', 'The original PRG.DAT was not found next to the decoded folder. Keep the PRG.DAT and the '
+                           'PRG-Decode folder together (as tabs 1 and 2 save them), or use the guided recovery, which '
+                           'keeps them together for you.'),
+    (r'output exists', 'A project with this name already exists in the folder you chose. Nothing was overwritten. '
+                       'Choose another project name or another folder.'),
+    (r'no template|sample project .*:', 'Gira\'s sample project was not found in the Expert folder. Choose the program '
+                                        'folder of HS+FS Experte (the folder that holds experte.exe), or reinstall '
+                                        'Expert from the Gira website.'),
+    (r'has no records\.txt', 'This folder is not a decoded program. Decode the PRG.DAT first (step 2).'),
+    (r'written with --redact', 'This decoded file was made without users and passwords and cannot be rebuilt. '
+                               'Decode the PRG.DAT again, in step 2 of this window.'),
+    (r'fails its integrity checks', 'The program download is damaged or incomplete: its own checksums do not match. '
+                                    'Read the PRG.DAT from the HomeServer again (step 1) and decode the new file.'),
+    (r'RESEARCH CASE|research case', 'This program was compiled by an Expert version whose rules the toolkit has not '
+                                     'measured yet. No project was made, so nothing wrong can be transferred. The '
+                                     'report research.json in the work folder says which version it is.'),
+    (r'CANCELLED: cancelled at the dependency step|policy stop', 'The project needs files that are not in Expert '
+                                                                 'or in your supplied files folder. Nothing was '
+                                                                 'written. Supply them and run again; the list says '
+                                                                 'what is missing and where to put it.'),
+    (r'project name: letters', 'The project name may only contain letters, digits, - and _ (no spaces).'),
+    (r'confirm with --checked', 'Expert\'s Check (Prüfen) must report "No errors found" before the saved file is '
+                                'audited. Correct the errors in Expert first, or ask for help with the report.'),
+    (r'no report\.json in|was not generated in', 'The project has not been generated yet in this work folder. '
+                                                 'Generate it first.'),
+    (r'HST not found', 'The saved HST file was not found. Save it again in Expert (Transfer → Save in file).'),
+    (r'not a valid HST archive', 'This file is not an HST saved by Expert. In Expert use Transfer (Übertragen) → '
+                                 'Save in file (In Datei speichern), and choose that file.'),
+    (r'DecodeError|not valid gzip|pickle|cumulative limit|unexpected extent', 'This file is not a PRG.DAT the toolkit '
+                                                                              'can read, or it is damaged. Use the '
+                                                                              'prg.dat that step 1 downloaded.'),
+    (r'already an \.hs4 project', 'This is already an Expert 4.12/4.13 project (.hs4). Open it in Expert 4.13 '
+                                  'directly; it does not need converting.'),
+    (r'does not match its own signature', 'The project file was changed outside Expert, so Expert would refuse it. '
+                                          'Use a file saved by Expert itself.'),
+    (r'project folder .* not found next to', 'The .hs3 file needs its project folder (same name, without .hs3) next '
+                                             'to it. Copy both together.'),
+    (r'is not an Expert 4\.13 quad folder', 'The QuadClient folder of Expert 4.13 was not found. Start Expert 4.13 '
+                                            'once, so that it creates its folders, and try again.'),
+    (r'Permission denied|PermissionError|Access is denied', 'Windows refused access to a file or folder. Choose a '
+                                                           'folder you can write to (for example in Documents), and '
+                                                           'close Expert if the project is open there.'),
+    (r'No space left|Errno 28', 'The disk is full. Free some space and try again.'),
+    (r'timed out|[Tt]imeout|Connection ?Refused|ConnectionRefused|ConnectionReset|unreachable|No route', 'The HomeServer did not answer. Check its IP address and '
+                                                           'port, that it is switched on, and that this computer is '
+                                                           'on the same network.'),
+    (r'login niet bevestigd|login not confirmed|HTTP Error 401|Antwoordhandtekening ongeldig|HTTP-aanvraag niet aanvaard', 'The HomeServer did not accept the login. Check the '
+                                                                 'username and password: use an Expert user with the '
+                                                                 'right to transfer projects.'),
+    (r'valid local IPv4|Explicit local connection', 'Enter the HomeServer\'s address on your own network, for example '
+                                                    '192.168.x.y, and its Expert port (normally 8000).'),
+]
+
+
+def explain(lines):
+    """Plain-language explanations of the known messages in a tool's output, most specific first, without repeats."""
+    text = '\n'.join(lines)
+    found = []
+    for pattern, sentence in EXPLAIN:
+        if re.search(pattern, text) and sentence not in found:
+            found.append(sentence)
+    return found
 
 
 def outcome(tool, code):
@@ -445,9 +728,41 @@ def run_self_test():
         checks.append(('dependency list of a program that needs nothing from outside; nothing written',
                        counts == {} and 'Nothing' in text and sorted(p.name for p in t.iterdir()) ==
                        sorted(['a44.hst', 'b413.hst', 'prg.dat', 'r.json', 'r-2.json', 'pf', 'syn.dat'])))
+        checks.append(('the panel summary is read again for another file (no stale result)',
+                       project_info(t / 'syn.dat')['counts'] == info['counts']))
         checks.append(('projects in Documents, the QuadClient folder in Public Documents',
                        documents_folder('4.4', 'Projekte', env, t) == t / 'Documents/Gira/HS+FS Experte 4.4/Projekte'
                        and documents_folder('4.13', 'quad', env) == t / 'pub/Documents/Gira/HS+FS Experte 4.13/quad'))
+        pe = t / 'pf' / 'Gira' / 'Expert-renamed'
+        pe.mkdir()
+        (pe / 'experte.exe').write_bytes(b'MZ' + b'\0' * 64 + b'\xbd\x04\xef\xfe' +
+                                         struct.pack('<IIII', 0x10000, (4 << 16) | 13, 1044, 0) + b'\0' * 32)
+        checks.append(('Expert version read from experte.exe itself, whatever its folder is called; a folder without '
+                       'a version resource falls back to its name',
+                       exe_version(pe / 'experte.exe') == '4.13.0.1044' and expert_version(pe) == '4.13'
+                       and expert_version(exe44) == '4.4' and exe_version(t / 'prg.dat') is None))
+        onedrive = t / 'OneDrive' / 'Documenten'
+        known = {'Documents': onedrive, 'PublicDocuments': t / 'Openbaar'}.get
+        checks.append(('Documents where Windows says it is, also when moved to OneDrive; Public Documents likewise',
+                       documents_folder('4.4', 'Projekte', env, known=known) == onedrive / 'Gira/HS+FS Experte 4.4/Projekte'
+                       and documents_folder('4.13', 'quad', env, known=known) == t / 'Openbaar/Gira/HS+FS Experte 4.13/quad'
+                       and documents_folder('4.4', 'Projekte', {}, known=lambda n: None, home=None).parts[-4:] ==
+                       ('Documents', 'Gira', 'HS+FS Experte 4.4', 'Projekte')))
+        dl = t / 'HS-Recovery-1' / 'prg'
+        dl.mkdir(parents=True)
+        (dl / 'prg.dat').write_bytes((t / 'syn.dat').read_bytes())
+        (dl / 'version.dat').write_bytes(b'145\r\n')
+        dec = dl / 'PRG-Decode-1'
+        dec.mkdir()
+        import hashlib as _h
+        (dec / 'projection.json').write_text(json.dumps({'source': {'sha256': _h.sha256(
+            (t / 'syn.dat').read_bytes()).hexdigest()}}))
+        checks.append(('firmware of a PRG.DAT from the VERSION.DAT saved next to it: a 4.13 HST against it compares '
+                       'by source ID', firmware(dl / 'prg.dat') == '145' and across_versions(h413, dl / 'prg.dat')))
+        checks.append(('the original PRG.DAT of a decoded folder is found by its SHA-256 next to it; none elsewhere',
+                       original_download(dec / 'projection.json') == dl / 'prg.dat'
+                       and original_download(dl / 'prg.dat') == dl / 'prg.dat'
+                       and original_download(t / 'r.json') is None))
     n = len(python('x'))                                # index of the tool's first own argument
     cmd = reconstruct_command('in.json', 'P', 'Recovered', 'W', expert='E', supplied='S', rebuild=False)
     checks.append(('reconstruction command: isolated, unbuffered Python, the given folders, no console question, '
@@ -483,6 +798,13 @@ def run_self_test():
                    and downloaded_prg(['x', 'Verified download: /d/prg/prg.dat', 'SHA-256: 0']) == '/d/prg/prg.dat'
                    and downloaded_prg(['Stopped: x']) is None
                    and check_upload_command('a.hst', 'E')[n:] == ['--expert', 'E', '--check', 'a.hst']))
+    checks.append(('known messages explained in plain words (what happened, what to do); unknown ones are not',
+                   explain(['ERROR: output exists: P/R.hs3'])[0].startswith('A project with this name')
+                   and 'PRG.DAT' in explain(['ERROR: a decoded folder as input needs --reference (x)'])[0]
+                   and explain(['Stopped: TimeoutError'])[0].startswith('The HomeServer did not answer')
+                   and explain(['Stopped: Geen geldig admin-init XML; login niet bevestigd.'])[0].startswith(
+                       'The HomeServer did not accept the login')
+                   and explain(['all fine']) == []))
     checks.append(('every tool script exists',
                    all(p.is_file() for p in (EXTRACT, DECODE, RECONSTRUCT, AUDIT, UPLOAD, CONVERT))))
     checks.append(('exit codes explained; unknown codes and a stop by the user too',

@@ -10,15 +10,16 @@ The recovery window is the easiest way to use the toolkit. It is optional: every
 1. **Download.** [Download the repository ZIP](https://github.com/Naardje/Reverse_Engineering_Gira_Projects/archive/refs/heads/main.zip) and extract it into a folder you can write to, for example `Documents\Gira-Recovery`. Keep the folder layout as it is.
 2. **Install Python.** Install Python 3.8 or newer from [python.org](https://www.python.org/downloads/). The standard installer includes everything the window needs (tkinter); no other packages are needed.
 3. **Start.** Double-click `Gira-Recovery.bat` in the extracted folder. On Linux or macOS, run `python3 gui/recovery_gui.py` (on Linux, install `python3-tk` first).
-4. **Work through the tabs, from left to right:**
-   - **1 · Extract** reads the PRG.DAT from your HomeServer (read only).
-   - **2 · Decode** turns it into a readable JSON. The panel on the right then shows what the project contains and which Expert version it needs, with a link to Gira's download page.
-   - **3 · Reconstruct** rebuilds an editable project. It needs Gira's HS/FS Expert, a free download from Gira. Then open the project in Expert, click *Check* (*Prüfen*), save it to a file (*Übertragen → In Datei speichern*), and click **2. Audit saved HST…**.
-   - **4 · Compare** compares any export with the original.
-   - **5 · Upload** puts an HST on the HomeServer. It is experimental; for production transfers use Gira's own software.
-   - **6 · Convert HS3 → HS4** turns an `.hs3` project of an older Expert 4.x into an Expert 4.13 project.
+4. **Click "New recovery…"** on the *Guided recovery* page. The window then leads you step by step, and always says what to do next:
+   - choose the PRG.DAT you have, or read it from your HomeServer (read only);
+   - the window decodes it and checks what the project needs from outside (logic modules, designs, QuadClient parts). Missing files are listed with where to put them;
+   - the window rebuilds an editable project. This needs Gira's HS/FS Expert, a free download from Gira; the window names the version;
+   - you open the project in Expert, click *Check* (*Prüfen*) and save it to a file (*Übertragen → In Datei speichern*); the window audits that file against the original;
+   - only when Expert accepted it and the audit passed does the window call the project ready for transfer, with Gira's own software.
 
-Every field has an **ⓘ** button that explains it. Fields marked *(optional)* may stay empty. Only tabs 1 and 5 contact the HomeServer, and only after you type a confirmation. More: [recovery window](gui/README.md).
+   Everything is kept in one recovery folder. Close the window at any time; it continues where you left off. If an input changes, only the steps after it run again.
+
+Every field has an **ⓘ** button that explains it. The tools' own output is behind **Show details**. The page *Advanced tools* has the six steps as separate tabs (1 Extract, 2 Decode, 3 Reconstruct, 4 Compare, 5 Upload (experimental), 6 Convert HS3 → HS4) for those who know what they need; the window opens on the page you used last. Only tabs 1 and 5 contact the HomeServer, and only after you type a confirmation. The experimental upload is not part of the guided recovery. More: [recovery window](gui/README.md).
 
 ## Recovery roadmap
 
@@ -52,7 +53,7 @@ HomeServer
 | 05 | [HST upload](05-transfer/) | Experimental v0.1.0 — puts an Expert 4.4 HST on the HomeServer, as HS Transfer does, after an offline check and a backup; tested only against a simulated HomeServer, not yet on a device |
 | 06 | [HS3 → HS4 converter](06-conversion/) | Experimental v0.1.0 — converts an Expert 4.x project (`.hs3`) into an Expert 4.13 project (`.hs4`) offline, with rules measured with Expert 4.13 on the Expert 4.4 vendor sample; other 4.x versions are converted with the same rules but not verified; the QuadClient part is not yet compiled under Wine |
 
-The [recovery window](gui/README.md) (`Gira-Recovery.bat`) is optional and offers all six steps in numbered tabs.
+The [recovery window](gui/README.md) (`Gira-Recovery.bat`) is optional. It has a guided recovery that runs steps 01 to 04 in order in one recovery folder, and all six steps as separate tabs.
 
 ### Result so far
 

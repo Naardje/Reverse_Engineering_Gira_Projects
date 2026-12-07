@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Gira HomeServer Recovery: one window with a numbered tab per step of the toolkit, 1 to 6. Steps 02, 03, 04 and
-06 run the same command lines as the READMEs describe; steps 01 and 05, which talk to a HomeServer, are called in a
-thread so that the password goes from the masked field to the tool directly, and they ask the same typed
-confirmations as on the console. The window has no logic of its own (see gui_core.py).
+"""Gira HomeServer Recovery. "Guided recovery" leads through the whole recovery in one workspace folder, one step at
+a time, and remembers what is done (workspace.py). "Advanced tools" has a numbered tab per step of the toolkit, 1 to
+6. Steps 02, 03, 04 and 06 run the same command lines as the READMEs describe; steps 01 and 05, which talk to a
+HomeServer, are called in a thread so that the password goes from the masked field to the tool directly, and they
+ask the same typed confirmations as on the console. The window has no recovery logic of its own (see gui_core.py).
 
   Double-click Gira-Recovery.bat, or: python3 recovery_gui.py      (--self-test runs the offline tests)
 """
 import os
 import pathlib
+import json
 import queue
 import subprocess
 import sys
@@ -16,8 +18,17 @@ import threading
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import gui_core as core  # noqa: E402
+import workspace as wsm  # noqa: E402
 
 COLOURS = {'ok': '#1b7a1b', 'next': '#1f4e9c', 'warn': '#a05a00', 'error': '#b00020', 'busy': '#333333'}
+# how each step state of the guided recovery is shown: (mark, colour level, words)
+STATE = {'passed': ('✔', 'ok', 'done'), 'waiting': ('✔', 'ok', 'project written'), 'accepted': ('✔', 'warn',
+         'experimental rebuild chosen'), 'not started': ('○', 'busy', 'to do'), 'locked': ('·', 'busy', 'later'),
+         'outdated': ('↻', 'warn', 'input changed: run again'), 'needs_choice': ('!', 'warn', 'parts missing'),
+         'cancelled': ('!', 'warn', 'stopped: part missing'), 'stopped': ('■', 'warn', 'stopped by you'),
+         'failed': ('✖', 'error', 'failed'), 'needs_review': ('!', 'error', 'differences found'),
+         'research': ('✖', 'error', 'not supported yet'), 'running': ('…', 'busy', 'running')}
+LEVEL = {'passed': ('✔', 'ok'), 'failed': ('✖', 'error'), 'needs_review': ('!', 'error'), 'not yet': ('○', 'busy')}
 
 
 def open_folder(path):
@@ -26,7 +37,12 @@ def open_folder(path):
     if os.name == 'nt':
         os.startfile(str(p))                            # noqa: the user's own folder in Explorer
     else:
-        subprocess.Popen(['xdg-open', str(p)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        opener = 'open' if sys.platform == 'darwin' else 'xdg-open'
+        try:
+            subprocess.Popen([opener, str(p)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            from tkinter import messagebox
+            messagebox.showinfo('Gira HomeServer Recovery', 'The folder is:\n%s' % p)
 
 
 class App:
@@ -38,9 +54,16 @@ class App:
         root.title('Gira HomeServer Recovery')
         root.minsize(980, 620)
         self.proc, self.lines, self.buttons, self.busy, self.output = None, queue.Queue(), [], False, []
-        self.info_queue, self.info_for = queue.Queue(), None
-        top = ttk.Frame(root)
-        top.pack(fill='x', padx=8, pady=(8, 4))
+        self.info_queue, self.info_for, self.info_gen, self.info_polling = queue.Queue(), None, 0, False
+        self.ws, self.then, self.extract_for_ws = None, None, False
+        self.modes = ttk.Notebook(root)
+        self.modes.pack(fill='both', expand=True, padx=8, pady=(8, 4))
+        guided = ttk.Frame(self.modes, padding=8)
+        advanced = ttk.Frame(self.modes, padding=(0, 6, 0, 0))
+        self.modes.add(guided, text='Guided recovery')
+        self.modes.add(advanced, text='Advanced tools')
+        top = ttk.Frame(advanced)
+        top.pack(fill='x')
         self.book = book = ttk.Notebook(top)
         book.pack(side='left', fill='both', expand=True)
         self.project_panel(top)
@@ -50,23 +73,48 @@ class App:
         self.compare_tab(book)
         self.upload_tab(book)
         self.convert_tab(book)
+        self.guided_view(guided)
 
         bottom = ttk.Frame(root)
-        bottom.pack(fill='both', expand=True, padx=8, pady=(0, 8))
+        bottom.pack(fill='x', padx=8, pady=(0, 8))
         bar = ttk.Frame(bottom)
         bar.pack(fill='x')
         self.progress = ttk.Progressbar(bar, mode='determinate')
         self.progress.pack(side='left', fill='x', expand=True)
         self.stop_button = ttk.Button(bar, text='Stop', command=self.stop, state='disabled')
         self.stop_button.pack(side='left', padx=(6, 0))
-        self.status = tk.Label(bottom, text='Ready. Fields marked (optional) may stay empty; all others are needed.', anchor='w', justify='left', wraplength=1000)
-        self.status.pack(fill='x', pady=4)
-        self.log = tk.Text(bottom, height=14, wrap='word', state='disabled')
-        scroll = ttk.Scrollbar(bottom, command=self.log.yview)
+        self.status = tk.Label(bottom, text='Ready. Start with "Guided recovery". In the advanced tools, fields marked '
+                               '(optional) may stay empty; all others are needed.', anchor='w', justify='left',
+                               wraplength=1000)
+        self.status.pack(fill='x', pady=(4, 0))
+        self.explanation = tk.Label(bottom, text='', anchor='w', justify='left', wraplength=1000, fg='#333333')
+        self.explanation.pack(fill='x')
+        self.details_button = ttk.Button(bottom, text='Show details ▸', command=self.toggle_details)
+        self.details_button.pack(anchor='w', pady=(2, 0))
+        self.details = ttk.Frame(bottom)
+        self.log = tk.Text(self.details, height=12, wrap='word', state='disabled')
+        scroll = ttk.Scrollbar(self.details, command=self.log.yview)
         self.log.configure(yscrollcommand=scroll.set)
         scroll.pack(side='right', fill='y')
         self.log.pack(fill='both', expand=True)
         root.protocol('WM_DELETE_WINDOW', self.close)
+        last = core.last_workspace()
+        if last:
+            self.open_workspace(last, quiet=True)
+        self.refresh()
+        if core.last_page() == 'advanced':           # the page you used last: guided recovery or the six tabs
+            self.modes.select(1)
+        self.modes.bind('<<NotebookTabChanged>>', lambda e: core.remember(
+            page='advanced' if self.modes.index('current') == 1 else 'guided'))
+
+    def toggle_details(self):
+        """The tools' own output (technical) is behind this button; the status lines above say what it means."""
+        if self.details.winfo_manager():
+            self.details.pack_forget()
+            self.details_button.configure(text='Show details ▸')
+        else:
+            self.details.pack(fill='both', expand=True, pady=(4, 0))
+            self.details_button.configure(text='Hide details ▾')
 
     def close(self):
         from tkinter import messagebox
@@ -78,6 +126,457 @@ class App:
             if self.proc and self.proc.poll() is None:
                 self.proc.terminate()
         self.root.destroy()
+
+
+    # ---- guided recovery
+    def guided_view(self, f):
+        tk, ttk = self.tk, self.ttk
+        head = ttk.Frame(f)
+        head.pack(fill='x')
+        ttk.Label(head, text='Recovery folder').pack(side='left')
+        self.g_folder = tk.StringVar(value='No recovery folder open. Start a new recovery, or open one to continue.')
+        ttk.Label(head, textvariable=self.g_folder, foreground='#1f4e9c').pack(side='left', padx=(8, 8))
+        self.info_button(head, 'g_folder', 'Recovery folder')
+        for text, cmd in (('Open folder', lambda: self.ws and open_folder(self.ws.folder)),
+                          ('Continue a recovery…', self.choose_workspace), ('New recovery…', self.new_workspace)):
+            b = ttk.Button(head, text=text, command=cmd)
+            b.pack(side='right', padx=(6, 0))
+            self.buttons.append(b)
+
+        body = ttk.Frame(f)
+        body.pack(fill='both', expand=True, pady=(8, 0))
+        left = ttk.Frame(body)
+        left.pack(side='left', fill='y')
+        steps = ttk.LabelFrame(left, text='Steps', padding=8)
+        steps.pack(fill='x')
+        self.g_steps = {}
+        for i, step in enumerate(wsm.STEPS, 1):
+            lab = tk.Label(steps, text='', anchor='w', justify='left', width=42)
+            lab.pack(fill='x', pady=1)
+            self.g_steps[step] = (i, lab)
+        levels = ttk.LabelFrame(left, text='What has been shown', padding=8)
+        levels.pack(fill='x', pady=(8, 0))
+        self.g_levels = {}
+        for key, label, meaning in wsm.LEVELS:
+            line = ttk.Frame(levels)
+            line.pack(fill='x', pady=1)
+            lab = tk.Label(line, text='', anchor='w', width=31)
+            lab.pack(side='left')
+            ttk.Button(line, text='ⓘ', width=3, command=lambda t=label, m=meaning: self.message(t, m)).pack(side='left')
+            self.g_levels[key] = lab
+        self.info_button(levels, 'g_levels', 'What has been shown')
+
+        right = ttk.Frame(body)
+        right.pack(side='left', fill='both', expand=True, padx=(10, 0))
+        nxt = ttk.LabelFrame(right, text='Next step', padding=8)
+        nxt.pack(fill='x')
+        self.g_title = tk.Label(nxt, text='', anchor='w', font=('TkDefaultFont', 11, 'bold'))
+        self.g_title.pack(fill='x')
+        self.g_text = tk.Label(nxt, text='', anchor='w', justify='left', wraplength=600)
+        self.g_text.pack(fill='x', pady=(2, 6))
+        self.g_actions = ttk.Frame(nxt)
+        self.g_actions.pack(fill='x')
+
+        sets = ttk.LabelFrame(right, text='Settings', padding=8)
+        sets.pack(fill='x', pady=(8, 0))
+        sets.columnconfigure(1, weight=1)
+        self.g_expert, self.g_out, self.g_name = tk.StringVar(), tk.StringVar(), tk.StringVar()
+        self.g_expert_note = tk.StringVar()
+        self.row(sets, 'Gira Expert folder', self.g_expert, 'folder', 0, info='r_expert')
+        ttk.Label(sets, textvariable=self.g_expert_note, foreground='#1f4e9c').grid(row=1, column=1, columnspan=4,
+                                                                                  sticky='w')
+        self.row(sets, 'Save project in', self.g_out, 'folder', 2, info='r_out')
+        self.field(sets, 'Project name', self.g_name, 3, info='r_name')
+        for var, key in ((self.g_expert, 'expert'), (self.g_out, 'out'), (self.g_name, 'name')):
+            var.trace_add('write', lambda *_, v=var, k=key: self.setting_changed(k, v))
+
+        deps = ttk.LabelFrame(right, text='What the project needs', padding=8)
+        deps.pack(fill='both', expand=True, pady=(8, 0))
+        cols = ('status', 'part', 'name')
+        self.g_tree = ttk.Treeview(deps, columns=cols, show='headings', height=5)
+        for c, w in zip(cols, (130, 220, 280)):
+            self.g_tree.heading(c, text=c.capitalize())
+            self.g_tree.column(c, width=w, stretch=c == 'name')
+        for group, level in (('missing', 'error'), ('incompatible', 'warn'), ('uncertain', 'busy'),
+                             ('available', 'ok')):
+            self.g_tree.tag_configure(group, foreground=COLOURS[level])
+        self.g_tree.bind('<Double-1>', lambda e: self.dependency_details())
+        sb = ttk.Scrollbar(deps, command=self.g_tree.yview)
+        self.g_tree.configure(yscrollcommand=sb.set)
+        bar = ttk.Frame(deps)
+        bar.pack(side='bottom', fill='x', pady=(6, 0))
+        sb.pack(side='right', fill='y')
+        self.g_tree.pack(fill='both', expand=True)
+        for text, cmd in (('Open folder', self.open_supplied), ('Add files…', self.add_files),
+                          ('Check again', self.check_dependencies), ('Experimental rebuild…', self.experimental)):
+            b = ttk.Button(bar, text=text, command=cmd)
+            b.pack(side='left', padx=(0, 6))
+            self.buttons.append(b)
+        self.info_button(bar, 'g_checklist', 'What the project needs')
+        self.g_summary = ttk.Label(bar, text='')
+        self.g_summary.pack(side='left', padx=(10, 0))
+
+    def message(self, title, text):
+        from tkinter import messagebox
+        messagebox.showinfo(title, text, parent=self.root)
+
+    def new_workspace(self):
+        from tkinter import filedialog
+        suggestion = core.default_workspace()
+        parent = filedialog.askdirectory(title='Where to keep the new recovery folder',
+                                         initialdir=str(suggestion.parent if suggestion.parent.is_dir()
+                                                        else pathlib.Path.home()))
+        if not parent:
+            return
+        folder = core.new_path(pathlib.Path(parent) / suggestion.name)
+        self.open_workspace(folder)
+
+    def choose_workspace(self):
+        from tkinter import filedialog
+        start = core.last_workspace() or core.default_workspace().parent
+        folder = filedialog.askdirectory(title='The recovery folder to continue (it holds workspace.json)',
+                                         initialdir=str(start if pathlib.Path(start).is_dir() else pathlib.Path.home()))
+        if not folder:
+            return
+        if not wsm.Workspace.is_workspace(folder):
+            self.error('This folder is not a recovery folder (there is no workspace.json in it).\n\nChoose the '
+                       'folder made with "New recovery…", for example Documents\\Gira-Recovery\\Recovery-<date>.')
+            return
+        self.open_workspace(folder)
+
+    def open_workspace(self, folder, quiet=False):
+        try:
+            self.ws = wsm.Workspace(folder)
+        except (ValueError, OSError) as exc:
+            if not quiet:
+                self.error('This recovery folder cannot be opened.\n\n%s' % exc)
+            return
+        core.remember_workspace(self.ws.folder)
+        s = self.ws.settings
+        if not s['expert']:
+            found = core.default_expert()
+            if found:
+                s['expert'] = str(found)
+        if not s['out'] and core.expert_version(s['expert']):
+            s['out'] = str(core.documents_folder(core.expert_version(s['expert']), 'Projekte'))
+        self.ws.save()
+        self.loading = True
+        self.g_expert.set(s['expert'])
+        self.g_out.set(s['out'])
+        self.g_name.set(s['name'])
+        self.loading = False
+        self.g_folder.set(str(self.ws.folder))
+        self.refresh()
+
+    def setting_changed(self, key, var):
+        if not self.ws or getattr(self, 'loading', False):
+            return
+        value = var.get().strip()
+        if self.ws.settings.get(key) != value:
+            self.ws.set(**{key: value})
+            if key == 'expert' and core.expert_version(value) and not self.g_out.get().strip():
+                self.g_out.set(str(core.documents_folder(core.expert_version(value), 'Projekte')))
+            self.refresh()
+
+    def refresh(self):
+        """Show the workspace's state: steps, levels, the next step with its buttons, the checklist."""
+        if not hasattr(self, 'g_steps'):
+            return
+        for w in self.g_actions.winfo_children():
+            w.destroy()
+        ws = self.ws
+        if ws is None:
+            for step, (i, lab) in self.g_steps.items():
+                lab.configure(text='○  %d  %s' % (i, wsm.TITLES[step]), fg=COLOURS['busy'])
+            for key, lab in self.g_levels.items():
+                lab.configure(text='○  ' + dict((k, l) for k, l, _ in wsm.LEVELS)[key], fg=COLOURS['busy'])
+            self.g_title.configure(text='Start a recovery')
+            self.g_text.configure(text='A recovery keeps everything in one folder and remembers each step, so you can '
+                                       'close the window and continue later. Click "New recovery…" to start, or '
+                                       '"Continue a recovery…" to open one you started before.')
+            self.action('New recovery…', self.new_workspace)
+            self.action('Continue a recovery…', self.choose_workspace)
+            return
+        states = ws.states()
+        for step, (i, lab) in self.g_steps.items():
+            mark, level, words = STATE.get(states[step], ('?', 'busy', states[step]))
+            lab.configure(text='%s  %d  %s — %s' % (mark, i, wsm.TITLES[step], words), fg=COLOURS[level])
+        for key, label, status, _ in ws.levels():
+            mark, level = LEVEL.get(status, ('?', 'busy'))
+            self.g_levels[key].configure(text='%s  %s' % (mark, label), fg=COLOURS[level])
+        v = core.expert_version(self.g_expert.get().strip())
+        needed = ws.needed_expert() if states['decode'] == 'passed' else None
+        self.g_expert_note.set(
+            'No Expert program in this folder (experte.exe is missing). Expert can be downloaded from the Gira website.'
+            if self.g_expert.get().strip() and not v else
+            'Expert %s found; this project was made with Expert %s. Use Expert %s if you can.' % (v, needed, needed)
+            if v and needed and v != needed else 'Expert %s found.' % v if v else
+            'Choose the program folder of HS/FS Expert. Expert can be downloaded from the Gira website.')
+        self.show_checklist()
+        step, title, text = ws.next_step()
+        self.g_title.configure(text=title)
+        self.g_text.configure(text=text)
+        msg = ws.data['steps'].get(step, {}).get('message') if step else ''
+        if msg and states.get(step) not in ('passed', 'waiting'):
+            self.g_text.configure(text=text + '\n\n' + msg)
+        if step == 'download':
+            self.action('Use a PRG.DAT I have…', self.choose_download)
+            self.action('Read it from the HomeServer…', self.read_from_homeserver)
+        elif step == 'decode':
+            self.action('Decode', self.guided_decode)
+        elif step == 'dependencies':
+            if core.expert_version(self.g_expert.get().strip()):
+                self.action('Check what the project needs' if states[step] != 'needs_choice' else 'Check again',
+                            self.check_dependencies)
+            else:
+                self.action('Choose the Expert folder…', lambda: self.browse(self.g_expert, 'folder'))
+                if needed:
+                    self.action('Download Expert %s from the Gira website' % needed,
+                                lambda: __import__('webbrowser').open(core.GIRA_DOWNLOADS))
+        elif step == 'reconstruct':
+            self.action('Rebuild the project', self.guided_reconstruct)
+            if states[step] == 'cancelled':
+                self.action('Check again', self.check_dependencies)
+        elif step == 'audit':
+            r = ws.out('reconstruct')
+            self.action('Open the project folder', lambda: open_folder(r.get('out') or ws.folder))
+            self.action('Audit saved HST…', self.guided_audit)
+            if states[step] in ('needs_review', 'failed'):
+                self.action('Open the reports', lambda: open_folder(ws.dir('reports')))
+                self.action('Rebuild again', self.guided_reconstruct)
+        elif step == 'physical':
+            self.action('Record the test…', self.guided_physical)
+            self.action('Open the exports folder', lambda: open_folder(ws.dir('exports')))
+        else:
+            self.action('Open the recovery folder', lambda: open_folder(ws.folder))
+
+    def action(self, text, command):
+        b = self.ttk.Button(self.g_actions, text=text, command=command)
+        b.pack(side='left', padx=(0, 6))
+        if self.busy:
+            b.configure(state='disabled')
+        return b
+
+    def show_checklist(self):
+        self.g_tree.delete(*self.g_tree.get_children())
+        rows = self.ws.out('dependencies').get('items', []) if self.ws else []
+        state = self.ws.state('dependencies') if self.ws else None
+        order = {'missing': 0, 'incompatible': 1, 'uncertain': 2, 'available': 3}
+        for n, r in sorted(enumerate(rows), key=lambda x: (order[x[1]['group']], x[0])):
+            self.g_tree.insert('', 'end', iid=str(n), tags=(r['group'],),
+                               values=(wsm.GROUP_TEXT[r['group']], '%s %s' % (r['kind'], r['id']),
+                                       r['name'] + (' (version %s)' % r['version'] if r['version'] else '')))
+        counts = {}
+        for r in rows:
+            counts[r['group']] = counts.get(r['group'], 0) + 1
+        text = ', '.join('%d %s' % (counts[g], wsm.GROUP_TEXT[g].lower()) for g in order if counts.get(g))
+        if state == 'outdated':
+            text = 'Outdated: something changed. Click Check again.'
+        elif not rows and state == 'passed':
+            text = 'Nothing is needed from outside.'
+        elif not rows:
+            text = 'Not checked yet.'
+        self.g_summary.configure(text=text)
+
+    def selected_row(self):
+        sel = self.g_tree.selection()
+        rows = self.ws.out('dependencies').get('items', []) if self.ws else []
+        return rows[int(sel[0])] if sel and int(sel[0]) < len(rows) else None
+
+    def dependency_details(self):
+        r = self.selected_row()
+        if not r:
+            return
+        lines = ['%s %s%s' % (r['kind'], r['id'], ' "%s"' % r['name'] if r['name'] else ''),
+                 'Status: %s' % wsm.GROUP_TEXT[r['group']]]
+        if r['found_at']:
+            lines.append('Found at: %s' % r['found_at'])
+        if r['why']:
+            lines.append('Why it is needed: %s' % r['why'])
+        if r['group'] != 'available':
+            if r['place_in']:
+                lines.append('Put the file in: %s' % r['place_in'])
+            lines.append('Without it: %s' % (r['without_it'] or 'not known'))
+        if r['detail']:
+            lines += ['', r['detail']]
+        self.text_window('What the project needs', '\n'.join(lines))
+
+    def need_ws(self):
+        if self.ws is None:
+            self.error('Start a new recovery or continue one first (buttons at the top).')
+            return False
+        return True
+
+    def open_supplied(self):
+        if self.need_ws():
+            r = self.selected_row()
+            folder = pathlib.Path(r['place_in']) if r and r['place_in'] else self.ws.dir('dependencies')
+            open_folder(folder)
+
+    def add_files(self):
+        """Copy files you supply into the supplied files folder: into the folder of the selected line, else by type
+        (.hsl to hsl). Nothing is overwritten; then the check runs again."""
+        from tkinter import filedialog
+        import shutil
+        if not self.need_ws():
+            return
+        r = self.selected_row()
+        files = filedialog.askopenfilenames(title='Files to supply (logic modules .hsl, designs, QuadClient parts)')
+        if not files:
+            return
+        root = self.ws.dir('dependencies')
+        copied, unsure = [], []
+        for f in files:
+            f = pathlib.Path(f)
+            if r and r['place_in']:
+                target = pathlib.Path(r['place_in'])
+            elif f.suffix.lower() == '.hsl':
+                target = root / 'hsl'
+            else:
+                unsure.append(f.name)
+                continue
+            target.mkdir(parents=True, exist_ok=True)
+            dest = core.new_path(target / f.name)
+            shutil.copyfile(str(f), str(dest))
+            copied.append(dest.name)
+        if unsure:
+            self.error('Not copied, because it is not clear where they belong:\n%s\n\nSelect the line of the missing '
+                       'part in the list first, then click "Add files…" again; or put them in the right subfolder '
+                       'yourself (button "Open folder").' % '\n'.join(unsure))
+        if copied:
+            self.check_dependencies()
+
+    def choose_download(self):
+        from tkinter import filedialog
+        if not self.need_ws():
+            return
+        f = filedialog.askopenfilename(title='The PRG.DAT downloaded from your HomeServer',
+                                       filetypes=[('PRG.DAT', '*.dat *.DAT'), ('HST saved by Expert', '*.hst'),
+                                                  ('All', '*')])
+        if f:
+            try:
+                self.ws.set_download(f)
+            except (OSError, ValueError) as exc:
+                self.error('The file could not be copied into the recovery folder.\n\n%s' % exc)
+            self.refresh()
+
+    def read_from_homeserver(self):
+        """Step 01 has its own tab (address, user, password, typed confirmation); its download goes into this
+        recovery and the guided recovery continues after it."""
+        if not self.need_ws():
+            return
+        self.e_folder.set(str(self.ws.extract_folder()))
+        self.extract_for_ws = True
+        self.modes.select(1)
+        self.book.select(0)
+        self.set_status('next', 'Fill in the HomeServer\'s address, user and password, and click "Read PRG.DAT". '
+                                'The download goes into the recovery folder; then go back to "Guided recovery".')
+
+    def guided_decode(self):
+        if not self.need_ws():
+            return
+        cmd = self.ws.plan_decode()
+        if cmd is None:                                 # an HST: step 03 reads it directly
+            self.ws.use_hst()
+            self.refresh()
+            return
+        self.run('decode', cmd, then=lambda code: self.ws.finish_decode(code, self.output))
+
+    def check_dependencies(self):
+        """Read-only check, in the background (a large program takes a few seconds)."""
+        if not self.need_ws():
+            return
+        if self.ws.state('decode') != 'passed':
+            self.error('Decode the program first.')
+            return
+        box = {}
+        ws = self.ws
+
+        def work():
+            try:
+                ws.checklist()
+            except Exception as exc:                    # shown in plain words below
+                box['error'] = str(exc)
+        t = threading.Thread(target=work, daemon=True)
+        t.start()
+        self.set_status('busy', 'Checking what the project needs…')
+
+        def wait():
+            if t.is_alive():
+                self.root.after(150, wait)
+                return
+            if 'error' in box:
+                self.set_status('error', 'The check could not run: %s' % box['error'])
+            else:
+                n = len(ws.open_items())
+                self.set_status('warn' if n else 'ok', '%d part(s) missing or in another version.' % n if n else
+                                'Everything the project needs was found.')
+            self.refresh()
+        wait()
+
+    def experimental(self):
+        from tkinter import messagebox
+        if not self.need_ws():
+            return
+        if self.ws.state('dependencies') == 'outdated':
+            self.error('Something changed since the last check. Click "Check again" first.')
+            return
+        if not self.ws.open_items():
+            self.message('Experimental rebuild', 'Nothing is missing, so nothing needs to be rebuilt.')
+            return
+        if messagebox.askyesno('Experimental rebuild', self.ws.consent_text(), icon='warning', default='no',
+                               parent=self.root):
+            self.ws.give_consent()
+            self.set_status('warn', 'Experimental rebuild chosen for the parts listed. The report will name each one.')
+        self.refresh()
+
+    def guided_reconstruct(self):
+        if not self.need_ws():
+            return
+        try:
+            cmd, ctx = self.ws.plan_reconstruct()
+        except (ValueError, OSError) as exc:
+            self.error(str(exc))
+            return
+        self.run('reconstruct', cmd, then=lambda code: self.ws.finish_reconstruct(code, self.output, ctx))
+
+    def guided_audit(self):
+        from tkinter import filedialog, messagebox
+        if not self.need_ws():
+            return
+        hst = filedialog.askopenfilename(title='The HST you saved in Expert (Transfer → Save in file)',
+                                         initialdir=str(self.ws.dir('exports')), filetypes=[('HST', '*.hst')])
+        if not hst:
+            return
+        checked = messagebox.askyesno('Expert check', 'Did Check (Prüfen) in Expert report "No errors found" (Keine '
+                                      'Fehler gefunden) for this project?', parent=self.root)
+        try:
+            cmd = self.ws.plan_audit(hst, checked)
+        except (ValueError, OSError) as exc:
+            self.error(str(exc))
+            return
+        self.run('reconstruct', cmd, then=lambda code: self.ws.finish_audit(code, self.output))
+
+    def guided_physical(self):
+        from tkinter import simpledialog
+        if not self.need_ws():
+            return
+        text = simpledialog.askstring('Test on the HomeServer', 'After transferring the project with Gira\'s software, '
+                                      'what did you test, and did it work? For example: "lights, blinds and scenes '
+                                      'of every room switched; visualisation and logic checked; all OK".',
+                                      parent=self.root)
+        if not text:
+            return
+        try:
+            cmd = self.ws.plan_physical(text)
+        except ValueError as exc:
+            self.error(str(exc))
+            return
+        self.run('physical', cmd, then=lambda code: self.ws.finish_physical(code, self.output))
+
+    def error(self, text):
+        from tkinter import messagebox
+        messagebox.showerror('Gira HomeServer Recovery', text, parent=self.root)
 
     # ---- form helpers
     def info_button(self, parent, key, title, **grid):
@@ -213,7 +712,7 @@ class App:
         self.r_out = tk.StringVar(value=self.text(core.documents_folder(
             core.expert_version(self.r_expert.get()) or '4.4', 'Projekte')))
         self.auto['out'] = self.r_out.get()
-        self.r_rebuild = tk.BooleanVar(value=True)
+        self.r_rebuild = tk.BooleanVar(value=False)    # experimental: only after an informed choice
         self.r_source.trace_add('write', lambda *_: self.show_info(self.r_source.get()))
         self.r_expert.trace_add('write', lambda *_: self.expert_changed())
         self.row(f, 'Decoded JSON', self.r_source, [('Decoded JSON (tab 2)', 'projection.json *.json'),
@@ -234,9 +733,10 @@ class App:
         self.ttk.Label(f, text='If something is missing').grid(row=10, column=0, sticky='w', pady=(6, 0))
         opts = self.ttk.Frame(f)
         opts.grid(row=10, column=1, columnspan=3, sticky='w', pady=(6, 0))
-        self.ttk.Radiobutton(opts, text='rebuild it from the input', variable=self.r_rebuild, value=True).pack(side='left')
         self.ttk.Radiobutton(opts, text='stop, I will supply it', variable=self.r_rebuild,
-                             value=False).pack(side='left', padx=(12, 0))
+                             value=False).pack(side='left')
+        self.ttk.Radiobutton(opts, text='experimental rebuild…', variable=self.r_rebuild, value=True,
+                             command=self.confirm_rebuild).pack(side='left', padx=(12, 0))
         self.info_button(opts, 'r_rebuild', 'If something is missing')
         buttons = self.ttk.Frame(f)
         buttons.grid(row=11, column=1, columnspan=3, sticky='w')
@@ -245,6 +745,13 @@ class App:
             b.pack(side='left', padx=(0, 8), pady=(10, 0))
             self.buttons.append(b)
         self.expert_changed()
+
+    def confirm_rebuild(self):
+        """The experimental rebuild is never the default: it is used only after this explanation is accepted."""
+        from tkinter import messagebox
+        text = wsm.EXPERIMENTAL_REBUILD.format(n='one or more', items='  (the list: ⓘ on the "Supplied files" row)')
+        if not messagebox.askyesno('Experimental rebuild', text, icon='warning', default='no', parent=self.root):
+            self.r_rebuild.set(False)
 
     def supplied_folder(self):
         """The supplied files folder: the one you chose, else step 03's default in the work folder."""
@@ -325,31 +832,45 @@ class App:
         self.panel_url = None
 
     def show_info(self, path):
-        """Read the project summary in the background (a large PRG.DAT takes a few seconds)."""
+        """Read the project summary in the background (a large PRG.DAT takes a few seconds). Each request gets a
+        number; a result for an earlier request is dropped, so the panel always shows the file chosen last."""
         path = (path or '').strip()
         if not path or not pathlib.Path(path).is_file() or path == self.info_for:
             return
         self.info_for = path
+        self.info_gen += 1
+        gen = self.info_gen
         self.panel.configure(text='Reading %s…' % pathlib.Path(path).name, fg='#333333')
 
         def work():
             try:
-                self.info_queue.put((path, core.project_info(path), None))
+                self.info_queue.put((gen, path, core.project_info(path), None))
             except Exception as exc:                     # not a program download: shown in the panel
-                self.info_queue.put((path, None, '%s: %s' % (type(exc).__name__, exc)))
+                self.info_queue.put((gen, path, None, '%s: %s' % (type(exc).__name__, exc)))
         threading.Thread(target=work, daemon=True).start()
-        self.root.after(150, self.poll_info)
+        if not self.info_polling:
+            self.info_polling = True
+            self.root.after(150, self.poll_info)
 
     def poll_info(self):
-        try:
-            path, info, error = self.info_queue.get_nowait()
-        except queue.Empty:
+        """Keeps polling until the result of the latest request has arrived; earlier results are dropped."""
+        latest = None
+        while True:
+            try:
+                item = self.info_queue.get_nowait()
+            except queue.Empty:
+                break
+            if item[0] == self.info_gen:
+                latest = item
+        if latest is None:
             self.root.after(150, self.poll_info)
             return
-        if path != self.info_for:
-            return
+        self.info_polling = False
+        _, path, info, error = latest
         if error:
-            self.panel.configure(text='Not a readable program download:\n%s' % error, fg=COLOURS['error'])
+            self.panel.configure(text='This file is not a program download the toolkit can read (a PRG.DAT, the '
+                                      'projection.json of tab 2, or an HST saved by Expert).\n\nDetails: %s' % error,
+                                 fg=COLOURS['error'])
             self.panel_link.configure(text='')
             self.panel_url = None
             return
@@ -379,9 +900,29 @@ class App:
                                  '(experte.exe is missing). Expert can be downloaded from the Gira website.')
             return
         src = self.r_source.get()
+        reference = core.original_download(src)
+        if reference is None:
+            from tkinter import filedialog
+            messagebox.showinfo('Original PRG.DAT', 'The original PRG.DAT this JSON was decoded from was not found '
+                                'next to it. Choose it now: the HST you save in Expert is compared with it later.',
+                                parent=self.root)
+            chosen = filedialog.askopenfilename(title='The original PRG.DAT', filetypes=[('PRG.DAT', '*.dat *.DAT'),
+                                                                                          ('All', '*')])
+            if not chosen:
+                return
+            try:
+                expected = json.loads(pathlib.Path(src).read_text('utf-8'))['source']['sha256']
+            except (OSError, ValueError, KeyError):
+                expected = None
+            if expected and core.sha256(chosen) != expected:
+                messagebox.showerror('Gira HomeServer Recovery', 'This is not the PRG.DAT the JSON was decoded from '
+                                     '(the contents differ). Choose the original one, or decode this PRG.DAT again '
+                                     'in tab 2.', parent=self.root)
+                return
+            reference = chosen
         self.run('reconstruct', core.reconstruct_command(
             src, self.r_out.get(), self.r_name.get().strip(), core.work_folder(src),
-            self.r_expert.get(), self.r_supplied.get() or None, rebuild=self.r_rebuild.get()))
+            self.r_expert.get(), self.r_supplied.get() or None, rebuild=self.r_rebuild.get(), reference=reference))
 
     def audit_saved(self):
         from tkinter import filedialog, messagebox
@@ -469,9 +1010,13 @@ class App:
                        wraplength=640).grid(row=0, column=0, columnspan=5, sticky='w', pady=(0, 6))
         self.u_hst = tk.StringVar()
         self.u_expert = tk.StringVar()
+        self.u_note = tk.StringVar()
+        self.u_hst.trace_add('write', lambda *_: self.upload_note())
         self.row(f, 'HST file', self.u_hst, [('HST', '*.hst')], 1, 'saved by Expert 4.4 (Transfer → Save in file)', info='u_hst')
         self.row(f, 'Expert folder\n(optional)', self.u_expert, 'folder', 3, 'may stay empty; with it the HST signature is '
                  'checked too', info='u_expert')
+        self.u_note_label = tk.Label(f, textvariable=self.u_note, anchor='w', justify='left', wraplength=640)
+        self.u_note_label.grid(row=12, column=0, columnspan=5, sticky='w', pady=(8, 0))
         self.u = self.connection_fields(f, 'u', 5)
         self.u_folder = tk.StringVar(value=str(core.UPLOAD.parent))
         self.row(f, 'Backup folder', self.u_folder, 'folder', 9, 'a new HS-Upload-<time> folder is made here', info='u_folder')
@@ -482,6 +1027,19 @@ class App:
             b.pack(side='left', padx=(0, 8), pady=(10, 0))
             self.buttons.append(b)
 
+    def upload_note(self):
+        """Never let an unchecked project look ready: say whether this HST passed the audit of the guided recovery."""
+        hst = self.u_hst.get().strip()
+        if not hst:
+            self.u_note.set('')
+        elif self.ws and self.ws.audited_hst(hst):
+            self.u_note.set('This HST passed Expert\'s Check and the audit in the open recovery.')
+            self.u_note_label.configure(fg=COLOURS['ok'])
+        else:
+            self.u_note.set('This HST has not passed the audit of the open recovery (or no recovery is open). Do not '
+                            'transfer a project that was not checked by Expert and audited against the original.')
+            self.u_note_label.configure(fg=COLOURS['error'])
+
     def check_upload(self):
         if self.require({'HST file': self.u_hst}, files=('HST file',)):
             self.run('check', core.check_upload_command(self.u_hst.get(), self.u_expert.get() or None))
@@ -491,6 +1049,12 @@ class App:
         if not self.require({'HST file': self.u_hst, 'HomeServer IP address': v['host'], 'Username': v['user'],
                              'Password': v['password'], 'Backup folder': self.u_folder},
                             files=('HST file', 'Backup folder')):
+            return
+        from tkinter import messagebox
+        if not (self.ws and self.ws.audited_hst(self.u_hst.get())) and not messagebox.askyesno(
+                'Not audited', 'This HST has not passed the audit of the open recovery. Uploading a project that was '
+                'not checked by Expert and audited against the original can stop your installation from working.\n\n'
+                'Continue anyway?', icon='warning', default='no', parent=self.root):
             return
         password = self.take_password(v['password'])
         if password is None:
@@ -532,8 +1096,9 @@ class App:
         self.log.configure(state='normal')
         self.log.delete('1.0', 'end')
         self.log.configure(state='disabled')
-        self.set_status('busy', 'Running…')
-        for b in self.buttons:
+        self.set_status('busy', 'Running… (the technical output is under "Show details")')
+        self.explanation.configure(text='')
+        for b in self.buttons + list(self.g_actions.winfo_children()):
             b.configure(state='disabled')
         self.stop_button.configure(state='normal' if stoppable else 'disabled')
         self.progress.configure(mode='indeterminate')
@@ -541,7 +1106,7 @@ class App:
 
     def run_inline(self, tool, work):
         """Steps 01 and 05: work(progress, ask) runs in a thread; ask() shows a typed confirmation in the window."""
-        self.proc = None
+        self.proc, self.then = None, None
         self.start(tool, stoppable=False)
 
         def target():
@@ -561,7 +1126,9 @@ class App:
         done.wait()
         return box.get('ok', False)
 
-    def run(self, tool, cmd):
+    def run(self, tool, cmd, then=None):
+        """Run a tool's command line; then(exit code) is called when it ends (None: stopped by you)."""
+        self.then = then
         self.start(tool, stoppable=True)
         flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
         try:
@@ -619,8 +1186,24 @@ class App:
             self.log_line(error)
         level, text = core.outcome(self.tool, code)
         self.set_status(level, text)
+        hints = core.explain(self.output + ([error] if error else [])) if level in ('warn', 'error') else []
+        self.explanation.configure(text='\n'.join('What to do: ' + h for h in hints))
+        then, self.then = self.then, None
+        if then:
+            try:
+                then(code)
+            except Exception as exc:                    # the workspace could not be updated: said, not hidden
+                self.set_status('error', 'The recovery folder could not be updated: %s' % exc)
+            self.refresh()
+            return
         if self.tool == 'extract' and code == 0 and core.downloaded_prg(self.output):
             self.d_prg.set(core.downloaded_prg(self.output))
+            if self.extract_for_ws and self.ws:
+                self.extract_for_ws = False
+                self.ws.set_download(core.downloaded_prg(self.output))
+                self.modes.select(0)
+                self.set_status('ok', 'PRG.DAT downloaded and verified, and added to the recovery. Next: Decode.')
+                self.refresh()
         if self.tool == 'decode' and code == 0 and core.decoded_json(self.output):
             self.r_source.set(core.decoded_json(self.output))
 
