@@ -23,6 +23,7 @@ SUITES = [
     ('03 reconstruction (mapping profiles)', os.path.join(ROOT, '03-reconstruction', 'mapping_profiles.py')),
     ('03 reconstruction (workflow, offline)', os.path.join(ROOT, '03-reconstruction', 'reconstruct.py')),
     ('03 reconstruction (dependencies)', os.path.join(ROOT, '03-reconstruction', 'dependencies.py')),
+    ('03 reconstruction (template from the Expert folder)', os.path.join(ROOT, '03-reconstruction', 'vendor_sample.py')),
     ('03 reconstruction (experiments, offline)', os.path.join(ROOT, '03-reconstruction', 'experiments.py')),
     ('03 reconstruction (benchmark harness, offline)', os.path.join(ROOT, '03-reconstruction', 'benchmark.py')),
     ('03 reconstruction (QuadClient semantics)', os.path.join(ROOT, '03-reconstruction', 'quad_semantics.py')),

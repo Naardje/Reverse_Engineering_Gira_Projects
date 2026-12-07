@@ -143,13 +143,18 @@ class Workflow:
         need = prg_to_hs3.requirements(a.input, a.expert, design_dirs + [deps / 'designs'], hsl_dirs + [deps / 'hsl'],
                                        catalogue=catalogue, loaded=(records, files))
         tpl = dependencies.supplied_template_dir(deps, self.work / 'supplied-templates')
-        self.report = prg_to_hs3.generate(a.input, a.base, a.out, a.name, a.expert, a.templates, a.blank,
+        base, template = prg_to_hs3.template_project(a.base, a.expert, self.work, getattr(a, 'lang', 'en'))
+        if template:
+            print('%-22s %s (%s), unpacked in %s' % ('template', template['sample'], template['language'],
+                                                    pathlib.Path(base).parent))
+        self.report = prg_to_hs3.generate(a.input, base, a.out, a.name, a.expert, a.templates, a.blank,
                                           a.allow_damaged_input, a.allow_unverified_version, a.placeholders,
                                           getattr(a, 'names', 'observed'), getattr(a, 'lang', 'en'),
                                           design_dirs + [deps / 'designs'], hsl_dirs + [deps / 'hsl'],
                                           rebuild_modules=decision != 'continue',
                                           extra_template_dirs=[tpl] if tpl else (),
                                           quad_packages=dependencies.supplied_packages(deps))
+        self.report['template'] = template or {'project': str(a.base), 'note': 'given with --base'}
         self.report['dependencies'] = {'manifest': 'dependencies.json', 'decision': decision, 'policy': policy,
                                        'open': manifest['open']}
         self.report.pop('semantics_model', None)
@@ -361,6 +366,29 @@ def run_self_test():
             wf = Workflow(a, env)
             return wf.run(), wf.report
 
+        # Without --base the template is Gira's sample project from the Expert folder (hsv/<lang>/*.hspt).
+        expert = tmp / 'Expert'
+        (expert / 'hsv' / 'en').mkdir(parents=True)
+        import zipfile
+        with zipfile.ZipFile(str(expert / 'hsv' / 'en' / 'muster-20110715-av-en.hspt'), 'w') as z:
+            z.write(str(base), base.name)
+            for f in base.with_suffix('').rglob('*'):
+                z.write(str(f), f.relative_to(base.parent).as_posix())
+        a = parser().parse_args([str(tmp / 'in.dat'), '--expert', str(expert), '--out', str(tmp / 'out'), '--name',
+                                 'sample', '--work', str(tmp / 'w_sample'), '--mode', 'wine'])
+        wf = Workflow(a, Env())
+        code = wf.run()
+        checks += [('without --base the sample project is unpacked from the Expert folder and used',
+                    code == 0 and wf.report['template'].get('sample') == 'muster-20110715-av-en.hspt'
+                    and any((tmp / 'w_sample' / 'template').rglob(base.name)))]
+        try:
+            main([str(tmp / 'in.dat'), '--out', str(tmp / 'out'), '--work', str(tmp / 'w_none')])
+            refused = False
+        except SystemExit as exc:
+            refused = exc.code == 2
+        checks += [('neither --base nor --expert: refused before anything is written',
+                    refused and not (tmp / 'w_none').exists())]
+
         code, rep = run('clean', Env())
         st = {k: v['status'] for k, v in rep['stages'].items()}
         checks += [('clean round trip: four stages pass, functional verification not set',
@@ -451,7 +479,9 @@ def main(argv=None):
         except prg_to_hs3.GenerateError as exc:
             print('ERROR:', exc, file=sys.stderr)
             return 1
-    missing = [k for k in ('input', 'base', 'out', 'work') if not getattr(a, k)]
+    missing = [k for k in ('input', 'out', 'work') if not getattr(a, k)]
+    if not a.base and not a.expert:
+        missing.append('--expert (or --base)')
     if missing:
         parser().error('required: %s' % ', '.join(missing))
     try:

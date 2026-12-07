@@ -2,9 +2,9 @@
 """Generate an editable Gira Expert 4.4 project (HS3 + companion folder) from a decoded PRG.DAT (experimental).
 
 Input:  the folder written by `prg_decode.py --auto` (projection.json, records.txt, files/), or a PRG.DAT.
-Base:   a project created by Expert itself from Gira's sample template (`expert_env.py new NAME --template
-        muster`). Its settings, system objects, design and QuadConfig template folders are kept; its sample
-        content is replaced.
+Base:   Gira's sample project. Without --base it is unpacked from the Expert installation (--expert;
+        vendor_sample.py); --base can name a project made by Expert from the sample template instead. Its settings,
+        system objects, design and QuadConfig template folders are kept; its sample content is replaced.
 Output: a new project folder <out>/<name>.hs3 + <out>/<name>/ and a JSON report of everything that was
         reconstructed, filled with neutral values, or left out.
 
@@ -35,6 +35,7 @@ import project_model  # noqa: E402
 import quad_semantics  # noqa: E402
 import prg_decode  # noqa: E402
 import catalogue_lookup  # noqa: E402
+import vendor_sample  # noqa: E402
 
 TOOL = 'prg_to_hs3'
 TOOL_VERSION = '0.3.0'
@@ -1623,6 +1624,22 @@ def needs_text(need):
     return '\n'.join(out)
 
 
+def template_project(base, expert_root, work, lang='en'):
+    """(project file, sample summary) of the template: --base when given, else Gira's sample project unpacked from
+    the Expert installation into WORK/template/ (summary None for --base)."""
+    if base:
+        return base, None
+    sample = vendor_sample.find(expert_root, lang)
+    if sample is None:
+        raise GenerateError('no template: give the Expert program folder (--expert), whose hsv folder holds Gira\'s '
+                            'sample project, or a template project with --base')
+    try:
+        project, info = vendor_sample.unpack(sample, work)
+    except (vendor_sample.SampleError, OSError, zipfile.BadZipFile) as exc:
+        raise GenerateError('sample project %s: %s' % (sample.name, exc))
+    return str(project), info
+
+
 def find_templates(expert_root):
     """QuadConfig device templates of an Expert installation: <drive>/users/<Public|user>/Documents/Gira/
     <Expert folder, e.g. HS+FS Experte 4.4>/quad/templates/data (the installer puts them in the shared documents
@@ -2658,10 +2675,13 @@ def main(argv=None):
                 fh.write(json.dumps(need, indent=1, ensure_ascii=False) + '\n')
         print(needs_text(need))
         return 2 if need['asks'] else 0
-    if not args.base or not args.out:
-        ap.error('--base and --out are required unless --needs is given')
+    if not args.out or not (args.base or args.expert):
+        ap.error('--out and --expert (or --base) are required unless --needs is given')
+    import tempfile
+    tmp = tempfile.TemporaryDirectory()
     try:
-        report = generate(args.source, args.base, args.out, args.name, args.expert, args.templates, args.blank,
+        base, template = template_project(args.base, args.expert, tmp.name, args.lang)
+        report = generate(args.source, base, args.out, args.name, args.expert, args.templates, args.blank,
                           args.allow_damaged_input, args.allow_unverified_version, args.placeholders, args.names,
                           args.lang, args.design_dir, args.hsl_dir)
     except ResearchCase as exc:
@@ -2675,6 +2695,9 @@ def main(argv=None):
     except (GenerateError, prg_decode.DecodeError, hs3_source.SourceError, quad_project.QuadError, OSError) as exc:
         print('ERROR:', exc, file=sys.stderr)
         return 1
+    finally:
+        tmp.cleanup()                                  # the unpacked sample; the project keeps its own copy
+    report['template'] = template or {'project': str(args.base), 'note': 'given with --base'}
     model = report.pop('semantics_model', None)
     if args.semantics and model is not None:
         with open(args.semantics, 'x', encoding='utf-8') as fh:

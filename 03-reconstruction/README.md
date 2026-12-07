@@ -18,7 +18,7 @@ Goal: a public tool that reconstructs decoded project data as an editable HS3/HS
 You need the decoded program download from [step 02](../02-decoding/) and the Gira HS/FS Expert (a free download from Gira) in the version that [versions.py](versions.py) names: on Windows, or under Wine on Linux (`--mode wine`, see `expert_env.py` below). By default the Expert check and the export are done by you, in your own Expert; the tools write the project before and audit the result after.
 
 ```
-python3 reconstruct.py DECODED/ --reference PRG.DAT --base TEMPLATE.hs3 --blank BLANK.hs3 \
+python3 reconstruct.py DECODED/ --reference PRG.DAT --blank BLANK.hs3 \
         --expert "<Expert program folder>" --out "<Expert project folder>" --name NAME --work WORK
 ```
 
@@ -54,7 +54,9 @@ Expert's labels in its English and German versions (from the installed `dat/en/l
 | File successfully saved. | Datei erfolgreich gespeichert. | Transfer dialog messages |
 | Important → Transfer | Achtung → Übertragen | Warning box before a transfer |
 
-`TEMPLATE.hs3` is a project made from the vendor sample of your Expert installation, `BLANK.hs3` a new empty project made by the same Expert. Both stay on your machine.
+**Template.** You do not make a template project yourself. Every Expert installation ships Gira's sample project as a ZIP (`.hspt`) in `<Expert program folder>\hsv\<language>\`. Step 03 unpacks it into `WORK\template\` and builds on it ([vendor_sample.py](vendor_sample.py)). It prefers the sample with the QuadClient visualisation (`muster-<date>-av-<language>` in Expert 4.4, `Musterprojekt_QC_…` in Expert 4.13), in your language, then English, then German. Measured with Expert 4.4: a project built on the unpacked sample passes Expert's check with 0 errors and compiles to the same HST as one built on a template Expert made from that sample. Only the export time differs. Expert asks once to convert the older sample format when it opens the project. Expert 4.13's sample was not checked this way yet. `--base TEMPLATE.hs3` still takes a template project you made yourself.
+
+`BLANK.hs3` (optional) is a new empty project made by the same Expert. Everything stays on your machine.
 
 ## Dependencies: what the input needs: [dependencies.py](dependencies.py)
 
@@ -165,7 +167,7 @@ The basis is the output of step 02 (the `prg_decode.py --auto` folder with `reco
 ```
 python3 versions.py DECODED/                      # which Expert version compiled it, which one to use
 python3 prg_to_hs3.py DECODED/ --needs --expert "<Expert program folder>"   # checklist: design, logic modules, QuadClient packages
-python3 prg_to_hs3.py DECODED/ --base TEMPLATE.hs3 --blank BLANK.hs3 --expert "<Expert program folder>" \
+python3 prg_to_hs3.py DECODED/ --blank BLANK.hs3 --expert "<Expert program folder>" \
         --out PROJECTS/ --name NAME --report report.json [--names observed|inferred|legacy] [--semantics semantics.json]
 python3 quad_semantics.py DECODED/ --expert "<Expert program folder>" --investigate   # names, findings, unresolved references
 python3 expert_env.py check PROJECTS/NAME.hs3       # optional, Wine (or Check / Prüfen in Expert)
@@ -253,7 +255,7 @@ Evidence levels, from strong to weak: `compiler_confirmed` (a controlled compila
 **Stages.** `generated`, `expert_checked`, `compiled`, `structurally_audited`, `functionally_verified`. A successful compilation says nothing about functional equivalence; `functionally_verified` needs evidence from the owner's own test of the installation.
 
 ```
-python3 reconstruct.py INPUT --reference ORIGINAL --base BASE.hs3 --out PROJECTS/ --work WORK [--accept accepted.txt]
+python3 reconstruct.py INPUT --reference ORIGINAL --expert EXPERT --out PROJECTS/ --work WORK [--accept accepted.txt]
 python3 reconstruct.py --resume --work WORK --hst SAVED.hst --checked              # after the steps in Expert
 python3 reconstruct.py INPUT ... --mode wine --home ENV                           # Expert under Wine does them
 python3 experiments.py list
@@ -330,6 +332,6 @@ python3 logic_library.py --self-test
 
 The index holds vendor content: it is built from the user's own installation at run time and the optional cache stays local; it is never part of this repository.
 
-Only Expert 4.4 is verified. `versions.py` names the version a project needs. `expert_env.py setup --installer` installs another version from an installer you download from Gira yourself. Checks and record mappings for that version are unverified. Expert 4.13 runs this way: its HSTs (a flat archive instead of a nested `hs.dat`) are read, and its export uses the page "Über USB-Speicher" with "Als Datei:". Its QuadClient conversion does not yet work under Wine (see the research log). With a 4.13 template (`--base`/`--blank` pointing to `.hs4` files) the generator writes a signed `.hs4` project; Expert 4.13 accepted the rebuilt vendor sample with 0 errors. Lists, logic and visualisation still use the 4.4 mappings. The `.hs4` format itself lives in step 06 ([hs4_source.py](../06-conversion/hs4_source.py)). To convert an existing or rebuilt Expert 4.4 project to Expert 4.13, use [step 06](../06-conversion/).
+Only Expert 4.4 is verified. `versions.py` names the version a project needs. `expert_env.py setup --installer` installs another version from an installer you download from Gira yourself. Checks and record mappings for that version are unverified. Expert 4.13 runs this way: its HSTs (a flat archive instead of a nested `hs.dat`) are read, and its export uses the page "Über USB-Speicher" with "Als Datei:". Its QuadClient conversion does not yet work under Wine (see the research log). With Expert 4.13 (its sample project, or `--base`/`--blank` pointing to `.hs4` files) the generator writes a signed `.hs4` project; Expert 4.13 accepted the rebuilt vendor sample with 0 errors. Lists, logic and visualisation still use the 4.4 mappings. The `.hs4` format itself lives in step 06 ([hs4_source.py](../06-conversion/hs4_source.py)). To convert an existing or rebuilt Expert 4.4 project to Expert 4.13, use [step 06](../06-conversion/).
 
 Research: [editable format notes](FORMAT-NOTES.md), [QuadConfig template metadata](QUADCONFIG-TEMPLATES.md) and [QuadClient as a semantic reconstruction source](SEMANTICS.md).

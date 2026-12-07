@@ -23,6 +23,7 @@ Only continue if all offline tests pass. On Windows, drag a `prg.dat` onto `PRG-
 | `--records FILE` | Writes the runtime records, one per line. The format is compatible with [`logic_isomorphism_check.py`](../04-validation/logic_isomorphism_check.py) and [`hst_audit.py`](../04-validation/hst_audit.py). |
 | `--extract DIR` | Writes every embedded file into a new directory. Names that could escape it, or that are not valid on Windows (`NUL.PNG`, `COM1.X`, `a<b`, a trailing dot, ...), refuse the whole extraction. |
 | `--auto` | Writes `projection.json`, `records.txt` and `files/` into a new `PRG-Decode-<time>` folder next to the input (what the Windows launcher does). Cannot be combined with `-o`, `--records` or `--extract`. This folder is the input of [step 03](../03-reconstruction/). |
+| `--auto-in DIR` | The same, but makes the `PRG-Decode-<time>` folder in the existing folder `DIR` (what tab 2 of the [recovery window](../gui/README.md) does). |
 | `--redact` | Leaves out user data and the record types listed under [Redaction](#redaction) (and the user file when extracting). Reduces what output contains; it does **not** make it safe to publish. See below. |
 
 Output files and directories must not exist yet. The tool never overwrites anything, including the input. Each output appears only when it is complete:

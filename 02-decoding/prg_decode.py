@@ -20,6 +20,7 @@ categories listed in SENSITIVE_RECORDS and the user data; it does not make outpu
 """
 import argparse
 import collections
+import contextlib
 import hashlib
 import io
 import json
@@ -960,6 +961,8 @@ def main(argv=None):
                              'your installation, so review output before sharing it')
     parser.add_argument('--auto', action='store_true',
                         help='write projection.json, records.txt and files/ into a new PRG-Decode-<time> folder next to the input')
+    parser.add_argument('--auto-in', metavar='DIR',
+                        help='like --auto, but make the PRG-Decode-<time> folder in DIR (an existing folder)')
     parser.add_argument('--self-test', action='store_true', help='run the offline tests and exit')
     args = parser.parse_args(argv)
     if args.self_test:
@@ -968,11 +971,16 @@ def main(argv=None):
         parser.error('a PRG.DAT path is required (or --self-test)')
     src = pathlib.Path(args.prg)
     folder = staging = None
+    if args.auto_in:
+        args.auto = True
     if args.auto:
         if args.output or args.records or args.extract:
             parser.error('--auto cannot be combined with -o, --records or --extract')
         import time
-        folder = src.resolve().parent / time.strftime('PRG-Decode-%Y%m%d-%H%M%S')
+        parent = pathlib.Path(args.auto_in).resolve() if args.auto_in else src.resolve().parent
+        if not parent.is_dir():
+            parser.error('--auto-in: %s is not an existing folder' % parent)
+        folder = parent / time.strftime('PRG-Decode-%Y%m%d-%H%M%S')
         staging = _staging_name(folder)       # renamed to the final folder only when complete
         args.output, args.records, args.extract = (str(staging / 'projection.json'), str(staging / 'records.txt'),
                                                    str(staging / 'files'))
@@ -1456,6 +1464,14 @@ def run_self_test():
                 auto = [d for d in os.listdir(tmp) if d.startswith('PRG-Decode-')]
                 self.assertEqual(len(auto), 1)
                 self.assertEqual(sorted(os.listdir(os.path.join(tmp, auto[0]))), ['files', 'projection.json', 'records.txt'])
+                out = os.path.join(tmp, 'chosen')
+                os.mkdir(out)
+                with contextlib.redirect_stdout(io.StringIO()) as said:
+                    self.assertEqual(main([src, '--auto-in', out]), 0)
+                made = os.listdir(out)
+                self.assertEqual(len(made), 1)
+                self.assertIn('Written to %s' % os.path.join(os.path.realpath(out), made[0]), said.getvalue())
+                self.assertTrue(os.path.isfile(os.path.join(out, made[0], 'projection.json')))
 
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(Tests)
     result = unittest.TextTestRunner(verbosity=2).run(suite)

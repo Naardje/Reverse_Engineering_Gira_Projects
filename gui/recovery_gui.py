@@ -36,10 +36,14 @@ class App:
         self.tk, self.ttk = tk, ttk
         self.root = root
         root.title('Gira HomeServer Recovery')
-        root.minsize(760, 600)
+        root.minsize(980, 620)
         self.proc, self.lines, self.buttons, self.busy, self.output = None, queue.Queue(), [], False, []
-        self.book = book = ttk.Notebook(root)
-        book.pack(fill='x', padx=8, pady=(8, 4))
+        self.info_queue, self.info_for = queue.Queue(), None
+        top = ttk.Frame(root)
+        top.pack(fill='x', padx=8, pady=(8, 4))
+        self.book = book = ttk.Notebook(top)
+        book.pack(side='left', fill='both', expand=True)
+        self.project_panel(top)
         self.extract_tab(book)
         self.decode_tab(book)
         self.reconstruct_tab(book)
@@ -55,7 +59,7 @@ class App:
         self.progress.pack(side='left', fill='x', expand=True)
         self.stop_button = ttk.Button(bar, text='Stop', command=self.stop, state='disabled')
         self.stop_button.pack(side='left', padx=(6, 0))
-        self.status = tk.Label(bottom, text='Ready.', anchor='w', justify='left', wraplength=720)
+        self.status = tk.Label(bottom, text='Ready.', anchor='w', justify='left', wraplength=1000)
         self.status.pack(fill='x', pady=4)
         self.log = tk.Text(bottom, height=14, wrap='word', state='disabled')
         scroll = ttk.Scrollbar(bottom, command=self.log.yview)
@@ -76,13 +80,26 @@ class App:
         self.root.destroy()
 
     # ---- form helpers
-    def row(self, frame, label, var, kind, r, hint=None, extra=None):
+    def info_button(self, parent, key, title, **grid):
+        """A small (i) button that explains a field in a pop-up."""
+        from tkinter import messagebox
+        b = self.ttk.Button(parent, text='ⓘ', width=3,
+                            command=lambda: messagebox.showinfo(title, core.INFO[key], parent=self.root))
+        if grid:
+            b.grid(**grid)
+        else:
+            b.pack(side='left', padx=(6, 0))
+        return b
+
+    def row(self, frame, label, var, kind, r, hint=None, extra=None, info=None):
         ttk = self.ttk
         ttk.Label(frame, text=label).grid(row=r, column=0, sticky='w', pady=2, padx=(0, 8))
-        ttk.Entry(frame, textvariable=var, width=62).grid(row=r, column=1, sticky='we', pady=2)
+        ttk.Entry(frame, textvariable=var, width=40).grid(row=r, column=1, sticky='we', pady=2)
         ttk.Button(frame, text='Browse…', command=lambda: self.browse(var, kind)).grid(row=r, column=2, padx=(4, 0))
         if extra:
             ttk.Button(frame, text=extra[0], command=extra[1]).grid(row=r, column=3, padx=(4, 0))
+        if info:
+            self.info_button(frame, info, label, row=r, column=4, padx=(4, 0))
         if hint:
             ttk.Label(frame, text=hint, foreground='#666666').grid(row=r + 1, column=1, columnspan=3, sticky='w')
 
@@ -106,12 +123,14 @@ class App:
         book.add(f, text=title)
         return f
 
-    def field(self, frame, label, var, r, hint=None, show=None, width=30):
+    def field(self, frame, label, var, r, hint=None, show=None, width=30, info=None):
         ttk = self.ttk
         ttk.Label(frame, text=label).grid(row=r, column=0, sticky='w', pady=2, padx=(0, 8))
         line = ttk.Frame(frame)
         line.grid(row=r, column=1, columnspan=3, sticky='w', pady=2)
         ttk.Entry(line, textvariable=var, width=width, show=show or '').pack(side='left')
+        if info:
+            self.info_button(line, info, label)
         if hint:
             ttk.Label(line, text=hint, foreground='#666666').pack(side='left', padx=(8, 0))
 
@@ -119,10 +138,11 @@ class App:
         """IP address, port, username and password of the HomeServer; returns the variables."""
         tk = self.tk
         v = {k: tk.StringVar(value='8000' if k == 'port' else '') for k in ('host', 'port', 'user', 'password')}
-        self.field(f, 'HomeServer IP address', v['host'], r, 'a private address on your own LAN', width=20)
-        self.field(f, 'Expert port', v['port'], r + 1, width=20)
-        self.field(f, 'Username', v['user'], r + 2, width=20)
-        self.field(f, 'Password', v['password'], r + 3, 'not stored; cleared after each run', show='•', width=20)
+        self.field(f, 'HomeServer IP address', v['host'], r, 'a private address on your own LAN', width=20, info='host')
+        self.field(f, 'Expert port', v['port'], r + 1, width=20, info='port')
+        self.field(f, 'Username', v['user'], r + 2, width=20, info='user')
+        self.field(f, 'Password', v['password'], r + 3, 'not stored; cleared after each run', show='•', width=20,
+                   info='password')
         return v
 
     def button(self, frame, text, command, r, c=1):
@@ -141,10 +161,11 @@ class App:
         f = self.frame(book, '1 · Extract')
         self.ttk.Label(f, text='Reads PRG.DAT from the HomeServer (read only; no project is sent). Use only on your own or '
                        'explicitly authorized HomeServer on a trusted LAN.', foreground='#1f4e9c',
-                       wraplength=700).grid(row=0, column=0, columnspan=4, sticky='w', pady=(0, 6))
+                       wraplength=640).grid(row=0, column=0, columnspan=5, sticky='w', pady=(0, 6))
         self.e = self.connection_fields(f, 'e', 1)
         self.e_folder = tk.StringVar(value=str(core.EXTRACT.parent))
-        self.row(f, 'Save in folder', self.e_folder, 'folder', 5, 'a new HS-Recovery-<time> folder is made here')
+        self.row(f, 'Save in folder', self.e_folder, 'folder', 5, 'a new HS-Recovery-<time> folder is made here',
+                 info='e_folder')
         self.button(f, 'Read PRG.DAT', self.extract, 7)
 
     def extract(self):
@@ -165,72 +186,203 @@ class App:
     def decode_tab(self, book):
         tk = self.tk
         f = self.frame(book, '2 · Decode')
-        self.d_prg, self.d_json = tk.StringVar(), tk.StringVar()
-        self.d_prg.trace_add('write', lambda *_: self.d_prg.get() and self.d_json.set(
-            str(core.decode_json(self.d_prg.get()))))
+        self.d_prg, self.d_folder = tk.StringVar(), tk.StringVar()
+        self.d_prg.trace_add('write', lambda *_: self.d_prg.get() and self.d_folder.set(
+            str(pathlib.Path(self.d_prg.get()).parent)))
+        self.d_prg.trace_add('write', lambda *_: self.show_info(self.d_prg.get()))
         self.row(f, 'PRG.DAT', self.d_prg, [('PRG.DAT', '*.dat *.DAT'), ('All', '*')], 0,
-                 'the program download of your HomeServer (step 01)')
-        self.row(f, 'Save JSON as', self.d_json, 'save', 2, 'a new file; nothing is overwritten')
+                 'the program download of your HomeServer (tab 1)', info='d_prg')
+        self.row(f, 'Save in folder', self.d_folder, 'folder', 2, 'a new PRG-Decode-<time> folder is made here',
+                 info='d_folder')
         self.button(f, 'Convert', self.decode, 4)
 
     def decode(self):
-        from tkinter import messagebox
-        if not self.require({'PRG.DAT': self.d_prg, 'Save JSON as': self.d_json}, files=('PRG.DAT',)):
+        if not self.require({'PRG.DAT': self.d_prg, 'Save in folder': self.d_folder}, files=('PRG.DAT', 'Save in folder')):
             return
-        if pathlib.Path(self.d_json.get()).exists():
-            messagebox.showerror('Gira HomeServer Recovery', 'This file already exists; choose a new name:\n%s'
-                                 % self.d_json.get())
-            return
-        self.run('decode', core.decode_command(self.d_prg.get(), self.d_json.get()))
+        self.run('decode', core.decode_command(self.d_prg.get(), self.d_folder.get()))
 
     # ---- tab 3: step 03
     def reconstruct_tab(self, book):
         tk = self.tk
         f = self.frame(book, '3 · Reconstruct')
-        self.r_source, self.r_template = tk.StringVar(), tk.StringVar()
-        self.r_expert = tk.StringVar(value=self.text(core.expert_folder('4.4')))
+        self.r_source = tk.StringVar()
+        self.r_expert = tk.StringVar(value=self.text(core.default_expert()))
+        self.auto = {'expert': self.r_expert.get()}       # values the window filled in; a choice of yours stays
+        self.r_expert_note = tk.StringVar()
         self.r_supplied, self.r_name = tk.StringVar(), tk.StringVar(value='Recovered')
-        self.r_out = tk.StringVar(value=self.text(core.documents_folder('4.4', 'Projekte')))
+        self.r_out = tk.StringVar(value=self.text(core.documents_folder(
+            core.expert_version(self.r_expert.get()) or '4.4', 'Projekte')))
+        self.auto['out'] = self.r_out.get()
         self.r_rebuild = tk.BooleanVar(value=True)
         self.r_source.trace_add('write', lambda *_: self.r_source.get() and self.r_supplied.set(
             str(core.work_folder(self.r_source.get()) / 'dependencies')))
-        self.row(f, 'Program download', self.r_source, [('PRG.DAT or HST', '*.dat *.DAT *.hst'), ('All', '*')], 0,
-                 'PRG.DAT of the HomeServer, or an HST')
-        self.row(f, 'Template project', self.r_template, [('Expert project', '*.hs3')], 2,
-                 'a project you made in Expert from its vendor sample (Mustervorlage)')
-        self.row(f, 'Expert folder', self.r_expert, 'folder', 4, 'program folder of HS+FS Experte 4.4')
-        self.row(f, 'Supplied files', self.r_supplied, 'folder', 6,
+        self.r_source.trace_add('write', lambda *_: self.show_info(self.r_source.get()))
+        self.r_expert.trace_add('write', lambda *_: self.expert_changed())
+        self.row(f, 'Decoded JSON', self.r_source, [('Decoded JSON (tab 2)', 'projection.json *.json'),
+                                                     ('PRG.DAT or HST', '*.dat *.DAT *.hst'), ('All', '*')], 0,
+                 'projection.json from tab 2 (a PRG.DAT or HST also works)', info='r_source')
+        self.row(f, 'Expert folder', self.r_expert, 'folder', 2,
+                 'program folder of HS+FS Experte, any version. Can be downloaded from the Gira website.',
+                 info='r_expert')
+        self.ttk.Label(f, textvariable=self.r_expert_note, foreground='#1f4e9c').grid(row=4, column=1, columnspan=4,
+                                                                                    sticky='w')
+        self.row(f, 'Supplied files', self.r_supplied, 'folder', 5,
                  'one folder for everything you supply: hsl\\, designs\\, quadclient\\ (made on the first run)',
                  extra=('Open', lambda: self.r_supplied.get() and open_folder(self.r_supplied.get())))
-        self.row(f, 'Project folder', self.r_out, 'folder', 8, 'where Expert keeps its projects')
-        self.ttk.Label(f, text='Project name').grid(row=10, column=0, sticky='w', pady=2)
-        self.ttk.Entry(f, textvariable=self.r_name, width=30).grid(row=10, column=1, sticky='w', pady=2)
-        self.ttk.Label(f, text='If something is missing').grid(row=11, column=0, sticky='w', pady=(6, 0))
+        self.ttk.Button(f, text='ⓘ', width=3, command=self.show_dependencies).grid(row=5, column=4, padx=(4, 0))
+        self.row(f, 'Save project in', self.r_out, 'folder', 7, "Expert's Projekte folder, so Expert lists it directly",
+                 info='r_out')
+        self.field(f, 'Project name', self.r_name, 9, info='r_name')
+        self.ttk.Label(f, text='If something is missing').grid(row=10, column=0, sticky='w', pady=(6, 0))
         opts = self.ttk.Frame(f)
-        opts.grid(row=11, column=1, columnspan=3, sticky='w', pady=(6, 0))
+        opts.grid(row=10, column=1, columnspan=3, sticky='w', pady=(6, 0))
         self.ttk.Radiobutton(opts, text='rebuild it from the input', variable=self.r_rebuild, value=True).pack(side='left')
         self.ttk.Radiobutton(opts, text='stop, I will supply it', variable=self.r_rebuild,
                              value=False).pack(side='left', padx=(12, 0))
+        self.info_button(opts, 'r_rebuild', 'If something is missing')
         buttons = self.ttk.Frame(f)
-        buttons.grid(row=12, column=1, columnspan=3, sticky='w')
+        buttons.grid(row=11, column=1, columnspan=3, sticky='w')
         for text, cmd in (('1. Generate project', self.generate), ('2. Audit saved HST…', self.audit_saved)):
             b = self.ttk.Button(buttons, text=text, command=cmd)
             b.pack(side='left', padx=(0, 8), pady=(10, 0))
             self.buttons.append(b)
+        self.expert_changed()
+
+    def expert_changed(self):
+        """Name the Expert version found in the folder, and warn when the project needs another one."""
+        folder = self.r_expert.get().strip()
+        version = core.expert_version(folder)
+        needed = getattr(self, 'needed_expert', None)
+        if not folder:
+            note = 'No Expert folder chosen. Expert can be downloaded from the Gira website.'
+        elif version is None:
+            note = 'No Expert program found in this folder (experte.exe is missing).'
+        elif needed and version != needed:
+            note = 'Expert %s found; this project was made with Expert %s. Use Expert %s if you can.' % (
+                version, needed, needed)
+        else:
+            note = 'Expert %s found.' % version
+        self.r_expert_note.set(note)
+
+    def show_dependencies(self):
+        """Pop-up: what the program needs from outside (logic modules, designs, QuadClient parts) and what is missing."""
+        from tkinter import messagebox
+        if not self.require({'Decoded JSON': self.r_source}, files=('Decoded JSON',)):
+            return
+        source, expert, supplied = self.r_source.get(), self.r_expert.get().strip(), self.r_supplied.get().strip()
+        self.set_status('busy', 'Checking what the project needs…')
+        box = {}
+
+        def work():
+            try:
+                box['result'] = core.dependency_report(source, expert or None, supplied or None)
+            except Exception as exc:                     # unreadable input: shown, nothing written
+                box['error'] = '%s: %s' % (type(exc).__name__, exc)
+
+        t = threading.Thread(target=work, daemon=True)
+        t.start()
+
+        def wait():
+            if t.is_alive():
+                self.root.after(150, wait)
+                return
+            self.set_status('busy', 'Ready.')
+            if 'error' in box:
+                messagebox.showerror('Gira HomeServer Recovery', 'Could not read the input:\n%s' % box['error'])
+                return
+            self.text_window('What the project needs', core.INFO['r_supplied'] + '\n\n' + box['result'][1])
+        wait()
+
+    def text_window(self, title, text):
+        tk, ttk = self.tk, self.ttk
+        w = tk.Toplevel(self.root)
+        w.title(title)
+        w.geometry('760x520')
+        t = tk.Text(w, wrap='word')
+        sb = ttk.Scrollbar(w, command=t.yview)
+        t.configure(yscrollcommand=sb.set)
+        ttk.Button(w, text='Close', command=w.destroy).pack(side='bottom', pady=6)
+        sb.pack(side='right', fill='y')
+        t.pack(fill='both', expand=True)
+        t.insert('1.0', text)
+        t.configure(state='disabled')
+
+    # ---- project panel (right)
+    def project_panel(self, parent):
+        tk, ttk = self.tk, self.ttk
+        box = ttk.LabelFrame(parent, text='Project', padding=8)
+        box.pack(side='right', fill='y', padx=(8, 0))
+        self.panel = tk.Label(box, text='Choose a PRG.DAT (tab 2) or the decoded JSON (tab 3) to see what the project '
+                                        'contains and which Expert version it needs.', justify='left', anchor='nw',
+                              wraplength=220, width=30)
+        self.panel.pack(fill='both', expand=True)
+        self.panel_link = ttk.Label(box, text='', foreground='#1f4e9c', cursor='hand2', wraplength=220)
+        self.panel_link.pack(fill='x', pady=(6, 0))
+        self.panel_link.bind('<Button-1>', lambda e: self.panel_url and __import__('webbrowser').open(self.panel_url))
+        self.panel_url = None
+
+    def show_info(self, path):
+        """Read the project summary in the background (a large PRG.DAT takes a few seconds)."""
+        path = (path or '').strip()
+        if not path or not pathlib.Path(path).is_file() or path == self.info_for:
+            return
+        self.info_for = path
+        self.panel.configure(text='Reading %s…' % pathlib.Path(path).name, fg='#333333')
+
+        def work():
+            try:
+                self.info_queue.put((path, core.project_info(path), None))
+            except Exception as exc:                     # not a program download: shown in the panel
+                self.info_queue.put((path, None, '%s: %s' % (type(exc).__name__, exc)))
+        threading.Thread(target=work, daemon=True).start()
+        self.root.after(150, self.poll_info)
+
+    def poll_info(self):
+        try:
+            path, info, error = self.info_queue.get_nowait()
+        except queue.Empty:
+            self.root.after(150, self.poll_info)
+            return
+        if path != self.info_for:
+            return
+        if error:
+            self.panel.configure(text='Not a readable program download:\n%s' % error, fg=COLOURS['error'])
+            self.panel_link.configure(text='')
+            self.panel_url = None
+            return
+        self.panel.configure(text='%s\n\n%s' % (pathlib.Path(path).name, '\n'.join(core.info_lines(info))),
+                             fg='#000000')
+        self.needed_expert = info['expert']
+        self.panel_url = info['download_page'] or core.GIRA_DOWNLOADS
+        self.panel_link.configure(text='Download Expert %s from the Gira website' % (info['expert'] or ''))
+        if info['expert']:
+            installed = core.installed_experts().get(info['expert'])
+            if installed and self.r_expert.get() in ('', self.auto['expert']):
+                self.r_expert.set(str(installed))
+                self.auto['expert'] = self.r_expert.get()
+            if self.r_out.get() in ('', self.auto['out']):
+                self.r_out.set(self.text(core.documents_folder(info['expert'], 'Projekte')))
+                self.auto['out'] = self.r_out.get()
+        self.expert_changed()
 
     def generate(self):
-        need = {'Program download': self.r_source, 'Template project': self.r_template, 'Project folder': self.r_out,
+        from tkinter import messagebox
+        need = {'Decoded JSON': self.r_source, 'Expert folder': self.r_expert, 'Save project in': self.r_out,
                 'Project name': self.r_name}
-        if not self.require(need, files=('Program download', 'Template project')):
+        if not self.require(need, files=('Decoded JSON', 'Expert folder')):
+            return
+        if core.expert_version(self.r_expert.get()) is None:
+            messagebox.showerror('Gira HomeServer Recovery', 'No Expert program found in the Expert folder '
+                                 '(experte.exe is missing). Expert can be downloaded from the Gira website.')
             return
         src = self.r_source.get()
         self.run('reconstruct', core.reconstruct_command(
-            src, self.r_template.get(), self.r_out.get(), self.r_name.get().strip(), core.work_folder(src),
-            self.r_expert.get() or None, self.r_supplied.get() or None, rebuild=self.r_rebuild.get()))
+            src, self.r_out.get(), self.r_name.get().strip(), core.work_folder(src),
+            self.r_expert.get(), self.r_supplied.get() or None, rebuild=self.r_rebuild.get()))
 
     def audit_saved(self):
         from tkinter import filedialog, messagebox
-        if not self.require({'Program download': self.r_source}, files=('Program download',)):
+        if not self.require({'Decoded JSON': self.r_source}, files=('Decoded JSON',)):
             return
         work = core.work_folder(self.r_source.get())
         if not (work / 'report.json').is_file():
@@ -250,13 +402,14 @@ class App:
         self.c_hs3, self.c_blank = tk.StringVar(), tk.StringVar()
         self.c_out = tk.StringVar(value=self.text(core.documents_folder('4.13', 'Projekte')))
         self.row(f, 'Expert 4.4 project', self.c_hs3, [('Expert 4.4 project', '*.hs3')], 0,
-                 'the .hs3 file; its project folder must be next to it')
+                 'the .hs3 file; its project folder must be next to it', info='c_hs3')
         self.row(f, 'Blank 4.13 project', self.c_blank, [('Expert 4.13 project', '*.hs4')], 2,
-                 'a new, empty project saved by Expert 4.13')
-        self.row(f, 'Output folder', self.c_out, 'folder', 4, 'nothing is overwritten')
+                 'a new, empty project saved by Expert 4.13', info='c_blank')
+        self.row(f, 'Output folder', self.c_out, 'folder', 4, 'nothing is overwritten', info='c_out')
         self.c_import = tk.BooleanVar(value=False)
         self.ttk.Checkbutton(f, variable=self.c_import, text='Add the QuadClient templates and plug-ins that Expert '
                              '4.13 lacks (only adds, never replaces)').grid(row=6, column=1, columnspan=3, sticky='w')
+        self.info_button(f, 'c_import', 'QuadClient templates and plug-ins', row=6, column=4, padx=(4, 0))
         self.button(f, 'Convert', self.convert, 7)
 
     def convert(self):
@@ -280,10 +433,11 @@ class App:
         for v in (self.k_export, self.k_reference):
             v.trace_add('write', lambda *_: self.compare_mode())
         hst = [('HST', '*.hst'), ('All', '*')]
-        self.row(f, 'Export (HST)', self.k_export, hst, 0, 'the HST saved by Expert')
+        self.row(f, 'Export (HST)', self.k_export, hst, 0, 'the HST saved by Expert', info='k_export')
         self.row(f, 'Reference', self.k_reference, [('PRG.DAT or HST', '*.dat *.DAT *.hst'), ('All', '*')], 2,
-                 'PRG.DAT of the HomeServer, or another HST')
-        self.ttk.Label(f, textvariable=self.k_mode, foreground='#1f4e9c').grid(row=4, column=1, sticky='w', pady=4)
+                 'PRG.DAT of the HomeServer, or another HST', info='k_reference')
+        self.ttk.Label(f, textvariable=self.k_mode, foreground='#1f4e9c').grid(row=4, column=1, columnspan=4,
+                                                                             sticky='w', pady=4)
         self.button(f, 'Compare', self.compare, 5)
 
     def compare_mode(self):
@@ -309,14 +463,14 @@ class App:
         f = self.frame(book, '5 · Upload')
         self.ttk.Label(f, text='Experimental. Replaces the project on the HomeServer and restarts it, after a backup. '
                        'For production transfers use Gira\'s own software.', foreground='#a05a00',
-                       wraplength=700).grid(row=0, column=0, columnspan=4, sticky='w', pady=(0, 6))
+                       wraplength=640).grid(row=0, column=0, columnspan=5, sticky='w', pady=(0, 6))
         self.u_hst = tk.StringVar()
         self.u_expert = tk.StringVar(value=self.text(core.expert_folder('4.4')))
-        self.row(f, 'HST file', self.u_hst, [('HST', '*.hst')], 1, 'saved by Expert 4.4 (Transfer → Save in file)')
-        self.row(f, 'Expert folder', self.u_expert, 'folder', 3, 'optional: also checks the HST signature')
+        self.row(f, 'HST file', self.u_hst, [('HST', '*.hst')], 1, 'saved by Expert 4.4 (Transfer → Save in file)', info='u_hst')
+        self.row(f, 'Expert folder', self.u_expert, 'folder', 3, 'optional: also checks the HST signature', info='u_expert')
         self.u = self.connection_fields(f, 'u', 5)
         self.u_folder = tk.StringVar(value=str(core.UPLOAD.parent))
-        self.row(f, 'Backup folder', self.u_folder, 'folder', 9, 'a new HS-Upload-<time> folder is made here')
+        self.row(f, 'Backup folder', self.u_folder, 'folder', 9, 'a new HS-Upload-<time> folder is made here', info='u_folder')
         buttons = self.ttk.Frame(f)
         buttons.grid(row=11, column=1, columnspan=3, sticky='w')
         for text, cmd in (('Check HST (offline)', self.check_upload), ('Back up and upload…', self.upload)):
@@ -463,6 +617,8 @@ class App:
         self.set_status(level, text)
         if self.tool == 'extract' and code == 0 and core.downloaded_prg(self.output):
             self.d_prg.set(core.downloaded_prg(self.output))
+        if self.tool == 'decode' and code == 0 and core.decoded_json(self.output):
+            self.r_source.set(core.decoded_json(self.output))
 
     def set_status(self, level, text):
         self.status.configure(text=text, fg=COLOURS[level])
