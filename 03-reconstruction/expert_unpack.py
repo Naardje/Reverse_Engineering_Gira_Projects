@@ -204,7 +204,7 @@ def run_self_test():
                        (folder / 'dat/logik.dat').is_file() and (folder / MARK).is_file()))
         import dependencies
         checks.append(('the QuadClient check finds the templates, plug-ins, symbols and designs in the unpacked folder',
-                       dependencies.quad_root(folder) == folder / '$DOCUMENTS/Gira/HS+FS Experte 9.9/quad'))
+                       dependencies.quad_root(folder) == (folder / '$DOCUMENTS/Gira/HS+FS Experte 9.9/quad').resolve()))
         again = unpack(exe, dest, seven)
         checks.append(('the setup .exe itself also works; a version already unpacked is used as it is',
                        again == folder))
