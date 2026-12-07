@@ -153,6 +153,8 @@ def synthetic_installer(t, seven):
     """A stand-in for the setup .exe (a 7-Zip archive with Expert's layout and made-up files), for tests."""
     src = Path(t) / 'src'
     (src / '$DOCUMENTS/Gira/HS+FS Experte 9.9/logic').mkdir(parents=True)
+    (src / '$DOCUMENTS/Gira/HS+FS Experte 9.9/quad/templates').mkdir(parents=True)
+    (src / '$DOCUMENTS/Gira/HS+FS Experte 9.9/quad/templates/readme.txt').write_bytes(b'synthetic')
     (src / '$PLUGINSDIR').mkdir()
     (src / 'hsv/en').mkdir(parents=True)
     (src / 'dat').mkdir()
@@ -200,6 +202,9 @@ def run_self_test():
         again = unpack(exe, dest, seven)
         checks.append(('an interrupted unpack (no mark of a finished run) is completed by unpacking again',
                        (folder / 'dat/logik.dat').is_file() and (folder / MARK).is_file()))
+        import dependencies
+        checks.append(('the QuadClient check finds the templates, plug-ins, symbols and designs in the unpacked folder',
+                       dependencies.quad_root(folder) == folder / '$DOCUMENTS/Gira/HS+FS Experte 9.9/quad'))
         again = unpack(exe, dest, seven)
         checks.append(('the setup .exe itself also works; a version already unpacked is used as it is',
                        again == folder))

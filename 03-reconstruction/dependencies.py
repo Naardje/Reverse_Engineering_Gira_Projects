@@ -120,10 +120,13 @@ def inside(path, folder):
 
 
 def quad_root(expert_root):
-    """Expert's quad folder (<drive>/users/<Public|user>/Documents/Gira/<program folder name>/quad), or None."""
+    """Expert's quad folder (<drive>/users/<Public|user>/Documents/Gira/<program folder name>/quad; in an unpacked
+    installer $DOCUMENTS/Gira/HS+FS Experte <version>/quad), or None."""
     if not expert_root:
         return None
     program = pathlib.Path(expert_root).resolve()
+    if (program / '$DOCUMENTS').is_dir():               # an installer unpacked with expert_unpack.py
+        return next((d / 'quad' for d in logic_library.documents_dirs(program) if (d / 'quad').is_dir()), None)
     drive = program.parents[2] if len(program.parents) > 2 else program
     rel = pathlib.Path('Documents', 'Gira', program.name, 'quad')
     cands = [drive / 'users' / 'Public' / rel, drive / 'Users' / 'Public' / rel]
