@@ -85,7 +85,8 @@ def _convert(value, old_type, new_type, entries):
 def check_function(attrs, old, new):
     """One <device>: {'fixes': {attribute: value}, 'lost': [slot], 'hidden': [slot], 'review': [text],
     'unlinked_required': [slot], 'pinned': [param], 'look': [param]}."""
-    out = {'fixes': {}, 'lost': [], 'hidden': [], 'review': [], 'unlinked_required': [], 'pinned': [], 'look': []}
+    out = {'fixes': {}, 'lost': [], 'hidden': [], 'review': [], 'unlinked_required': [], 'pinned': [], 'look': [],
+           'unused': []}
     values = {k[4:]: v for k, v in attrs.items() if k.startswith('par_')}
     linked = {k[4:]: v for k, v in attrs.items() if k.startswith('tpl_') and v not in ('', '-')}
     if old:
@@ -149,6 +150,7 @@ def check_function(attrs, old, new):
     effective = dict(values)
     effective.update({k[4:]: v for k, v in out['fixes'].items() if k.startswith('par_')})
     hidden = quad_project.hidden_slots(new, effective)
+    out['unused'] = sorted(p for p in quad_project.hidden_parameters(new, effective) if effective.get(p, '') != '')
     sub = out['fixes'].get('subtpl', attrs.get('subtpl', ''))
     if sub.isdigit():                              # slots of other variants (used_on_subtemplate counts from 1)
         hidden |= {s for s, on in (new.get('used_on') or {}).items() if int(sub) + 1 not in on}
@@ -177,7 +179,7 @@ def analyse(project_dir, target_templates, source_templates=None):
     text = xml.read_bytes().decode('utf-8-sig', 'replace')
     old_tpls = dict(source_templates or {})
     old_tpls.update(project_templates(project_dir))
-    lost, hidden, review, unlinked, pinned, look = {}, {}, {}, {}, {}, {}
+    lost, hidden, review, unlinked, pinned, look, unused = {}, {}, {}, {}, {}, {}, {}
     for m in DEVICE.finditer(text):
         a = _attrs(m.group(0))
         tid, did = a.get('tpl'), a.get('id')
@@ -208,6 +210,8 @@ def analyse(project_dir, target_templates, source_templates=None):
             pinned.setdefault((tid, p), []).append(name)
         for p in r['look']:
             look.setdefault(tid, set()).add(p)
+        for p in r['unused']:
+            unused.setdefault((tid, p), []).append(name)
     for name, slots in sorted(lost.items()):
         out['problems'].append('QuadClient function %s: slot(s) %s no longer exist in the newer template; their '
                                'links are lost' % (name, ', '.join(slots)))
@@ -229,6 +233,7 @@ def analyse(project_dir, target_templates, source_templates=None):
     out['summary'] = {'functions': out['functions'], 'checked': out['checked'],
                       'with_changes': len(out['fixes']), 'links_lost': sum(len(v) for v in lost.values()),
                       'links_hidden': sum(len(v) for v in hidden.values()),
+                      'parameters_unused': {'%s %s' % k: len(v) for k, v in sorted(unused.items())},
                       'look_from_target': {t: sorted(v) for t, v in sorted(look.items())}}
     return out
 
@@ -354,6 +359,15 @@ def run_self_test():
         checks.append(('a slot used on other variants only: not required here, and a link on it is a problem',
                        r3['unlinked_required'] == [] and r4['unlinked_required'] == ['slot_pin']
                        and r5['hidden'] == ['slot_pin']))
+    t6 = quad_project.parse_template(_iface(['slot_dim'], {
+        'par_mode': ('SELECT', '1', [('par_on', 'visible_selection', '1')], ['0', '1', '2']),
+        'par_preset': ('BOOLEAN', 'true', [('par_comfort', 'visible_on', 'true')], []),
+        'par_on': ('TEXT', '#ON', [], []), 'par_comfort': ('INTEGER', '21', [], [])}))
+    r6 = check_function({'tpl': '9-5', 'par_par_mode': '2', 'par_par_on': 'ON', 'par_par_preset': 'false',
+                         'par_par_comfort': '21'}, None, t6)
+    r7 = check_function({'tpl': '9-5', 'par_par_mode': '1', 'par_par_on': 'ON'}, None, t6)
+    checks.append(('a parameter value the function\'s own settings hide is reported as unused, not as lost',
+                   r6['unused'] == ['par_comfort', 'par_on'] and r7['unused'] == [] and not r6['lost']))
     failed = [n for n, ok in checks if not ok]
     for n, ok in checks:
         print('%s %s' % ('ok  ' if ok else 'FAIL', n))

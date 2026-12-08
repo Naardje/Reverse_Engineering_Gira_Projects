@@ -46,11 +46,12 @@ GENERATED_MIN = 1000000000
 
 
 def source_ids_of_project(raw):
-    """Source object IDs (11001 records) of an .hs3 or .hs4 project file given as bytes, in the order of the file:
-    Expert numbers the runtime objects 1, 2, 3, ... in this order."""
+    """Source object IDs (internal objects 11001 and bus objects 11002) of an .hs3 or .hs4 project file given as
+    bytes, in the order of the file: Expert numbers the runtime objects 1, 2, 3, ... in this order, both kinds
+    together."""
     ids, seen = [], set()
     for line in raw.decode('cp1252', 'replace').splitlines():
-        if line.startswith('11001|'):
+        if line.startswith(('11001|', '11002|')):
             f = line.split('|')
             if len(f) > 1 and f[1].strip().isdigit() and int(f[1]) not in seen:
                 seen.add(int(f[1]))
@@ -58,8 +59,15 @@ def source_ids_of_project(raw):
     return ids
 
 
-def _objects(rows):
-    return {r[1].strip(): r for r in rows if r[0] == '4000' and len(r) > 4}
+def _generated(rt):
+    """QuadConfig's own objects and logic blocks (IDs from GENERATED_MIN): each QuadConfig version generates them
+    from the QuadClient configuration, so their numbers and fields are not comparable across versions."""
+    return rt.strip().isdigit() and int(rt) >= GENERATED_MIN
+
+
+def _objects(rows, generated=False):
+    """Runtime objects by ID: the project's own (default) or QuadConfig's (generated=True)."""
+    return {r[1].strip(): r for r in rows if r[0] == '4000' and len(r) > 4 and _generated(r[1]) == generated}
 
 
 def _trans_ko(files):
@@ -83,8 +91,7 @@ def object_keys(rows, files, project_ids=None, other_ids=None):
     if len(keys) == len(objs):
         return keys
     if project_ids and len(project_ids) == len(objs):
-        rts = sorted(objs, key=int)
-        for rt, sid in zip(rts, project_ids):
+        for rt, sid in zip(sorted(objs, key=int), project_ids):
             keys.setdefault(rt, (sid, 'source project order'))
         return keys
     for rt, sid in _trans_ko(files).items():
@@ -106,7 +113,8 @@ def object_keys(rows, files, project_ids=None, other_ids=None):
 def translate(rows, keys):
     """Logic and alias rows with every object reference replaced by 'S<source ID>' (or 'R<runtime ID>' when the
     object has no key), so that the circuit can be compared across versions."""
-    k = lambda v: ('S%d' % keys[v.strip()][0]) if v.strip() in keys else 'R' + v.strip()
+    k = lambda v: 'QuadConfig' if _generated(v) else ('S%d' % keys[v.strip()][0]) if v.strip() in keys \
+        else 'R' + v.strip()
     out = []
     for r in rows:
         r = list(r)
@@ -158,6 +166,7 @@ def compare_objects(ref_rows, exp_rows, kref, kexp):
         (sid, ha.prg.unquote(objs[rt][4])) for sid, rt in sid_rt.items() if ha.prg.unquote(objs[rt][4]))
     return {
         'reference': len(ro), 'export': len(eo), 'compared': len(common),
+        'quadconfig_objects': {'reference': len(_objects(ref_rows, True)), 'export': len(_objects(exp_rows, True))},
         'without_key': {'reference': sorted((rt for rt in ro if rt not in kref), key=int)[:ha.LIST_LIMIT],
                         'export': sorted((rt for rt in eo if rt not in kexp), key=int)[:ha.LIST_LIMIT],
                         'reference_count': sum(1 for rt in ro if rt not in kref),
@@ -251,6 +260,28 @@ def compare_record_types(ref, exp):
             'count_differences': shared, 'equal_types': sum(1 for t in set(a) & set(b) if a[t] == b[t])}
 
 
+def compare_network(ra, rb):
+    """Network settings (8007: access, address, netmask, gateway, DNS 1 and 2, HTTP port, ...) and the device portal
+    (4047) by content. The access value is numbered differently by each version (Expert 4.13: 100 + its "Portal"
+    setting) and is shown, not compared; "dhcp;" in an address field is Expert 4.13's DHCP."""
+    one = lambda rows, c: next((tuple(x.strip().strip('"') for x in r[1:]) for r in rows if r[0] == c), None)
+    na, nb = one(ra, '8007'), one(rb, '8007')
+    out = {'access': {'reference': na[0] if na else None, 'export': nb[0] if nb else None}, 'differences': []}
+    if na and nb:
+        for i, what in ((1, 'IP address'), (2, 'netmask'), (3, 'gateway'), (4, 'DNS 1'), (5, 'DNS 2'),
+                        (6, 'HTTP port')):
+            x, y = (na[i] if i < len(na) else None), (nb[i] if i < len(nb) else None)
+            if x != y:
+                out['differences'].append('%s differs%s' % (what, ' (DHCP in the export)' if y == 'dhcp;' else ''))
+    elif na or nb:
+        out['differences'].append('network settings (8007) on one side only')
+    pa, pb = one(ra, '4047'), one(rb, '4047')
+    if pa != pb:
+        out['differences'].append('device portal (4047): %s' % ('only in reference' if pa and not pb else
+                                                                'only in export' if pb and not pa else 'differs'))
+    return out
+
+
 def _base(template):
     """'1-118_1' -> '1-118': the template without the variant number."""
     return (template or '').split('_', 1)[0]
@@ -262,18 +293,30 @@ def _value(v):
     return {'true': '1', 'false': '0'}.get(t, (v or '').strip())
 
 
-def quad_functionality(ref, exp, kref=None, kexp=None):
+def export_templates(quad):
+    """QuadConfig device templates of the export's Expert (its quad folder): {template id: template}."""
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / '03-reconstruction'))
+    import quad_project
+    return quad_project, quad_project.load_templates(pathlib.Path(quad) / 'templates' / 'data')
+
+
+def quad_functionality(ref, exp, kref=None, kexp=None, templates=None):
     """The QuadClient compared for what it does across Expert versions: every connection (function, slot, object
     by group address, else by source object ID through kref / kexp, the runtime ID -> source ID maps of
     object_keys) of the reference must be in the export; parameters are compared by value (yes/no = 1/0), and a
     parameter that only one side's template version has (none of that side's functions of that template set it)
-    is version-specific, not a finding."""
+    is version-specific, not a finding. A connection to one of QuadConfig's own objects counts as a connection to
+    that kind of object (each QuadConfig version generates and numbers them itself). templates: (quad_project,
+    export_templates) of the export's Expert; with them a reference value that the export compiles empty because
+    the function's own settings hide the parameter in the newer template is "unused", not a finding."""
     qa, qb = ha.quad_view(ref), ha.quad_view(exp)
     if not qa or not qb or 'error' in qa or 'error' in qb:
         return None
 
     def target(l, keys):
         t = ha.link_target(l)
+        if t.startswith('internal:') and _generated(t[9:]):
+            return 'internal:QuadConfig'
         if t.startswith('internal:') and keys and t[9:] in keys:
             return 'source:%d' % keys[t[9:]][0]
         return t
@@ -289,24 +332,52 @@ def quad_functionality(ref, exp, kref=None, kexp=None):
     def known(q):
         return {(_base(f['template']), p['parameter'] or '') for f in q['functions'] for p in f['parameters']}
     ca, cb = conns(qa, kref), conns(qb, kexp)
+    ref_slots = {(_base(t), sl) for _, t, sl, _ in ca}
+    # a slot the reference's template version does not use, which QuadConfig links to its own objects: the newer
+    # template's addition, generated by QuadConfig itself
+    vs_conn = collections.Counter({k: n for k, n in (cb - ca).items()
+                                   if k[3] == 'internal:QuadConfig' and (_base(k[1]), k[2]) not in ref_slots})
     pa, pb = params(qa), params(qb)
     ka, kb = known(qa), known(qb)
     only_ref, only_exp = pa - pb, pb - pa
     vs_ref = collections.Counter({k: n for k, n in only_ref.items() if (k[1], k[2]) not in kb})
     vs_exp = collections.Counter({k: n for k, n in only_exp.items() if (k[1], k[2]) not in ka})
+    unused_ref, unused_exp = collections.Counter(), collections.Counter()
+    if templates:
+        qp, tpls = templates
+        efn = {f['name']: f for f in qb['functions']}
+        for k, n in (only_ref - vs_ref).items():
+            f = efn.get(k[0])
+            if not f:
+                continue
+            tpl = tpls.get(f['template']) or tpls.get(_base(f['template']))
+            vals = {p['parameter']: p['value'] for p in f['parameters']}
+            if tpl and vals.get(k[2]) == '' and k[2] in qp.hidden_parameters(tpl, vals):
+                unused_ref[k] += n
+                unused_exp[(k[0], k[1], k[2], '')] += n
     return {
         'connections_missing_in_export': ha.counter_diff(ca, cb, key=repr)['only_reference'],
         'connections_missing_in_export_count': sum((ca - cb).values()),
-        'connections_only_in_export_count': sum((cb - ca).values()),
+        'connections_only_in_export_count': sum((cb - ca - vs_conn).values()),
+        'connections_version_specific': _sum_by(collections.Counter(
+            {(None, _base(k[1]), k[2], k[0]): n for k, n in vs_conn.items()})),
         'connections_reference': sum(ca.values()), 'connections_export': sum(cb.values()),
-        'parameters': ha.counter_diff(only_ref - vs_ref, only_exp - vs_exp, key=repr),
+        'parameters': ha.counter_diff(only_ref - vs_ref - unused_ref, only_exp - vs_exp - unused_exp, key=repr),
+        'parameters_unused': _sum_by(unused_ref),
         'parameters_version_specific': {
             'only_reference': sorted({'%s %s' % (k[1], k[2]) for k in vs_ref}),
             'only_export': sorted({'%s %s' % (k[1], k[2]) for k in vs_exp})},
     }
 
 
-def migration_audit(export_raw, reference_raw, reference_project=None, export_project=None):
+def _sum_by(counter):
+    out = collections.Counter()
+    for k, n in counter.items():
+        out['%s %s' % (k[1], k[2])] += n
+    return dict(sorted(out.items()))
+
+
+def migration_audit(export_raw, reference_raw, reference_project=None, export_project=None, export_quad=None):
     exp, ref = ha.load_source(export_raw), ha.load_source(reference_raw)
     rr, er = ha.fields_of(ref['records']), ha.fields_of(exp['records'])
     pr = source_ids_of_project(reference_project) if reference_project else None
@@ -338,8 +409,11 @@ def migration_audit(export_raw, reference_raw, reference_project=None, export_pr
         'expert_files': {c: {'reference': sum(1 for r in rr if r[0] == c), 'export': sum(1 for r in er if r[0] == c)}
                          for c in EXPERT_FILES},
         'quadclient': ha.compare_quad(ref, exp),
-        'quadclient_functionality': quad_functionality(ref, exp, kref, kexp),
+        'quadclient_functionality': quad_functionality(ref, exp, kref, kexp,
+                                                       export_templates(export_quad) if export_quad else None),
         'record_types': compare_record_types(ref, exp),
+        'network': compare_network(rr, er),
+        'export_quad': bool(export_quad),
     }
     report['findings'] = findings(report)
     report['unjudged_findings'] = unjudged(report)
@@ -374,6 +448,8 @@ def findings(r):
                                      % (lg['unmatched_instance_counts']['reference'],
                                         lg['unmatched_instance_counts']['export'])
                                      if lg.get('unmatched_instance_counts') else ''))
+    for d in r.get('network', {}).get('differences', []):
+        out.append('network settings: ' + d)
     q = r['quadclient']
     qf = r.get('quadclient_functionality')
     if 'functions' in q:
@@ -389,7 +465,9 @@ def findings(r):
         pd = qf['parameters'] if qf else q['parameters']
         if pd['only_reference_count'] or pd['only_export_count']:
             out.append('QuadClient parameters: %d value(s) only in reference, %d only in export (parameters both '
-                       'template versions have)' % (pd['only_reference_count'], pd['only_export_count']))
+                       'template versions have)%s' % (pd['only_reference_count'], pd['only_export_count'],
+                                                      '' if r.get('export_quad') else '; give --export-quad to see '
+                                                      'which the function\'s own settings hide in the newer template'))
     elif q.get('reference_present') != q.get('export_present') or q.get('error'):
         out.append('QuadClient: %s' % (q.get('error') or 'present on one side only'))
     for code in LISTS:
@@ -409,6 +487,12 @@ def unjudged(r):
         if o['without_key']['%s_count' % side]:
             out.append('objects: %d %s object(s) without a source ID; not compared (give --%s-source)'
                        % (o['without_key']['%s_count' % side], side, side))
+    q = o.get('quadconfig_objects') or {}
+    if q.get('reference') or q.get('export'):
+        out.append('objects: QuadConfig\'s own objects (IDs from %d): %d in reference, %d in export; each QuadConfig '
+                   'version generates them from the QuadClient configuration, so they are not compared one by one '
+                   '(in the logic they count as one kind of object)' % (GENERATED_MIN, q.get('reference', 0),
+                                                                          q.get('export', 0)))
     inferred = sum(n for s in ('reference', 'export') for e, n in o['key_evidence'][s].items() if 'inferred' in e)
     if inferred:
         out.append('objects: %d source ID(s) inferred by the anchored rank rule' % inferred)
@@ -443,6 +527,15 @@ def unjudged(r):
         out.append('QuadClient parameters that only one template version has (version-specific): reference %s; '
                    'export %s' % (', '.join(qf['parameters_version_specific']['only_reference'][:20]) or '-',
                                   ', '.join(qf['parameters_version_specific']['only_export'][:20]) or '-'))
+    if qf and qf.get('connections_version_specific'):
+        out.append('QuadClient connections only in the export on slots of the newer template that QuadConfig links to '
+                   'its own objects (version-specific): %s' % ', '.join('%s (%d)' % kv for kv in
+                                                                       qf['connections_version_specific'].items()))
+    if qf and qf.get('parameters_unused'):
+        out.append('QuadClient parameters: %d reference value(s) compiled empty in the export because the function\'s '
+                   'own settings hide them in the newer template (not used): %s'
+                   % (sum(qf['parameters_unused'].values()),
+                      ', '.join('%s (%d)' % kv for kv in qf['parameters_unused'].items())))
     vs = r['record_types']['version_specific']
     if vs['only_reference'] or vs['only_export']:
         out.append('record types on one side only (version-specific): reference %s; export %s'
@@ -528,9 +621,39 @@ def run_self_test():
         qi_exp = {'functions': [{'name': 'Lamp', 'template': '0-1_2', 'parameters': [],
                                  'connections': [{'slot': 'dim_s', 'quad_id': 1, 'group_address': '', 'object_id': 8}]}]}
         shifted = quad_functionality(qi_ref, qi_exp, {'7': (20062, '')}, {'8': (20062, '')})
+        qg_ref = {'functions': [{'name': 'RGB', 'template': '1-120', 'parameters': [],
+                                 'connections': [{'slot': 'slot_color', 'quad_id': 1, 'group_address': '',
+                                                  'object_id': 1000001005}]}]}
+        qg_exp = {'functions': [{'name': 'RGB', 'template': '1-120', 'parameters': [],
+                                 'connections': [{'slot': 'slot_color', 'quad_id': 1, 'group_address': '',
+                                                  'object_id': 1000001011}]}]}
+        generated = quad_functionality(qg_ref, qg_exp)
+        qg_new = {'functions': [dict(qg_exp['functions'][0], connections=qg_exp['functions'][0]['connections'] + [
+            {'slot': 'slot_ct2ui', 'quad_id': 2, 'group_address': '', 'object_id': 1000001012}])]}
+        added = quad_functionality(qg_ref, qg_new)
+        tpl = {'params': {'par_mode': ('SELECT', '1', [('par_on', 'selection', '1')]), 'par_on': ('TEXT', '#ON', [])},
+               'slots': []}
+
+        class _QP:
+            @staticmethod
+            def hidden_parameters(t, v):
+                return {'par_on'} if v.get('par_mode') != '1' else set()
+        qh_ref = {'functions': [fn('Dim', '1-102', [], [('par_mode', '2'), ('par_on', 'ON')])]}
+        qh_exp = {'functions': [fn('Dim', '1-102', [], [('par_mode', '2'), ('par_on', '')])]}
+        hidden = quad_functionality(qh_ref, qh_exp, templates=(_QP, {'1-102': tpl}))
+        hidden_plain = quad_functionality(qh_ref, qh_exp)
         unkeyed = quad_functionality(qi_ref, qi_exp)
     finally:
         ha.quad_view = saved
+    checks.append(('QuadClient: a link to one of QuadConfig\'s own objects counts as a link to that kind of object',
+                   generated['connections_missing_in_export_count'] == 0))
+    checks.append(('QuadClient: a new slot that QuadConfig links to its own object is version-specific',
+                   added['connections_only_in_export_count'] == 0
+                   and added['connections_version_specific'] == {'1-120 slot_ct2ui': 1}))
+    checks.append(('QuadClient: a value the export compiles empty because the function\'s settings hide it is unused '
+                   '(with the export\'s templates), a finding without them',
+                   hidden['parameters']['only_reference_count'] == 0 and hidden['parameters_unused'] == {'1-102 par_on': 1}
+                   and hidden_plain['parameters']['only_reference_count'] == 1))
     checks.append(('QuadClient: an internal object is compared by its source ID, not its runtime ID',
                    shifted['connections_missing_in_export_count'] == 0
                    and unkeyed['connections_missing_in_export_count'] == 1))
@@ -541,6 +664,15 @@ def run_self_test():
                                                      'only_export': ['1-118 par_use_pin']}),
         ('QuadClient: a lost connection and a changed value are found',
          bad['connections_missing_in_export_count'] == 1 and bad['parameters']['only_export_count'] == 1)]
+    n44 = [['8007', '3', '"192.0.2.10"', '"255.255.255.0"', '"192.0.2.1"', '"192.0.2.53"', '"192.0.2.54"', '80', '500'],
+           ['4047', '"portal.example.invalid"', '"my-home-name"']]
+    n413 = [['8007', '101'] + n44[0][2:] + ['443', '0'], n44[1]]
+    dhcp = [['8007', '106'] + ['"dhcp;"'] * 5 + ['80', '500', '443', '0']]
+    checks += [('network: same addresses and portal across versions is no difference',
+                compare_network(n44, n413)['differences'] == []),
+               ('network: DHCP instead of the fixed address and a lost device portal are found',
+                compare_network(n44, dhcp)['differences'][0] == 'IP address differs (DHCP in the export)'
+                and 'device portal (4047): only in reference' in compare_network(n44, dhcp)['differences'])]
     for name, ok in checks:
         print('%s %s' % ('ok  ' if ok else 'FAIL', name))
     return all(ok for _, ok in checks)

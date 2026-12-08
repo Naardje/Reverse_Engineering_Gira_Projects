@@ -124,6 +124,17 @@ def hidden_slots(template, values):
     """Slots QuadConfig writes as tpl_<slot>="-" (hidden by a parameter dependency), as in its device writer:
     a SELECT parameter hides a dependent slot unless its value is in visible_selection; a BOOLEAN one hides it
     when its value differs from visible_on (dependencies with "follow" are not evaluated there)."""
+    return _hidden(template, values) & set(template['slots'])
+
+
+def hidden_parameters(template, values):
+    """Parameters hidden by another parameter's dependency, by the same rules as hidden_slots. QuadConfig 4.13
+    drops their values on saving and the compiler writes them empty: with these settings the function does not
+    use them."""
+    return _hidden(template, values) & set(template['params'])
+
+
+def _hidden(template, values):
     hidden = set()
     for pid, (ptype, default, deps) in template['params'].items():
         value = values.get(pid, default)
@@ -135,7 +146,7 @@ def hidden_slots(template, values):
             elif ptype != 'SELECT' and kind == 'on':
                 if _net_bool(arg) != _net_bool(value):
                     hidden.add(target)
-    return hidden & set(template['slots'])
+    return hidden
 
 
 class _Ids:

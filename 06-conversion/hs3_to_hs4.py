@@ -101,6 +101,48 @@ PASSWORD_POLICY = ('10001', 13)
 PASSWORD_POLICY_OLD_RULES = ('0', '1')
 
 
+# Network settings 10006. Field 4: Expert 4.4 "Internetzugang" (0 none, 1/3 ISDN on request/permanent with the device
+# portal, 2/4 the same with DynDNS.org, 5/6 router on request/keep the connection, with the portal, 7 dedicated line);
+# Expert 4.13 "Portal" (0 no connection to the portal, 1 keep the connection, 2 only on request; its lang.xml).
+# Measured with Expert 4.13: runtime 8007 field 0 = 100 + this value, and the device portal (4047) is compiled only
+# for 1 and 2. Field 34, new in 4.13: 1 = DHCP (runtime 8007 holds "dhcp;" instead of the addresses); the blank project
+# has 1, Expert 4.4 had no DHCP.
+NETWORK = '10006'
+NETWORK_ACCESS = 4
+NETWORK_DHCP = 34
+PORTAL_4_13 = {'0': '0', '1': '2', '3': '1', '5': '2', '6': '1', '2': '0', '4': '0', '7': '0'}
+
+
+def network_settings(r, old_len, report):
+    """Carry 4.4 network settings (10006) over to Expert 4.13's meaning of fields 4 and 34; r is already padded."""
+    if old_len > NETWORK_DHCP or len(r) <= NETWORK_DHCP:
+        return r
+    old = r[NETWORK_ACCESS]
+    new = PORTAL_4_13.get(old)
+    r[NETWORK_DHCP] = '0'
+    note = {'internet_access_4_4': old, 'portal_4_13': new if new is not None else old, 'dhcp': 'off'}
+    if new is None:
+        report['problems'].append('network settings: internet access %r of Expert 4.4 is unknown; set "Portal" in the '
+                                  'project settings of Expert 4.13' % old)
+    else:
+        r[NETWORK_ACCESS] = new
+        if old in ('1', '3'):
+            report['needs_review'].append({'what': 'network settings: Expert 4.13 has no ISDN connection; the device '
+                                                   'portal connection (%s) now goes through the network'
+                                                   % ('kept' if new == '1' else 'on request')})
+        elif old in ('2', '4'):
+            report['needs_review'].append({'what': 'network settings: Expert 4.13 offers no ISDN connection with '
+                                                   'DynDNS.org; "Portal" is set to no connection'})
+        elif old == '7':
+            report['assumptions'].append('network settings: the dedicated line (Standleitung) of Expert 4.4 used no '
+                                         'device portal; "Portal" is set to no connection')
+    report['assumptions'].append('network settings: fixed IP address as in Expert 4.4 (DHCP, new in 4.13, off); '
+                                 'internet access %s of Expert 4.4 is "Portal" %s in Expert 4.13 (0 none, 1 keep the '
+                                 'connection, 2 only on request)' % (old, note['portal_4_13']))
+    report['network'] = note
+    return r
+
+
 def convert_records(body, blank_body, report, new_password_rules=False):
     """Return the converted body lines of a 4.4 project, with every change recorded in report."""
     blank = [f(l) for l in blank_body]
@@ -150,6 +192,8 @@ def convert_records(body, blank_body, report, new_password_rules=False):
                         'is switched on, so the existing HomeServer and QuadClient passwords stay valid in Expert '
                         '4.13 (a weak one is shown as a warning); switch it off in the project settings to enforce '
                         'the 4.13 password rules')
+            if r[0] == NETWORK:
+                r = network_settings(r, old_len, report)
             padded[r[0]] = {'fields': '%d -> %d' % (old_len, len(ref)), 'added': r[old_len:]}
         if r[0] == DEVICE_TYPE[0] and len(r) > DEVICE_TYPE[1] and r[DEVICE_TYPE[1]] in ('', '0'):
             ref = blank_settings.get(DEVICE_TYPE[0])
@@ -398,6 +442,12 @@ def quad_functions(project_dir, quad, report, keep=False, source_expert=None):
     report['quadclient_functions'] = {k: r[k] for k in ('summary', 'not_installed', 'without_old_template')}
     report['problems'] += r['problems']
     report['needs_review'] += r['needs_review']
+    unused = r['summary'].get('parameters_unused')
+    if unused:
+        report['assumptions'].append('QuadClient: %d parameter value(s) are hidden by the function\'s own settings in '
+                                     'Expert 4.13\'s templates (%s), so these functions do not use them; QuadConfig 4.13 '
+                                     'drops such values on saving and its compiler writes them empty'
+                                     % (sum(unused.values()), ', '.join(sorted(unused))))
     if r['without_old_template']:
         report['assumptions'].append('QuadClient template(s) %s are not in the project folder (qc_hst): their '
                                      'functions were checked against Expert 4.13\'s template only, old defaults not '
@@ -530,9 +580,11 @@ def run_self_test():
     blank_first = '99999|1|blank.hs4|01.01.26 10:00|4.13|01.01.26|4.13.0.250731|01012026100000000|8'
     blank_body = ['10001|0|Neu|0|0|0|0|0|1|0|0|1|0|1|0', '99997|0|0|0||2|0',
                   '11001|5|System\\System|0|0|0|1|0|||||1|1', '11001|37|System\\Projekt-ID|10|0|0|0|0|||||1|1',
-                  '11001|41|System\\Neu|8|0|0|0|0|||||1|1', '26001|0|0|0||443']
+                  '11001|41|System\\Neu|8|0|0|0|0|||||1|1', '26001|0|0|0||443',
+                  '|'.join(['10006', '0', '', '255.255.255.0', '0'] + [''] * 29 + ['1', '0', '0', ''])]
     blank = hs4_source.write(hs4_source.header_from(blank_first, 'blank.hs4'), blank_body)
     body = ['99999|1|p.hs3|01.01.26|4.4|01.01.26|4.4.0.1|0|1', '10001|0|Alt|0|0|0|0|0|1|0|0|1|0',
+            '|'.join(['10006', '0', '192.0.2.10', '255.255.255.0', '6'] + [''] * 29),
             '99997|0|0|0||0', '11001|5|System\\System|0|0|0|1|0||SYSOBJ|SYSOBJ|System||1',
             '11001|7|System\\ISDN|0|0|0|1|0||ISDNOBJ|ISDNOBJ|ISDN||1',
             '11001|37|System\\Seriennummer|10|0|0|0|0||SNO|SNO|Seriennummer||1',
@@ -575,6 +627,8 @@ def run_self_test():
              and not any('set new passwords' in x for x in rep['next_steps'])),
             ('users are carried over unchanged, with their passwords',
              rec[('13001', '1')] == ['13001', '1', 'Nutzer', '0', '0', 'Kennwort1', '1'] and rep['users'] == 1),
+            ('network settings: Expert 4.4 router "keep the connection" (6) becomes "Portal" 1, DHCP off',
+             rec[('10006', '0')][4] == '1' and rec[('10006', '0')][34] == '0' and rep['network']['portal_4_13'] == '1'),
             ('device type from the blank project, as an assumption',
              rec[('99997', '0')][5] == '2' and any('device type' in a for a in rep['assumptions'])),
             ('4.4-only families and blank-only families are listed', list(rep['record_families']['expert_4_4_only'])
@@ -771,8 +825,9 @@ def main(argv=None):
     if qf:
         s = qf['summary']
         print('  QuadClient functions: %d, checked against Expert 4.13\'s templates %d, carried over with changes %d, '
-              'links lost %d, links hidden %d' % (s['functions'], s['checked'], qf.get('changed', 0), s['links_lost'],
-                                                  s['links_hidden']))
+              'links lost %d, links hidden %d, parameter values unused with their settings %d'
+              % (s['functions'], s['checked'], qf.get('changed', 0), s['links_lost'], s['links_hidden'],
+                 sum((s.get('parameters_unused') or {}).values())))
     qfm = report.get('quadclient_format')
     if qfm:
         print('  QuadClient users: %d, system administrators %d; configuration %s'

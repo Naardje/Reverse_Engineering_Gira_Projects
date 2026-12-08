@@ -27,7 +27,7 @@ login name used once, login names of printable ASCII characters only (no umlauts
 without a group or system administrator are a warning there; they are counted.
 
 Also reported: the weather forecast plug-in (1-3) needs the password of the Gira device portal in Expert 4.13
-("Passwort: Bezeichnung fehlt" otherwise); Expert 4.4's weather service needed none.
+("Passwort: Bezeichnung fehlt" otherwise), when its settings (plugins/1-3_<id>.xml, portalID) hold none.
 
 Only attributes of <project> and <user> elements change. Names and passwords are never written to the report; users
 are named by their QuadConfig ID.
@@ -51,8 +51,9 @@ def _true(v):
     return (v or '').strip().lower() in ('true', '1')
 
 
-def migrate(text):
-    """Return (new text, result) for the text of a project.xml; the text is unchanged when it already has a version."""
+def migrate(text, weather_password=False):
+    """Return (new text, result) for the text of a project.xml; the text is unchanged when it already has a version.
+    weather_password: the weather forecast plug-in's settings already hold the device portal password."""
     head = re.search(r'<project\b[^>]*>', text)
     result = {'applies': False, 'users': 0, 'system_administrators': 0, 'problems': [], 'needs_review': [],
               'notes': []}
@@ -112,10 +113,18 @@ def migrate(text):
         result['needs_review'].append('quadconfig/project.xml has no settings header or background image list: left '
                                       'without a version, so QuadConfig 4.13 adds them, asks to add a user QCAdmin '
                                       'and adds a menu "Gebäudesteuerung"')
-    if re.search(r'<plugin\b[^>]*\bparent="%s"' % re.escape(WEATHER_PLUGIN), text):
+    if re.search(r'<plugin\b[^>]*\bparent="%s"' % re.escape(WEATHER_PLUGIN), text) and not weather_password:
         result['needs_review'].append('weather forecast plug-in: Expert 4.13 needs the password of the Gira device '
                                       'portal in its settings ("Passwort: Bezeichnung fehlt" otherwise)')
     return text, result
+
+
+def weather_password(quadconfig_dir):
+    """True when every settings file of the weather forecast plug-in (plugins/1-3_<id>.xml) holds a device portal
+    password (portalID); the value itself is not read further."""
+    files = sorted((pathlib.Path(quadconfig_dir) / 'plugins').glob('%s_*.xml' % WEATHER_PLUGIN))
+    return bool(files) and all(re.search(r'\bportalID="[^"]+"', f.read_text(encoding='utf-8-sig', errors='replace'))
+                               for f in files)
 
 
 def apply(project_dir):
@@ -126,7 +135,7 @@ def apply(project_dir):
         return {'applies': False}
     raw = xml.read_bytes()
     bom = raw.startswith(b'\xef\xbb\xbf')
-    text, result = migrate(raw.decode('utf-8-sig'))
+    text, result = migrate(raw.decode('utf-8-sig'), weather_password(xml.parent))
     if result['applies']:
         xml.write_bytes((b'\xef\xbb\xbf' if bom else b'') + text.encode('utf-8'))
     return result
@@ -157,6 +166,18 @@ def run_self_test():
                    len(r2['problems']) == 2 and not r2['marked']))
     _, r3 = migrate(old.replace('name="bert"', 'name="bärbel"'))
     checks.append(('a login name with an umlaut is a problem', any('umlauts' in p for p in r3['problems'])))
+    _, r4 = migrate(old, weather_password=True)
+    checks.append(('the weather plug-in is not reported when its settings hold the portal password',
+                   not any('weather' in x for x in r4['needs_review'])))
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        pl = pathlib.Path(d) / 'plugins'
+        pl.mkdir()
+        (pl / '1-3_5.xml').write_text('<project portalUrl="https://portal.example.invalid" portalID="" />')
+        empty = weather_password(d)
+        (pl / '1-3_5.xml').write_text('<project portalUrl="https://portal.example.invalid" portalID="x" />')
+        checks.append(('portal password found only when the plug-in settings hold one', not empty
+                       and weather_password(d)))
     failed = [n for n, ok in checks if not ok]
     for n, ok in checks:
         print('%s %s' % ('ok  ' if ok else 'FAIL', n))

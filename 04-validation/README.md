@@ -56,11 +56,11 @@ The default mode is strict. It compares runtime IDs and expects both sides to co
 
 `--migration` compares by the **source object ID** instead. It takes that ID per side from:
 1. runtime field 4000.22, which Expert 4.13 writes;
-2. the source project (`--reference-source P.hs3`, `--export-source P.hs4`): runtime ID = position of the object in the project file;
+2. the source project (`--reference-source P.hs3`, `--export-source P.hs4`): runtime ID = position of the object in the project file, internal objects (`11001`) and bus objects (`11002`) counted together;
 3. the QuadClient register `TRANS_KO`;
 4. between two known IDs, the order rule when the other side's source IDs fit the gap exactly (marked *inferred*).
 
-An object without a source ID is listed and never matched by its runtime ID. The rules are observed on the vendor samples of Expert 4.4 and 4.13 ([retention study](../docs/expert-4.13-runtime-retention.md)), not documented by Gira.
+An object without a source ID is listed and never matched by its runtime ID. QuadConfig's own objects (IDs from 1000000000) are counted per side, not matched one by one: each QuadConfig version generates and numbers them itself. In the logic and the QuadClient connections they count as one kind of object. The rules are observed on the vendor samples of Expert 4.4 and 4.13 ([retention study](../docs/expert-4.13-runtime-retention.md)), not documented by Gira.
 
 By source ID it compares:
 - object fields and group addresses;
@@ -68,7 +68,8 @@ By source ID it compares:
 - the logic as a circuit, with object references replaced by source IDs;
 - the user's command lists;
 - the QuadClient (by source tags, as in strict mode), and its functionality across template versions: every connection of the reference (function, slot, object, with internal objects named by source ID) must be in the export, and parameter values are compared with yes/no equal to 1/0;
-- the system objects (source ID below 1000).
+- the system objects (source ID below 1000);
+- the network settings (`8007`: address, netmask, gateway, DNS, HTTP port) and the device portal (`4047`) by content. DHCP in the export where the reference has a fixed address is a finding.
 
 These are reported as **version-specific**, so they are unjudged rather than findings:
 - a field that every compared object changes the same way, such as the 4.13 name and source-ID fields;
@@ -82,7 +83,10 @@ These are reported as **version-specific**, so they are unjudged rather than fin
 
 ```sh
 python3 hst_audit.py --migration export413.hst export44.hst --reference-source PROJECT.hs3 -o migration.json
+python3 hst_audit.py --migration export413.hst export44.hst --reference-source PROJECT.hs3 --export-quad QUAD -o migration.json
 ```
+
+`--export-quad` gives the `quad` folder of the export's Expert. With it, a reference value that the export compiles empty because the function's own settings hide that parameter in the newer template is reported as *unused*, not as a finding. A connection only in the export is version-specific when two things hold: its slot is one the reference's template version does not use, and QuadConfig links it to one of its own objects.
 
 Measured on the Expert 4.4 vendor sample against its step-06 conversion exported by Expert 4.13:
 
@@ -92,6 +96,8 @@ Measured on the Expert 4.4 vendor sample against its step-06 conversion exported
 | `--migration`, without the source project | 2. 36 objects without a source ID are listed; 70 IDs were inferred. | different for 11 blocks linked to those objects |
 | `--migration --reference-source` | 1: QuadClient present on one side only (its part was set aside in that 4.13 export) | **isomorphic** (117 blocks, 78 links) |
 | same, 4.13 export with the QuadClient compiled, against Expert 4.4's export | none: 292 objects equal, 56 QuadClient functions with 199 of 199 connections | **isomorphic** |
+
+On a project rebuilt from a real program download (682 objects, 79 QuadClient functions), with `--export-quad`, no judged difference remained and the logic is isomorphic (38 blocks). Before step 06's fix, the network settings were a finding: DHCP and no device portal.
 
 The strict mode is unchanged and stays the check for the same Expert version. Exit status as above: with `--strict`, 2 for findings and 3 for unjudged differences, which include objects without a source ID.
 

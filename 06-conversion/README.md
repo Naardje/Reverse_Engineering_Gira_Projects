@@ -21,7 +21,9 @@ The input can be a project you have, or one that [step 03](../03-reconstruction/
 | New system objects | 5–40 | 5–51 (connections, holiday, TKS gateway, push notification, KNX scan, certificate) | Adds the ones the project lacks, taken from the blank project, when their ID is free. |
 | Dropped system objects | ISDN, ISDN lock, DynDNS and NTP status (8 objects) | Not present | Keeps them, with empty tags, and reports them. They have no system function in 4.13. |
 | Renamed system objects | For example "Speicherplatz", "Telefon-Alarmierung" | Other names; **objects 37 and 38 swap their names** (serial number and project ID) | Reports them and changes nothing. Check every use of these objects. |
-| Settings (`10001`, `10002`, `10003`, `10006`, `10043`, `99997`) | Shorter | Extra fields | Appends the blank project's values for the new fields. |
+| Settings (`10001`, `10002`, `10003`, `10006`, `10043`, `99997`) | Shorter | Extra fields | Appends the blank project's values for the new fields, except the ones below. |
+| Network (`10006` field 4) | *Internetzugang*: 0 none, 1/3 ISDN on request/permanent with the device portal, 2/4 the same with DynDNS.org, 5/6 router on request/keep the connection (with the portal), 7 dedicated line | *Portal*: 0 no connection to the portal, 1 keep the connection, 2 only on request (Expert 4.13's `lang.xml`). Measured: runtime `8007` field 0 = 100 + this value; the device portal (`4047`) is compiled only for 1 and 2 | 6 and 3 → 1, 5 and 1 → 2, 0 → 0. ISDN values are reported (the portal connection now goes through the network); DynDNS.org and the dedicated line (no portal in 4.4) become 0. Copying 6 unchanged would compile no device portal. |
+| Network (`10006` field 34, new) | No DHCP | 1 = DHCP: the runtime holds `dhcp;` instead of the addresses. The blank project has 1 | Writes 0: the project keeps its fixed IP address. With the blank's 1, the HomeServer would ask for an address by DHCP after the transfer. |
 | Users and passwords (`13001`) | 37 fields | 56 fields | Copied unchanged: every user with name, password and rights. Expert 4.13 reads the 37-field records, compiles their passwords and extends them when it saves the project. QuadClient users stay in `quadconfig/project.xml`. |
 | Password policy (`10001` fields 13–14) | Not present (projects made before Expert 4.5) | `1`, `0`: the 4.5+ password rules; Expert reports every older password as an error and does not transfer | Writes `0`, `1`: the project setting *Passwortsicherheit*, which Expert 4.13 offers only for projects made before 4.5. The existing HomeServer and QuadClient passwords stay valid; Expert shows a weak password as a warning only. Reported as an assumption. `--new-password-rules` keeps `1`, `0`. |
 | Device type (`99997` field 5) | 0 | Must be set; else "Kein gültiger Geräte-Typ ausgewählt" | Takes the blank project's value and reports it as an assumption. |
@@ -83,6 +85,8 @@ A QuadClient function links slots of its template to objects and sets parameters
 | Linked slot gone or hidden | (none in the measured project) | A problem naming the function and slot. |
 | New required slot unlinked | (reported when it applies to the variant) | Reported (QuadConfig warns). |
 
+A parameter that another parameter of the same function hides in the newer template (for example the ON/OFF texts of a dimmer in +/− mode, or the preset temperatures of a setpoint function with presets switched off) is not used by that function. QuadConfig 4.13 drops such values when it saves, and the compiler writes them empty. Step 06 counts them as *unused with their settings* and changes nothing.
+
 Only attributes of the changed functions are written; the rest of `project.xml` stays byte for byte. On a project rebuilt from a real program download (79 functions, Expert 4.4 templates): no link lost, 3 functions carried over (`par_use_state`), and 16 dropped `par_position_rm` values reported. Without the 4.4 templates, those 3 functions would have lost their feedback link in Expert 4.13.
 
 The result is checked with step 04: `hst_audit.py --migration` compares the Expert 4.13 export with the original program download or HST, including every QuadClient connection and parameter (yes/no equal to 1/0; parameters of one template version only are version-specific).
@@ -97,7 +101,7 @@ QuadConfig before Expert 4.12 saves `quadconfig/project.xml` without a version. 
 | File without a version | – | `qcVersion="5.6"` | Asks to add a user QCAdmin and always adds a menu "Gebäudesteuerung" | Marks the file `qcVersion="1.0"`: QuadConfig takes its ordinary upgrade path, shows one notice ("Bitte die Hinweise zur Version im changelog beachten") and saves the file in its own format |
 | Remote rights (`rsy`, `rsu`, `rno`) | "Remote als System-/Super-/Normal-Benutzer" | No longer exist (saved as 0) | Drops them | Reports the users that had one |
 
-Checked as QuadConfig 4.13 checks: at least one system administrator, each login name once, login names of printable ASCII only (no umlauts or spaces). Reported: the weather forecast plug-in (1-3) needs the password of the Gira device portal in Expert 4.13 ("Passwort: Bezeichnung fehlt" otherwise); Expert 4.4's weather service needed none, so the tool cannot carry one over. `--keep-quad` leaves the file as it is.
+Checked as QuadConfig 4.13 checks: at least one system administrator, each login name once, login names of printable ASCII only (no umlauts or spaces). Reported: the weather forecast plug-in (1-3) needs the password of the Gira device portal in Expert 4.13 ("Passwort: Bezeichnung fehlt" otherwise), when its settings (`plugins/1-3_<id>.xml`, `portalID`) hold none; the tool cannot invent one. `--keep-quad` leaves the file as it is.
 
 ### Use
 
@@ -149,6 +153,18 @@ Export (QuadClient compiled, with the original passwords) compared with Expert 4
   - design texts (`8043`): the 4.4 design is not installed in 4.13;
   - `8023`, from `10020`;
   - 7 types that are new in 4.13 (`8010`, the passwords, among them).
+
+### Measured on a real project
+
+A project rebuilt with step 03 from a real program download (682 objects, 38 logic blocks, 79 QuadClient functions, two QuadClient users), converted and then checked and exported with Expert 4.13 under Wine:
+
+- **Expert 4.13 check:** 0 errors (warnings for remanent bus objects, as in Expert 4.4).
+- **Step 04 `--migration`** against Expert 4.4's export of the same project, with `--export-quad`: **no judged difference**. All 682 objects and 614 group addresses equal, the logic isomorphic. Every QuadClient connection of the 4.4 export is in the 4.13 export. Version-specific: 5 new slots of the RGBW template that QuadConfig 4.13 links to objects it generates itself (3 functions), and 84 parameter values that the functions' own settings hide in the newer templates.
+- **Found and fixed on the way:**
+  - the network settings: before the fix, the export used DHCP and had no device portal (see the table above);
+  - step 04 numbered only internal objects (`11001`). Expert numbers internal and bus objects (`11002`) together, in file order.
+  - QuadConfig's own objects (IDs from 1000000000) are now compared as a kind of object: each QuadConfig version generates and numbers them itself (15 in 4.4, 30 in 4.13 here).
+- **Other settings records** whose runtime content differs between the versions show the same pattern in Gira's own 4.13 sample, so these differences come from the version, not from the conversion. Examples: user names and PINs move from `8005` to the separate password records; the time server keeps its servers, but Expert 4.13 compiles neither the daily sync time nor the interval.
 
 ### Limitations
 

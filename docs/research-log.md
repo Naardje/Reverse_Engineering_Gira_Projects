@@ -660,3 +660,28 @@ Step 06 (`quad_format.py`) now writes the role itself (su → system administrat
 Result on the converted vendor sample: Expert 4.13's check under Wine reports 1 error, the missing password of the Gira device portal for the weather forecast plug-in (new in 4.13, to be entered by the owner); with a test value, 0 errors, and the export contains the compiled QuadClient. Step 04 in migration mode against Expert 4.4's export of the same project: no judged difference; 292 objects equal, logic isomorphic, 56 QuadClient functions with 199 of 199 connections and equal parameters.
 
 Finding on the way: Expert numbers runtime objects in the order of the object records in the project file, not by source ID (186 of 186 TRANS_KO entries agree with file order, 25 with sorted order; in 4.13, field 22 agrees 302 of 302). The vendor sample happens to be sorted. Step 04 now uses file order.
+
+## 2026-12-08 — Step 06 on a real project: Expert 4.13 check, export and migration audit
+
+On request: the full chain for the owner's own installation. Steps:
+1. a fresh step 03 rebuild from the latest program download, with Expert 4.4 under Wine (0 check errors, compiled);
+2. the step 06 conversion;
+3. the Expert 4.13 check (0 errors) and export under Wine, the QuadClient included;
+4. a step 04 `--migration` audit against the 4.4 export.
+
+The first audit showed hundreds of differences. They came from four gaps, now fixed:
+
+- **Object numbering.** Expert numbers internal objects (`11001`) and bus objects (`11002`) together, in file order (683 of 683 agree with 4.13 field 22). Step 04 read only `11001`; the vendor sample has no bus objects.
+- **QuadConfig's own objects and logic** (IDs from 1000000000; RGBW conversion blocks, for example). Each QuadConfig version generates and numbers them itself: 15 objects in the 4.4 export, 30 in the 4.13 export. Step 04 now counts them per side and treats them as one kind of object in the logic and the QuadClient links. The logic is isomorphic.
+- **QuadClient.** None of these is a loss; step 04 now judges them with `--export-quad` (the export's Expert templates), and step 06 counts the unused values.
+  - 84 parameter values compiled empty by 4.13. The functions' own settings hide them in the 4.13 templates: the ON/OFF texts of 1-102 in +/− mode, and the preset temperatures of 1-122 with presets switched off. QuadConfig 4.13 drops such values on saving.
+  - 15 links only in 4.13: five new slots of template 1-120, which QuadConfig links to its own objects.
+- **Network settings.** A real defect of step 06: the 4.13 export had DHCP and no device portal.
+  - Source `10006` field 34 is new in 4.13: 1 = DHCP, and the blank project has 1.
+  - Field 4 changed its meaning. Expert 4.4 has *Internetzugang* with 8 values (ISDN, router, dedicated line). Expert 4.13 has *Portal* with 3 values: 0 none, 1 keep the connection, 2 only on request (its `lang.xml`).
+  - Measured with ten controlled 4.13 compilations of a synthetic variant: runtime `8007` field 0 = 100 + value; the device portal `4047` is compiled only for 1 and 2; field 34 = 1 gives `dhcp;` in every address field; field 35 changed nothing.
+  - Step 06 now writes DHCP off and maps 6/3 → 1 and 5/1 → 2. Step 04 now compares `8007` and `4047` by content, so a DHCP export is a finding.
+
+After the fixes: **no judged difference**. 682 objects and 614 group addresses equal, logic isomorphic, every QuadClient connection of the 4.4 export present, network and device portal equal.
+
+Other settings records differ in runtime content in the same way in Gira's own 4.13 sample, so the version causes them, not the conversion. Among them: user names and PINs move to the password records, and 4.13 compiles no daily sync time or interval for the time server. The weather plug-in note now appears only when its settings lack the portal password; this project has one.
