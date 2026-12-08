@@ -1,13 +1,21 @@
 # Reverse Engineering Gira Projects
 
+**Your installer is gone and you have no project file of your Gira HomeServer or FacilityServer?** These tools read the program that runs on the device (PRG.DAT), decode it and rebuild an editable project for Gira's HS/FS Expert, so you can maintain your installation again.
+
 Independent, open-source research and recovery tools for authorized owners and maintainers of Gira HomeServer installations whose original engineering projects are missing.
 I went crazy because my installer fled to the Bahamas and didn't provide the original HS3 file.
+
+> **Independent project.** Not made by, affiliated with or endorsed by Gira. It contains no Gira software, firmware or project data: you use your own Expert (a free download from Gira) and your own device. Gira, HomeServer, FacilityServer and HS/FS Expert are names of Gira Giersiepen GmbH & Co. KG. Use the tools only on an installation you own or may maintain.
+
+![The guided recovery: steps on the left, the next step and what the project needs on the right (synthetic demo data)](docs/img/guided-recovery.png)
+
+**In short:** download the latest release (or the ZIP below), install Python, double-click `Gira-Recovery.bat`, click **New recovery…** and follow the window.
 
 ## Quick start with the recovery window
 
 The recovery window is the easiest way to use the toolkit. It is optional: every step also runs on its own, with its `.bat` launcher or its Python script ([without the window](#getting-started-without-the-window)).
 
-1. **Download.** [Download the repository ZIP](https://github.com/Naardje/Reverse_Engineering_Gira_Projects/archive/refs/heads/main.zip) and extract it into a folder you can write to, for example `Documents\Gira-Recovery`. Keep the folder layout as it is.
+1. **Download.** Download the ZIP of the [latest release](https://github.com/Naardje/Reverse_Engineering_Gira_Projects/releases/latest) (or the [current development version](https://github.com/Naardje/Reverse_Engineering_Gira_Projects/archive/refs/heads/main.zip)) and extract it into a folder you can write to, for example `Documents\Gira-Recovery`. Keep the folder layout as it is.
 2. **Install Python.** Install Python 3.8 or newer from [python.org](https://www.python.org/downloads/). The standard installer includes everything the window needs (tkinter); no other packages are needed.
 3. **Start.** Double-click `Gira-Recovery.bat` in the extracted folder. On Linux or macOS, run `python3 gui/recovery_gui.py` (on Linux, install `python3-tk` first).
 4. **Click "New recovery…"** on the *Guided recovery* page. The window then leads you step by step, and always says what to do next:
