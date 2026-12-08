@@ -11,7 +11,11 @@ Rules, each reported with what it changed:
 - system objects (11001, ID below 1000): Expert 4.4 names their role with tags in fields 9-11, Expert 4.13 by ID
   with those fields empty; the tags are cleared. System objects the blank project has and the project lacks are
   added. 4.4 system objects 4.13 no longer has are kept as they are and reported;
-- settings records (ID 0) that 4.13 extended get the blank project's values for the new fields;
+- communication objects (11001/11002) of a project made before endpoints existed: fields 9-13 as Expert's own
+  import writes them (endpoint ID = group address, no description or tags, read/write 1); a text in field 11 is
+  reported;
+- settings records (ID 0) that 4.13 extended get the blank project's values for the new fields; status slots
+  (10002) that 4.13 no longer has are set to 0, as its own import does;
 - device type (99997 field 5, empty in 4.4): the blank project's value;
 - the project folder is copied; QuadClient templates and plug-ins of the project that the target Expert has not
   installed are reported, and with --quad-import added to its quad folder (as "QuadClient Import" does);
@@ -59,7 +63,7 @@ import logic_update  # noqa: E402
 import quad_update  # noqa: E402
 import quad_format  # noqa: E402
 
-VERSION = '0.1.0'
+VERSION = '0.2.0'
 SYSTEM_ID_LIMIT = 1000          # Expert's system objects use IDs below 1000 (4.4: 5-40, 4.13: 5-51)
 # Source families of Expert 4.4 found neither in a blank Expert 4.13 project nor in its vendor sample (measured)
 FAMILIES_4_4_ONLY = {'10008': 'setting', '10020': 'setting (compiled into 8023 by 4.4, not compiled by 4.13)',
@@ -107,6 +111,22 @@ PASSWORD_POLICY_OLD_RULES = ('0', '1')
 # Measured with Expert 4.13: runtime 8007 field 0 = 100 + this value, and the device portal (4047) is compiled only
 # for 1 and 2. Field 34, new in 4.13: 1 = DHCP (runtime 8007 holds "dhcp;" instead of the addresses); the blank project
 # has 1, Expert 4.4 had no DHCP.
+# Communication objects (11001 internal, 11002 KNX), fields 9-13. Expert 4.4 holds an internal identifier
+# (COBJ<id>) in fields 9 and 10, a text in field 11 and nothing in field 12. From Expert 4.11 they are the HTTP
+# endpoint of the object: 9 endpoint ID, 10 endpoint description, 11 endpoint tags, 12 and 13 the user groups that may
+# read and write it through endpoints. Expert 4.13 compiles 9 and 10 (runtime 4000 fields 14 and 16). Measured on
+# Gira's own route (archive in 4.4, "Projekt importieren" in 4.11, then in 4.13), on every object of two projects:
+# the import writes the group address with "_" for "/" as endpoint ID of a KNX object, no endpoint ID for an
+# internal object, empties fields 10 and 11 and writes 1 in fields 12 and 13, the values a new object gets in 4.13.
+# A record whose field 12 is already set comes from Expert 4.11 or later and is kept as it is.
+OBJECT_CODES = ('11001', '11002')
+ENDPOINT = 9                    # fields 9-13
+GROUP_ADDRESS = 14              # 11002 field 14
+# Settings record 10002 holds the system object of each status slot. Expert 4.13 no longer has these slots: they
+# are 0 in its blank project and in its vendor sample, and its import of a 4.4 archive sets them to 0 (measured).
+STATUS_SLOTS = '10002'
+STATUS_SLOTS_DROPPED_4_13 = (4, 7, 8, 11, 12, 17, 18, 29, 41)
+
 NETWORK = '10006'
 NETWORK_ACCESS = 4
 NETWORK_DHCP = 34
@@ -143,6 +163,31 @@ def network_settings(r, old_len, report):
     return r
 
 
+def endpoint_fields(r, state):
+    """Fields 9-13 of an ordinary communication object of a project made before endpoints existed, as Expert's
+    own import writes them (see OBJECT_CODES)."""
+    if r[0] not in OBJECT_CODES or len(r) <= GROUP_ADDRESS or r[ENDPOINT + 3] != '':
+        return r
+    ga = r[GROUP_ADDRESS] if r[0] == '11002' else ''
+    if r[ENDPOINT + 2]:
+        state['texts_dropped'].append({'id': r[1], 'name': r[2]})
+    r = list(r)
+    r[ENDPOINT:ENDPOINT + 5] = [ga.replace('/', '_'), '', '', '1', '1']
+    state['objects'] += 1
+    state['endpoint_ids'] += bool(ga)
+    return r
+
+
+def status_slots(r, blank_settings, cleared):
+    """Clear the status slots of 10002 that Expert 4.13 no longer has (only where its blank project has 0)."""
+    ref = blank_settings.get(STATUS_SLOTS)
+    for i in STATUS_SLOTS_DROPPED_4_13:
+        if i < len(r) and r[i] not in ('', '0') and ref and i < len(ref) and ref[i] in ('', '0'):
+            cleared.append({'slot': i, 'object': r[i]})
+            r[i] = '0'
+    return r
+
+
 def convert_records(body, blank_body, report, new_password_rules=False):
     """Return the converted body lines of a 4.4 project, with every change recorded in report."""
     blank = [f(l) for l in blank_body]
@@ -154,7 +199,8 @@ def convert_records(body, blank_body, report, new_password_rules=False):
     blank_codes = {r[0] for r in blank}
 
     out, own_sys = [], {}
-    padded, cleared, kept_old, renamed = {}, [], [], []
+    padded, cleared, kept_old, renamed, slots = {}, [], [], [], []
+    endpoints = {'objects': 0, 'endpoint_ids': 0, 'texts_dropped': []}
     for line in body:
         r = f(line)
         if r[0] == '99999':
@@ -195,6 +241,10 @@ def convert_records(body, blank_body, report, new_password_rules=False):
             if r[0] == NETWORK:
                 r = network_settings(r, old_len, report)
             padded[r[0]] = {'fields': '%d -> %d' % (old_len, len(ref)), 'added': r[old_len:]}
+        else:
+            r = endpoint_fields(r, endpoints)
+        if r[0] == STATUS_SLOTS and len(r) > 1 and r[1] == '0':
+            r = status_slots(r, blank_settings, slots)
         if r[0] == DEVICE_TYPE[0] and len(r) > DEVICE_TYPE[1] and r[DEVICE_TYPE[1]] in ('', '0'):
             ref = blank_settings.get(DEVICE_TYPE[0])
             if ref and len(ref) > DEVICE_TYPE[1] and ref[DEVICE_TYPE[1]] not in ('', '0'):
@@ -221,7 +271,25 @@ def convert_records(body, blank_body, report, new_password_rules=False):
         'system_object_tags_cleared': len(cleared),
         'system_objects_added': [{'id': r[1], 'name': r[2]} for r in add],
         'settings_extended': padded,
+        'object_endpoints': {'objects': endpoints['objects'], 'endpoint_ids_from_group_address':
+                             endpoints['endpoint_ids'], 'texts_dropped': len(endpoints['texts_dropped'])},
+        'status_slots_cleared': slots,
     }
+    if endpoints['objects']:
+        report['assumptions'].append(
+            'communication objects (%d): fields 9-13 are the HTTP endpoint of an object from Expert 4.11; as Expert\'s '
+            'own import does, the endpoint ID is the group address (%d KNX objects; none for internal objects), the '
+            'description and tags are empty and read/write through endpoints is set to 1, the value of a new object'
+            % (endpoints['objects'], endpoints['endpoint_ids']))
+    if endpoints['texts_dropped']:
+        report['needs_review'].append({
+            'what': 'communication objects with a text in field 11 in Expert 4.4: from Expert 4.11 that field holds '
+                    'endpoint tags, and Expert\'s own import drops the text; dropped here too',
+            'objects': endpoints['texts_dropped']})
+    if slots:
+        report['assumptions'].append('%d status slot(s) of settings record 10002 that Expert 4.13 no longer has are '
+                                     'set to 0, as its own import does (slots %s)'
+                                     % (len(slots), ', '.join(str(c['slot']) for c in slots)))
     if blocked:
         report['problems'].append('system object ID(s) %s of Expert 4.13 are used by other records of the project; '
                                   'not added' % ', '.join(blocked))
@@ -581,6 +649,7 @@ def run_self_test():
     blank_body = ['10001|0|Neu|0|0|0|0|0|1|0|0|1|0|1|0', '99997|0|0|0||2|0',
                   '11001|5|System\\System|0|0|0|1|0|||||1|1', '11001|37|System\\Projekt-ID|10|0|0|0|0|||||1|1',
                   '11001|41|System\\Neu|8|0|0|0|0|||||1|1', '26001|0|0|0||443',
+                  '|'.join(['10002', '0', '0', '5', '0', '9'] + ['0'] * 40),
                   '|'.join(['10006', '0', '', '255.255.255.0', '0'] + [''] * 29 + ['1', '0', '0', ''])]
     blank = hs4_source.write(hs4_source.header_from(blank_first, 'blank.hs4'), blank_body)
     body = ['99999|1|p.hs3|01.01.26|4.4|01.01.26|4.4.0.1|0|1', '10001|0|Alt|0|0|0|0|0|1|0|0|1|0',
@@ -588,7 +657,10 @@ def run_self_test():
             '99997|0|0|0||0', '11001|5|System\\System|0|0|0|1|0||SYSOBJ|SYSOBJ|System||1',
             '11001|7|System\\ISDN|0|0|0|1|0||ISDNOBJ|ISDNOBJ|ISDN||1',
             '11001|37|System\\Seriennummer|10|0|0|0|0||SNO|SNO|Seriennummer||1',
-            '11001|1000|Mein\\Objekt|0|0|0|1|0||COBJ1000|COBJ1000||||0|0|0|0|0|0|0', '10020|0|1',
+            '11001|1000|Mein\\Objekt|0|0|0|1|0||COBJ1000|COBJ1000||||0|0|0|0|0|0|0',
+            '11002|1001|KNX\\Licht|0|0|0|1|0||COBJ1001|COBJ1001|Text||0|1/2/3|0|0|0|1|0|0|1|1',
+            '11002|1002|KNX\\Neu|0|0|0|1|0||1_2_4|Beschreibung|tag|0|1|1/2/4|0|0|0|1|0|0|1|1',
+            '|'.join(['10002', '0', '0', '5', '7', '9'] + ['0'] * 39), '10020|0|1',
             '13001|1|Nutzer|0|0|Kennwort1|1']
     checks = []
     with tempfile.TemporaryDirectory() as t:
@@ -618,7 +690,17 @@ def run_self_test():
             ('a system object named differently in 4.13 is reported, not renamed',
              rec[('11001', '37')][2] == 'System\\Seriennummer'
              and any(o.get('id') == '37' for x in rep['needs_review'] for o in x.get('objects', []))),
-            ('ordinary objects unchanged', rec[('11001', '1000')][9] == 'COBJ1000'),
+            ('objects of a 4.4 project get the endpoint fields of Expert\'s own import: group address as ID',
+             rec[('11001', '1000')][9:14] == ['', '', '', '1', '1']
+             and rec[('11002', '1001')][9:14] == ['1_2_3', '', '', '1', '1']
+             and rep['changes']['object_endpoints'] == {'objects': 2, 'endpoint_ids_from_group_address': 1,
+                                                        'texts_dropped': 1}
+             and any(x.get('objects') == [{'id': '1001', 'name': 'KNX\\Licht'}] for x in rep['needs_review'])),
+            ('an object with endpoint settings (Expert 4.11 or later) is kept as it is',
+             rec[('11002', '1002')][9:14] == ['1_2_4', 'Beschreibung', 'tag', '0', '1']),
+            ('a status slot Expert 4.13 no longer has is set to 0; the others are kept',
+             rec[('10002', '0')][2:6] == ['0', '5', '0', '9']
+             and rep['changes']['status_slots_cleared'] == [{'slot': 4, 'object': '7'}]),
             ('settings extended; a project from before 4.5 gets "Passwortsicherheit" (0|1), not the blank\'s 1|0',
              rec[('10001', '0')][-2:] == ['0', '1']
              and rep['changes']['settings_extended']['10001'] == {'fields': '13 -> 15', 'added': ['0', '1']}

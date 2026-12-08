@@ -685,3 +685,34 @@ The first audit showed hundreds of differences. They came from four gaps, now fi
 After the fixes: **no judged difference**. 682 objects and 614 group addresses equal, logic isomorphic, every QuadClient connection of the 4.4 export present, network and device portal equal.
 
 Other settings records differ in runtime content in the same way in Gira's own 4.13 sample, so the version causes them, not the conversion. Among them: user names and PINs move to the password records, and 4.13 compiles no daily sync time or interval for the time server. The weather plug-in note now appears only when its settings lack the portal password; this project has one.
+
+## 2026-12-08 — Gira's own upgrade route compared with step 06
+
+On request: step 06 must do at least as well as Gira's own route. The Expert 4.13 help names that route: archive in the old Expert, then *Projekt importieren* in the new one. Since Expert 4.12, older projects can only be imported, and the help names 4.11 as the version to come from. Opening an `.hs3` directly gives "Ältere Projekte können nur importiert werden".
+
+**Route followed** under Wine, for Gira's sample project and the owner's project (rebuilt by step 03):
+1. archive in Expert 4.4;
+2. import in Expert 4.11.3 (official download, signed by Gira), save, archive with "Projekt+QuadClient";
+3. import in Expert 4.13, save;
+4. check in Expert 4.13.
+
+**Wine workaround for the import.** Expert unpacks the archive with its 7-Zip and then moves the files into the project folder with one `SHFileOperation` call (`FO_MOVE`, `unzip\*.*`, `FOF_MULTIDESTFILES | FOF_NOCONFIRMMKDIR`) before the destination folder exists. Windows creates the folder. Wine 9 returns `ERROR_CANCELLED` (its `move_files` requires an existing destination, and with `FOF_MULTIDESTFILES` it moves only as many entries as there are destinations). Expert shows "Schritt 8: Fertig." and closes with an empty project folder. Workaround for the measurement: create the folder beforehand and use a local copy of Expert without that flag. Both versions behave the same way. Not automated in this repository.
+
+**QuadClient templates.** Expert 4.11 does not ship the `0-x` templates of a 4.4 project. It reports "Die Funktionsvorlage … wurde nicht gefunden" for every function until they are imported (*QuadClient Import*; step 06's `--quad-import` does the same).
+
+**Result, Expert 4.13 check of the owner's project.** Gira's route gives 5 errors. Step 06 gives 0. Gira's sample project: 5 errors against 1 (the weather plug-in password). Each error was traced by putting one of Gira's settings records into step 06's result:
+- `99997` field 5 = 0: no device type.
+- `26001` field 11 empty: the web server port of the project is lost.
+- `10001` without *Passwortsicherheit*: the old passwords fail the 4.5+ rules.
+- QuadConfig (already 4.11) maps su="True" to usertype 1 and su="False" to 2. The system user loses its rights, the other user becomes group administrator, and no system administrator is left ("Die Konfiguration für den QuadClient enthält Fehler"). Step 06 already maps su="True" to 3.
+- The 16 warnings for remanent bus objects come from the same objects in both results. Expert listed them only when its check also found an error.
+
+**Where Gira's route did better: changed in step 06 (v0.2.0).**
+- **Object endpoints.** From Expert 4.11, `11001`/`11002` fields 9–13 are the HTTP endpoint of an object (help "K.-Objekte"): ID, description, tags, read and write groups. Expert 4.4 has `COBJ<id>` in fields 9 and 10 and a text in 11. On every object of both projects, Gira's import writes:
+  - field 9: the group address with `_` for `/` for a bus object, nothing for an internal object;
+  - fields 10 and 11: empty;
+  - fields 12 and 13: `1`.
+  Expert 4.13 compiles fields 9 and 10 into runtime `4000` fields 14 and 16. Step 06 kept `COBJ<id>` there, so the endpoints had other IDs. It now writes Gira's values and reports a dropped field-11 text; Gira's import drops it silently.
+- **Status slots.** `10002` slots 4, 7, 8, 11, 12, 17, 18, 29 and 41 are 0 in Expert 4.13's blank project and sample, and Gira's import sets them to 0. Step 06 kept the old system objects there. It now clears them.
+
+After the change, the owner's project has the same objects and status slots as Gira's result. The Expert 4.13 check gives 0 errors. Step 04 `--migration` against the 4.4 export finds no judged difference; the only changed unjudged item is the endpoint ID of the 614 bus objects.

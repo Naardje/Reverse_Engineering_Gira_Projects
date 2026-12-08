@@ -1,14 +1,14 @@
 # Step 06 — HS3 → HS4 converter (Expert 4.x project to Expert 4.13)
 
-Converts an editable Expert 4.x project (`.hs3` and its folder) into an Expert 4.13 project (`.hs4` and its folder), offline. It does this without the old Expert and without Gira's archive-and-import route. The rules were measured on Expert 4.4 projects; see [Other versions](#limitations) below. An `.hs4` project is not converted: Expert 4.13 opens it directly.
+Converts an editable Expert 4.x project (`.hs3` and its folder) into an Expert 4.13 project (`.hs4` and its folder), offline. It does this without the old Expert and without Gira's archive-and-import route; how its result compares with that route is measured [below](#compared-with-giras-own-route). The rules were measured on Expert 4.4 projects; see [Other versions](#limitations) below. An `.hs4` project is not converted: Expert 4.13 opens it directly.
 
 [Back to project overview](../README.md)
 
 Without the command line: tab **6 · Convert HS3 → HS4** under *Advanced tools* of the optional [recovery window](../gui/README.md) runs this step.
 
-## HS3 → HS4 v0.1.0
+## HS3 → HS4 v0.2.0
 
-**Experimental.** The rules were measured on one project, the Expert 4.4 vendor sample, with Expert 4.13 (build 4.13.0.250731) as the judge, under Wine, including the QuadClient part (QuadConfig 4.13 runs under Wine with step 03's wine-mono fixes). Always let Expert 4.13 check the result, and audit its export with [step 04](../04-validation/).
+**Experimental.** The rules were measured on the Expert 4.4 vendor sample and checked on a real project, with Expert 4.13 (build 4.13.0.250731) as the judge, under Wine, including the QuadClient part (QuadConfig 4.13 runs under Wine with step 03's wine-mono fixes). Always let Expert 4.13 check the result, and audit its export with [step 04](../04-validation/).
 
 The input can be a project you have, or one that [step 03](../03-reconstruction/) rebuilt. Python 3.8 or newer, standard library only. The tool reads `.hs3` files with step 03's `hs3_source.py`, so keep the repository layout.
 
@@ -18,10 +18,12 @@ The input can be a project you have, or one that [step 03](../03-reconstruction/
 | --- | --- | --- | --- |
 | Container | Header, `<@START>`/`<@END>` sections, MD5 over the body | No header or sections; the `99999` record first; last line `99991\|` + MD5 over every line before it ([hs4_source.py](hs4_source.py)) | Writes the 4.13 container. The `99999` line (Expert version and build) comes from the blank 4.13 project. |
 | System objects (`11001`, 14 fields, ID below 1000) | Role named by tags in fields 9–11 (`SYSOBJ`, `MEM_FREE`, …) | Tags empty, fields 12–13 `1`; the role follows from the ID | Clears the tags. Without this, Expert 4.13 reports "Ungültige Tags (Endpunkt) angegeben" for each such object. |
+| Communication objects (`11001`, `11002`, fields 9–13) | An internal identifier (`COBJ<id>`) in fields 9 and 10, a text in field 11, field 12 empty | The object's HTTP endpoint (from Expert 4.11): 9 endpoint ID, 10 description, 11 tags, 12 and 13 the user groups that may read and write it. Expert 4.13 compiles the ID and the description (runtime `4000` fields 14 and 16) | Writes what Expert's own import writes (measured on every object of two projects): the group address with `_` for `/` as endpoint ID of a bus object, none for an internal object, fields 10 and 11 empty, 12 and 13 `1` (the value of a new object). A text in field 11 is reported (Gira's import drops it without a word). Objects that already have endpoint settings (saved by Expert 4.11 or later) are kept. |
 | New system objects | 5–40 | 5–51 (connections, holiday, TKS gateway, push notification, KNX scan, certificate) | Adds the ones the project lacks, taken from the blank project, when their ID is free. |
 | Dropped system objects | ISDN, ISDN lock, DynDNS and NTP status (8 objects) | Not present | Keeps them, with empty tags, and reports them. They have no system function in 4.13. |
 | Renamed system objects | For example "Speicherplatz", "Telefon-Alarmierung" | Other names; **objects 37 and 38 swap their names** (serial number and project ID) | Reports them and changes nothing. Check every use of these objects. |
 | Settings (`10001`, `10002`, `10003`, `10006`, `10043`, `99997`) | Shorter | Extra fields | Appends the blank project's values for the new fields, except the ones below. |
+| Status slots (`10002`) | Slots 4, 7, 8, 11, 12, 17, 18, 29 and 41 hold system objects | These slots are gone: 0 in the blank project and in Gira's 4.13 sample | Sets them to 0, as Expert's own import does, and reports it. |
 | Network (`10006` field 4) | *Internetzugang*: 0 none, 1/3 ISDN on request/permanent with the device portal, 2/4 the same with DynDNS.org, 5/6 router on request/keep the connection (with the portal), 7 dedicated line | *Portal*: 0 no connection to the portal, 1 keep the connection, 2 only on request (Expert 4.13's `lang.xml`). Measured: runtime `8007` field 0 = 100 + this value; the device portal (`4047`) is compiled only for 1 and 2 | 6 and 3 → 1, 5 and 1 → 2, 0 → 0. ISDN values are reported (the portal connection now goes through the network); DynDNS.org and the dedicated line (no portal in 4.4) become 0. Copying 6 unchanged would compile no device portal. |
 | Network (`10006` field 34, new) | No DHCP | 1 = DHCP: the runtime holds `dhcp;` instead of the addresses. The blank project has 1 | Writes 0: the project keeps its fixed IP address. With the blank's 1, the HomeServer would ask for an address by DHCP after the transfer. |
 | Users and passwords (`13001`) | 37 fields | 56 fields | Copied unchanged: every user with name, password and rights. Expert 4.13 reads the 37-field records, compiles their passwords and extends them when it saves the project. QuadClient users stay in `quadconfig/project.xml`. |
@@ -165,6 +167,30 @@ A project rebuilt with step 03 from a real program download (682 objects, 38 log
   - step 04 numbered only internal objects (`11001`). Expert numbers internal and bus objects (`11002`) together, in file order.
   - QuadConfig's own objects (IDs from 1000000000) are now compared as a kind of object: each QuadConfig version generates and numbers them itself (15 in 4.4, 30 in 4.13 here).
 - **Other settings records** whose runtime content differs between the versions show the same pattern in Gira's own 4.13 sample, so these differences come from the version, not from the conversion. Examples: user names and PINs move from `8005` to the separate password records; the time server keeps its servers, but Expert 4.13 compiles neither the daily sync time nor the interval.
+
+### Compared with Gira's own route
+
+Gira documents one route (Expert help, "Neuerungen 4.12" and "Firmware hochladen"): archive the project in the old Expert, install the new one and use *Projekt importieren*. Expert 4.12 and later import only archives, and Gira names 4.11 as the version to come from. The route was followed for an Expert 4.4 project: archive in 4.4, import in **Expert 4.11.3**, save and archive there ("Projekt+QuadClient"), import in **Expert 4.13**. The same 4.4 project was converted with this step. Both results were checked by Expert 4.13 under Wine.
+
+**Under Wine, the import needs a workaround.** Expert moves the unpacked archive into the project folder with a single `SHFileOperation` call (`FO_MOVE`, source `unzip\*.*`, flags `FOF_MULTIDESTFILES` and `FOF_NOCONFIRMMKDIR`), before the destination folder exists. Windows creates the folder. Wine 9 cancels the call, so Expert reports "Fertig" and closes with an empty project folder. For the measurement the destination folder was created beforehand and a local copy of Expert was used that makes the call without `FOF_MULTIDESTFILES`. That copy is not part of this repository.
+
+**Also needed on Gira's route:** the QuadClient templates of the 4.4 project (`0-x`) are not shipped with Expert 4.11. Expert 4.11 opens the imported project with "Die Funktionsvorlage … wurde nicht gefunden" for every function until they are added with *QuadClient Import*. This step does that with `--quad-import`.
+
+| | Gira's route (4.4 → 4.11 → 4.13) | This step |
+| --- | --- | --- |
+| Expert 4.13 check, real project | **5 errors** | **0 errors** |
+| Expert 4.13 check, Gira's sample project | 5 errors | 1 error (the weather plug-in's portal password, on both routes) |
+| Device type (`99997` field 5) | 0: "Kein gültiger Geräte-Typ ausgewählt" | Set to the blank project's value |
+| Web server port (`26001` field 11) | Empty: "Ungültiger IP-Port angegeben" | The project's own HTTP port |
+| Passwords | The 4.5+ rules apply to the old passwords: an error for each weak one | *Passwortsicherheit* switched on: the old passwords stay valid, weak ones are warnings |
+| QuadClient users | QuadConfig (already in 4.11) swaps the rights: the system user becomes a group member, the other user a group administrator. Expert then reports "Die Konfiguration für den QuadClient enthält Fehler" (no system administrator) | Rights kept: system user → system administrator, other users → group member |
+| Settings records Expert 4.13 extended (`10006`, `10043`, `10002`, …) | Kept at their 4.4 length | Extended with the blank project's values (the network fields with the rules above) |
+| Object endpoints, status slots | Rules in the table above | Same result (since v0.2.0) |
+| Objects, group addresses, logic, visualisation, lists | Unchanged | Unchanged. Once Expert 4.13 has saved both results, the two `.hs4` files differ only in the rows above, the time stamps, a project key (`27001`) and the system object this step adds |
+
+Gira's route also shows 16 warnings for remanent bus objects. The objects behind them are the same in this step's result. In these runs Expert listed warnings only when its check also found an error: with each of Gira's settings records put into this step's result, the warnings appeared together with that record's error.
+
+Before v0.2.0 this step kept the 4.4 identifier `COBJ<id>` as endpoint ID and description of every object. Expert 4.13 compiled it, so the HomeServer's HTTP endpoints had other IDs than on Gira's route. With v0.2.0 the real project's objects and status slots are equal to Gira's result. Its export still has no judged difference from the 4.4 export in step 04 (`--migration`); the only difference that changed is the endpoint ID of the 614 bus objects (version-specific).
 
 ### Limitations
 
