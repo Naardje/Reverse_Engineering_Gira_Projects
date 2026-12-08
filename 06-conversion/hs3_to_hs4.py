@@ -91,7 +91,16 @@ def is_blank_system_object(r):
     return r[0] == '11001' and len(r) > 13 and r[1].isdigit() and int(r[1]) < SYSTEM_ID_LIMIT
 
 
-def convert_records(body, blank_body, report):
+# Settings record 10001, fields 13 and 14: Expert 4.13's password policy. A project made before Expert 4.5 has no such
+# fields; the blank 4.13 project has 1|0 (the 4.5+ password rules). 0|1 is the project setting "Passwortsicherheit"
+# that Expert 4.13 offers only for projects made before 4.5: the project's existing HomeServer and QuadClient
+# passwords stay valid. Measured with Expert 4.13: only this pair (each flag alone does nothing) removes the password
+# errors of its check, and an export with it differs from one with strong passwords only in the password table.
+PASSWORD_POLICY = ('10001', 13)
+PASSWORD_POLICY_OLD_RULES = ('0', '1')
+
+
+def convert_records(body, blank_body, report, new_password_rules=False):
     """Return the converted body lines of a 4.4 project, with every change recorded in report."""
     blank = [f(l) for l in blank_body]
     blank_sys = {r[1]: r for r in blank if is_blank_system_object(r)}
@@ -126,8 +135,21 @@ def convert_records(body, blank_body, report):
                     renamed.append({'id': r[1], 'project': r[2], 'expert_4_13': ref[2]})
         elif len(r) > 1 and r[1] == '0' and r[0] in blank_settings and len(blank_settings[r[0]]) > len(r):
             ref = blank_settings[r[0]]
-            padded[r[0]] = {'fields': '%d -> %d' % (len(r), len(ref)), 'added': ref[len(r):]}
+            old_len = len(r)
             r = r + ref[len(r):]
+            at = PASSWORD_POLICY[1]
+            if r[0] == PASSWORD_POLICY[0] and old_len <= at and len(r) > at + 1:
+                if new_password_rules:
+                    report['password_policy'] = 'Expert 4.13 rules (option --new-password-rules)'
+                else:
+                    r[at:at + 2] = PASSWORD_POLICY_OLD_RULES
+                    report['password_policy'] = 'project passwords kept (Passwortsicherheit)'
+                    report['assumptions'].append(
+                        'project made before Expert 4.5: the setting "Passwortsicherheit" (10001 fields 13/14 = 0/1) '
+                        'is switched on, so the existing HomeServer and QuadClient passwords stay valid in Expert '
+                        '4.13 (a weak one is shown as a warning); switch it off in the project settings to enforce '
+                        'the 4.13 password rules')
+            padded[r[0]] = {'fields': '%d -> %d' % (old_len, len(ref)), 'added': r[old_len:]}
         if r[0] == DEVICE_TYPE[0] and len(r) > DEVICE_TYPE[1] and r[DEVICE_TYPE[1]] in ('', '0'):
             ref = blank_settings.get(DEVICE_TYPE[0])
             if ref and len(ref) > DEVICE_TYPE[1] and ref[DEVICE_TYPE[1]] not in ('', '0'):
@@ -149,6 +171,7 @@ def convert_records(body, blank_body, report):
         out[at:at] = ['|'.join(r) for r in add]
 
     own_codes = {l.split('|', 1)[0] for l in body}
+    report['users'] = sum(1 for l in out if l.startswith('13001|'))
     report['changes'] = {
         'system_object_tags_cleared': len(cleared),
         'system_objects_added': [{'id': r[1], 'name': r[2]} for r in add],
@@ -387,7 +410,7 @@ def quad_functions(project_dir, quad, report, keep=False, source_expert=None):
 
 
 def convert(hs3, blank, out_dir, name=None, quad=None, quad_import=False, allow_modified=False, expert=None,
-            catalogue='default', keep_logic=False, keep_quad=False, source_expert=None):
+            catalogue='default', keep_logic=False, keep_quad=False, source_expert=None, new_password_rules=False):
     hs3, blank, out_dir = pathlib.Path(hs3), pathlib.Path(blank), pathlib.Path(out_dir)
     name = name or hs3.stem
     report = {'schema': 'gira-hs3-to-hs4', 'schema_version': 1, 'tool_version': VERSION,
@@ -425,7 +448,7 @@ def convert(hs3, blank, out_dir, name=None, quad=None, quad_import=False, allow_
     if target.exists() or target_dir.exists():
         raise ConvertError('output exists: %s' % target)
 
-    new_body = convert_records(body, bbody, report)
+    new_body = convert_records(body, bbody, report, new_password_rules)
     if expert:
         expert = expert_folder(expert, report)
     if expert and not quad:
@@ -453,8 +476,10 @@ def convert(hs3, blank, out_dir, name=None, quad=None, quad_import=False, allow_
         shutil.rmtree(tmp, ignore_errors=True)
     report['next_steps'] = [
         'open %s in Expert 4.13 and run its project check (Prüfen)' % target.name,
+    ] + ([
         'Expert 4.13 checks passwords against stricter rules: set new passwords where its check reports '
         '"Das verwendete Passwort erfüllt nicht die notwendigen Voraussetzungen"; it does not transfer until then',
+    ] if report.get('password_policy', '').startswith('Expert 4.13') else []) + [
         'export the project to a file and audit it against the original export or PRG.DAT with step 04',
     ]
     report['written'] = datetime.datetime.now().isoformat(timespec='seconds')
@@ -485,7 +510,8 @@ def run_self_test():
             '99997|0|0|0||0', '11001|5|System\\System|0|0|0|1|0||SYSOBJ|SYSOBJ|System||1',
             '11001|7|System\\ISDN|0|0|0|1|0||ISDNOBJ|ISDNOBJ|ISDN||1',
             '11001|37|System\\Seriennummer|10|0|0|0|0||SNO|SNO|Seriennummer||1',
-            '11001|1000|Mein\\Objekt|0|0|0|1|0||COBJ1000|COBJ1000||||0|0|0|0|0|0|0', '10020|0|1']
+            '11001|1000|Mein\\Objekt|0|0|0|1|0||COBJ1000|COBJ1000||||0|0|0|0|0|0|0', '10020|0|1',
+            '13001|1|Nutzer|0|0|Kennwort1|1']
     checks = []
     with tempfile.TemporaryDirectory() as t:
         t = pathlib.Path(t)
@@ -515,8 +541,14 @@ def run_self_test():
              rec[('11001', '37')][2] == 'System\\Seriennummer'
              and any(o.get('id') == '37' for x in rep['needs_review'] for o in x.get('objects', []))),
             ('ordinary objects unchanged', rec[('11001', '1000')][9] == 'COBJ1000'),
-            ('settings extended with the blank project\'s values', rec[('10001', '0')][-2:] == ['1', '0']
-             and rep['changes']['settings_extended']['10001']['fields'] == '13 -> 15'),
+            ('settings extended; a project from before 4.5 gets "Passwortsicherheit" (0|1), not the blank\'s 1|0',
+             rec[('10001', '0')][-2:] == ['0', '1']
+             and rep['changes']['settings_extended']['10001'] == {'fields': '13 -> 15', 'added': ['0', '1']}
+             and rep['password_policy'].startswith('project passwords kept')
+             and any('Passwortsicherheit' in a for a in rep['assumptions'])
+             and not any('set new passwords' in x for x in rep['next_steps'])),
+            ('users are carried over unchanged, with their passwords',
+             rec[('13001', '1')] == ['13001', '1', 'Nutzer', '0', '0', 'Kennwort1', '1'] and rep['users'] == 1),
             ('device type from the blank project, as an assumption',
              rec[('99997', '0')][5] == '2' and any('device type' in a for a in rep['assumptions'])),
             ('4.4-only families and blank-only families are listed', list(rep['record_families']['expert_4_4_only'])
@@ -530,6 +562,20 @@ def run_self_test():
             checks.append(('an existing output is never overwritten', False))
         except ConvertError:
             checks.append(('an existing output is never overwritten', True))
+        rep_pw = convert(t / 'p.hs3', t / 'blank.hs4', t / 'outpw', new_password_rules=True)
+        b_pw = hs4_source.read((t / 'outpw' / 'p.hs4').read_bytes())[1]
+        checks.append(('--new-password-rules keeps the blank project\'s 1|0 and asks for new passwords',
+                       next(l for l in b_pw if l.startswith('10001|')).endswith('|1|0')
+                       and rep_pw['password_policy'].startswith('Expert 4.13')
+                       and any('set new passwords' in x for x in rep_pw['next_steps'])))
+        body45 = [l + '|1|0' if l.startswith('10001|') else l for l in body]
+        (t / 'n.hs3').write_bytes(_hs3(body45))
+        shutil.copytree(t / 'p', t / 'n')
+        rep45 = convert(t / 'n.hs3', t / 'blank.hs4', t / 'out45')
+        b45 = hs4_source.read((t / 'out45' / 'n.hs4').read_bytes())[1]
+        checks.append(('a project that already has the password fields keeps its own setting',
+                       next(l for l in b45 if l.startswith('10001|')).endswith('|1|0')
+                       and 'password_policy' not in rep45))
         rep2 = convert(t / 'p.hs3', t / 'blank.hs4', t / 'out2', quad=quad, quad_import=True)
         checks.append(('--quad-import adds the template (src and data), as QuadClient Import does',
                        rep2['quadclient_packages']['added'] == ['0-1.hst']
@@ -623,8 +669,8 @@ def run_self_test():
         rep28 = convert(t / 'o.hs3', t / 'blank.hs4', t / 'out28')
         b28 = hs4_source.read((t / 'out28' / 'o.hs4').read_bytes())[1]
         checks.append(('a project in the older 2.8 format: its shorter settings record gets the blank project\'s '
-                       'values for every field it lacks',
-                       next(l for l in b28 if l.startswith('10001|')) == '10001|0|Alt|0|0|0|0|0|1|0|0|1|0|1|0'
+                       'values for every field it lacks (and "Passwortsicherheit")',
+                       next(l for l in b28 if l.startswith('10001|')) == '10001|0|Alt|0|0|0|0|0|1|0|0|1|0|0|1'
                        and rep28['changes']['settings_extended']['10001']['fields'] == '12 -> 15'))
     ok = hs4_source.run_self_test()
     for label, good in checks:
@@ -655,6 +701,9 @@ def main(argv=None):
     ap.add_argument('--keep-quad', action='store_true',
                     help='leave quadconfig/project.xml as it is (no parameter or variant carried over to the newer '
                          'templates)')
+    ap.add_argument('--new-password-rules', action='store_true',
+                    help='project made before Expert 4.5: leave "Passwortsicherheit" off, so Expert 4.13 enforces its '
+                         'password rules (passwords that do not meet them must then be changed before transfer)')
     ap.add_argument('--catalogue', help='dependency catalogue (default: step 03\'s catalogue.json)')
     ap.add_argument('--allow-modified', action='store_true', help='convert an .hs3 that does not match its signature')
     ap.add_argument('--report', help='JSON report (default: OUT/NAME-conversion.json)')
@@ -672,7 +721,8 @@ def main(argv=None):
         if report_path.exists():          # checked first, so that an error leaves nothing written
             raise ConvertError('report exists: %s' % report_path)
         report = convert(a.hs3, a.blank, a.out, a.name, a.quad, a.quad_import, a.allow_modified, a.expert,
-                         a.catalogue or 'default', a.keep_logic, a.keep_quad, a.source_expert)
+                         a.catalogue or 'default', a.keep_logic, a.keep_quad, a.source_expert,
+                         a.new_password_rules)
         write_report(report, report_path)
     except (ConvertError, hs3_source.SourceError, hs4_source.SourceError, OSError) as e:
         print('ERROR: %s' % e, file=sys.stderr)
@@ -681,6 +731,8 @@ def main(argv=None):
     print('written %s' % (pathlib.Path(a.out) / report['output']))
     print('  system object tags cleared: %d; system objects added: %d; settings extended: %d'
           % (c['system_object_tags_cleared'], len(c['system_objects_added']), len(c['settings_extended'])))
+    print('  users carried over: %d (with their passwords and rights); password policy: %s'
+          % (report.get('users', 0), report.get('password_policy', 'as in the project')))
     upd = report.get('update') or {}
     if upd.get('source_expert'):
         print('  project parts are those of Expert %s' % upd['source_expert']['best'])
