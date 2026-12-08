@@ -993,8 +993,10 @@ class App:
         if self.c_import.get() and not quad.is_dir():
             messagebox.showerror('Gira HomeServer Recovery', 'Expert 4.13 QuadClient folder not found:\n%s' % quad)
             return
+        expert = core.installed_experts().get('4.13')       # its logic modules, compared with the project's
         self.run('convert', core.convert_command(self.c_hs3.get(), self.c_blank.get(), self.c_out.get(),
-                                                 quad if quad.is_dir() else None, self.c_import.get()))
+                                                 quad if quad.is_dir() else None, self.c_import.get(),
+                                                 str(expert) if expert else None))
 
     # ---- tab 4: step 04
     def compare_tab(self, book):

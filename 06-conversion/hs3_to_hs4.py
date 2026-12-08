@@ -14,7 +14,10 @@ Rules, each reported with what it changed:
 - settings records (ID 0) that 4.13 extended get the blank project's values for the new fields;
 - device type (99997 field 5, empty in 4.4): the blank project's value;
 - the project folder is copied; QuadClient templates and plug-ins of the project that the target Expert has not
-  installed are reported, and with --quad-import added to its quad folder (as "QuadClient Import" does).
+  installed are reported, and with --quad-import added to its quad folder (as "QuadClient Import" does);
+- update check (project_update.py, read only): the project's logic modules, QuadClient package versions and design
+  against Expert 4.13's, with step 03's dependency catalogue as the reference; changed modules are checked link by
+  link with --expert.
 
 The rules were measured on Expert 4.4 projects. They are written for any older version: settings records keep
 their fields and get the blank project's values for the fields they lack, whatever their length. Converted offline
@@ -38,6 +41,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / '03-reconstruction'))
 import hs4_source  # noqa: E402
 import hs3_source  # noqa: E402  (step 03: .hs3 reader)
+import project_update  # noqa: E402
 
 VERSION = '0.1.0'
 SYSTEM_ID_LIMIT = 1000          # Expert's system objects use IDs below 1000 (4.4: 5-40, 4.13: 5-51)
@@ -208,7 +212,28 @@ def quad_packages(project_dir, quad, do_import, report):
                                   'gefunden" and does not open the project' % (len(state['missing']), how))
 
 
-def convert(hs3, blank, out_dir, name=None, quad=None, quad_import=False, allow_modified=False):
+def update_check(body, project_dir, report, version, expert, quad, catalogue):
+    """What changes for the project's logic modules, QuadClient packages and design in Expert 4.13, with the
+    dependency catalogue as the reference (project_update.py); its problems and review items join the report."""
+    try:
+        cat = project_update.catalogue_lookup.load() if catalogue == 'default' else \
+            project_update.catalogue_lookup.load(catalogue) if catalogue else None
+    except (OSError, ValueError) as e:
+        raise ConvertError('catalogue: %s' % e)
+    upd = project_update.analyse(body, project_dir, cat, expert=expert, quad=quad, source_hint=version)
+    report['update'] = upd
+    report['problems'] += upd['problems']
+    report['needs_review'] += upd['needs_review']
+    src = upd.get('source_expert') or {}
+    if src.get('from') == 'catalogue' and version and src['best'] != project_update.catalogue_lookup._short(
+            project_update.catalogue_lookup.version_key(version) or ''):
+        report['assumptions'].append('the project\'s logic modules and QuadClient packages are those of Expert %s '
+                                     '(catalogue: %d of %d); its header names Expert %s'
+                                     % (src['best'], src['covered'], src['total'], version))
+
+
+def convert(hs3, blank, out_dir, name=None, quad=None, quad_import=False, allow_modified=False, expert=None,
+            catalogue='default'):
     hs3, blank, out_dir = pathlib.Path(hs3), pathlib.Path(blank), pathlib.Path(out_dir)
     name = name or hs3.stem
     report = {'schema': 'gira-hs3-to-hs4', 'schema_version': 1, 'tool_version': VERSION,
@@ -247,6 +272,10 @@ def convert(hs3, blank, out_dir, name=None, quad=None, quad_import=False, allow_
         raise ConvertError('output exists: %s' % target)
 
     new_body = convert_records(body, bbody, report)
+    if expert and not quad:
+        import dependencies
+        quad = dependencies.quad_root(expert)
+    update_check(body, project_dir, report, version, expert, quad, catalogue)
     quad_packages(project_dir, pathlib.Path(quad) if quad else None, quad_import, report)
 
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -360,6 +389,11 @@ def run_self_test():
         rep3 = convert(t / 'p.hs3', t / 'blank.hs4', t / 'out3', quad=quad)
         checks.append(('an installed template is listed as installed',
                        rep3['quadclient_packages']['installed'] == ['0-1.hst']))
+        checks.append(('the update check of project_update.py is part of the report (with the catalogue, and '
+                       'without one when --catalogue is empty)',
+                       'logic_modules' in rep3['update'] and 'packages' in rep3['update']
+                       and convert(t / 'p.hs3', t / 'blank.hs4', t / 'out4', catalogue=None)['update']['catalogue']
+                       is False))
         changed = _hs3(body).replace(b'10020|0|1', b'10020|0|2')
         changed = changed.replace(hs3_source.checksum(body).encode(), b'0' * 32)
         (t / 'm.hs3').write_bytes(changed)
@@ -402,6 +436,9 @@ def main(argv=None):
                                    'compare the project\'s QuadClient templates and plug-ins with')
     ap.add_argument('--quad-import', action='store_true',
                     help='with --quad: add the missing templates and plug-ins there (never replaces a file)')
+    ap.add_argument('--expert', help='Expert 4.13 program folder: its logic modules are compared with the '
+                                     'project\'s, link by link (its quad folder is used when --quad is not given)')
+    ap.add_argument('--catalogue', help='dependency catalogue (default: step 03\'s catalogue.json)')
     ap.add_argument('--allow-modified', action='store_true', help='convert an .hs3 that does not match its signature')
     ap.add_argument('--report', help='JSON report (default: OUT/NAME-conversion.json)')
     ap.add_argument('--self-test', action='store_true', help='run the offline tests and exit')
@@ -417,7 +454,8 @@ def main(argv=None):
     try:
         if report_path.exists():          # checked first, so that an error leaves nothing written
             raise ConvertError('report exists: %s' % report_path)
-        report = convert(a.hs3, a.blank, a.out, a.name, a.quad, a.quad_import, a.allow_modified)
+        report = convert(a.hs3, a.blank, a.out, a.name, a.quad, a.quad_import, a.allow_modified, a.expert,
+                         a.catalogue or 'default')
         write_report(report, report_path)
     except (ConvertError, hs3_source.SourceError, hs4_source.SourceError, OSError) as e:
         print('ERROR: %s' % e, file=sys.stderr)
@@ -426,6 +464,14 @@ def main(argv=None):
     print('written %s' % (pathlib.Path(a.out) / report['output']))
     print('  system object tags cleared: %d; system objects added: %d; settings extended: %d'
           % (c['system_object_tags_cleared'], len(c['system_objects_added']), len(c['settings_extended'])))
+    upd = report.get('update') or {}
+    if upd.get('source_expert'):
+        print('  project parts are those of Expert %s' % upd['source_expert']['best'])
+    states = {}
+    for m in upd.get('logic_modules', []):
+        states[m['state']] = states.get(m['state'], 0) + 1
+    if states:
+        print('  logic modules used by blocks: %s' % ', '.join('%s %d' % kv for kv in sorted(states.items())))
     for p in report['problems']:
         print('  problem: %s' % p)
     for n in report['needs_review']:

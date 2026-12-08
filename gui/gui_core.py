@@ -374,11 +374,12 @@ def resume_command(work, hst, checked):
     return python(RECONSTRUCT, '--resume', '--work', work, '--hst', hst, *(['--checked'] if checked else []))
 
 
-def convert_command(hs3, blank, out, quad=None, quad_import=False):
-    """Step 06: .hs3 of Expert 4.4 to .hs4 of Expert 4.13. With quad, Expert 4.13's QuadClient folder is compared;
-    with quad_import too, the project's missing templates and plug-ins are added there (never replaced)."""
+def convert_command(hs3, blank, out, quad=None, quad_import=False, expert=None):
+    """Step 06: .hs3 of Expert 4.x to .hs4 of Expert 4.13. With quad, Expert 4.13's QuadClient folder is compared;
+    with quad_import too, the project's missing templates and plug-ins are added there (never replaced). With expert
+    (the Expert 4.13 program folder), the logic modules the project uses are compared link by link."""
     return python(CONVERT, hs3, '--blank', blank, '--out', out, *(['--quad', quad] if quad else []),
-                  *(['--quad-import'] if quad and quad_import else []))
+                  *(['--quad-import'] if quad and quad_import else []), *(['--expert', expert] if expert else []))
 
 
 def compare_command(export, reference, report, migration):

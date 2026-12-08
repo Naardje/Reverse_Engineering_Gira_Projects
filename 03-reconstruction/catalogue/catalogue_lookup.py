@@ -402,8 +402,22 @@ def later_versions(cat, records, expected, files=None):
                 mask |= v['v']
         if mask:
             items.append(('template', pid, ver, mask))
-    if not items:
+    best = best_version(cat, items, exp)
+    if best is None:
         return out
+    out.update(best=best['best'], covered=best['covered'], total=best['total'], additional=best['additional'])
+    out['recommended'] = out['best']
+    out['or_newer'] = _gap(cat, best['index']) and best['index'] != exp
+    return out
+
+
+def best_version(cat, items, exp=None):
+    """The catalogued version that ships most of items [(kind, id, version or None, mask)]: on a tie exp (an index),
+    else the lowest tied version after it. What it does not ship is listed per the version nearest after it that ships
+    the item (else the nearest before it). None without items. {'index', 'best', 'covered', 'total', 'additional':
+    [{'version', 'items': [{'kind', 'id', 'version'}]}]}"""
+    if not items:
+        return None
     cover = [sum(m >> i & 1 for _, _, _, m in items) for i in range(len(cat.versions))]
     top = max(cover)
     tied = [i for i, n in enumerate(cover) if n == top]
@@ -415,11 +429,8 @@ def later_versions(cat, records, expected, files=None):
         after = [i for i in range(best + 1, len(cat.versions)) if mask >> i & 1]
         at = after[0] if after else max(i for i in range(best) if mask >> i & 1)
         extra.setdefault(at, []).append({'kind': kind, 'id': iid, 'version': ver})
-    out.update(best=_short(cat.versions[best]), covered=top, total=len(items),
-               additional=[{'version': _short(cat.versions[i]), 'items': extra[i]} for i in sorted(extra)])
-    out['recommended'] = out['best']
-    out['or_newer'] = _gap(cat, best) and best != exp
-    return out
+    return {'index': best, 'best': _short(cat.versions[best]), 'covered': top, 'total': len(items),
+            'additional': [{'version': _short(cat.versions[i]), 'items': extra[i]} for i in sorted(extra)]}
 
 
 def additional_text(additional):

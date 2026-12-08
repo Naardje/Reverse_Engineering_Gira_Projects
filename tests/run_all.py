@@ -37,6 +37,7 @@ SUITES = [
     ('04 validation', os.path.join(ROOT, '04-validation', 'hst_audit.py')),
     ('05 transfer (HST upload, simulated HomeServer)', os.path.join(ROOT, '05-transfer', 'hs_transfer_upload.py')),
     ('06 conversion (HS3 to HS4)', os.path.join(ROOT, '06-conversion', 'hs3_to_hs4.py')),
+    ('06 conversion (project update check)', os.path.join(ROOT, '06-conversion', 'project_update.py')),
     ('GUI (commands and exit codes, no window)', os.path.join(ROOT, 'gui', 'recovery_gui.py')),
     ('GUI (guided recovery workspace)', os.path.join(ROOT, 'gui', 'workspace.py')),
     ('GUI (window workflow; skipped without a screen)', os.path.join(ROOT, 'gui', 'gui_tests.py')),
