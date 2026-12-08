@@ -96,7 +96,7 @@ The extractor's code also has a retentive-memory download mode (`rem`), but its 
 | Item | Status | Evidence |
 | --- | --- | --- |
 | Step 05 upload | Transfer version 145 (firmware 4.4) only; Expert 4.4 HSTs. Not tested against a real HomeServer | Offline tests against a simulated HomeServer |
-| Step 06 conversion | Expert 4.4 → 4.13 (build 4.13.0.250731); measured on the vendor sample; `.hs3` of other 4.x versions converted with the same rules (offline: the 2.8 format of the sample), not checked in Expert 4.13; QuadClient part not compiled under Wine; not compared with Gira's own archive-and-import route (see below) | Expert 4.13 check and export under Wine; step 04 `--migration` finds the logic isomorphic and the objects equal |
+| Step 06 conversion | Expert 4.4 → 4.13 (build 4.13.0.250731); measured on the vendor sample; `.hs3` of other 4.x versions converted with the same rules (offline: the 2.8 format of the sample), not checked in Expert 4.13; QuadClient part compiled under Wine, not yet on Windows; not compared with Gira's own archive-and-import route (see below) | Expert 4.13 check and export under Wine, QuadClient included; step 04 `--migration` finds no judged difference: logic isomorphic, objects equal, every QuadClient connection kept |
 | Step 04 migration mode | Expert 4.4 ↔ 4.13 by source object ID | The vendor samples of both versions ([retention study](expert-4.13-runtime-retention.md)) |
 | Python | 3.8–3.14 | GitHub Actions, see below |
 | Linux | Ubuntu 22.04 (Python 3.8, 3.9) and the current `ubuntu-latest`, reported by the runner as Ubuntu 26.04 (Python 3.10–3.14) | GitHub Actions |
@@ -114,7 +114,7 @@ Claims in this repository rest on one of three levels. Each README says which.
 | Level | What runs | What it shows | Where it applies |
 | --- | --- | --- | --- |
 | Offline | Self-tests on synthetic data, no vendor software (`tests/run_all.py`, CI) | The tools do what they are written to do | Every step |
-| Native | Gira's own Expert (4.4 or 4.13) under Wine checks, compiles or exports the result; step 04 audits it | Expert accepts the project and compiles it to the expected runtime | Steps 03 and 06; QuadConfig 4.13 does not run under Wine, so QuadClient parts compiled by 4.13 are not covered |
+| Native | Gira's own Expert (4.4 or 4.13) under Wine checks, compiles or exports the result; step 04 audits it | Expert accepts the project and compiles it to the expected runtime | Steps 03 and 06, QuadClient parts of 4.13 included (QuadConfig under Wine with step 03's wine-mono fixes) |
 | Physical | A HomeServer runs the result | The installation works | Step 01 (download) and the step 03 reconstruction of one 4.4 installation. Not steps 05 and 06, and nothing for firmware 4.13 |
 
 No tool claims that the functions of an installation work; only a test on the installation shows that.

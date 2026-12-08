@@ -91,6 +91,7 @@ Measured on the Expert 4.4 vendor sample against its step-06 conversion exported
 | strict | 244 | different |
 | `--migration`, without the source project | 2. 36 objects without a source ID are listed; 70 IDs were inferred. | different for 11 blocks linked to those objects |
 | `--migration --reference-source` | 1: QuadClient present on one side only (its part was set aside in that 4.13 export) | **isomorphic** (117 blocks, 78 links) |
+| same, 4.13 export with the QuadClient compiled, against Expert 4.4's export | none: 292 objects equal, 56 QuadClient functions with 199 of 199 connections | **isomorphic** |
 
 The strict mode is unchanged and stays the check for the same Expert version. Exit status as above: with `--strict`, 2 for findings and 3 for unjudged differences, which include objects without a source ID.
 
