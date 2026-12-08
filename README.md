@@ -6,6 +6,8 @@ Independent, open-source research and recovery tools for authorized owners and m
 I went crazy because my installer fled to the Bahamas and didn't provide the original HS3 file.
 
 > **Independent project.** Not made by, affiliated with or endorsed by Gira. It contains no Gira software, firmware or project data: you use your own Expert (a free download from Gira) and your own device. Gira, HomeServer, FacilityServer and HS/FS Expert are names of Gira Giersiepen GmbH & Co. KG. Use the tools only on an installation you own or may maintain.
+>
+> **How this was made.** The file formats and the HomeServer's transfer protocol were studied only as far as needed for these independently written tools to work with Gira's software and devices (interoperability, as allowed by article 6 of the EU Software Directive 2009/24/EC). The repository holds no Gira code, files, firmware or keys, and no decompiled or copied vendor code: only original code, descriptions of formats, and synthetic test data. Everything that comes from Gira (Expert, its logic modules, templates, designs and the key used to sign exported files) is read at run time from the user's own Expert installation, on the user's own computer, and is never stored in the repository.
 
 ![The guided recovery: steps on the left, the next step and what the project needs on the right (synthetic demo data)](docs/img/guided-recovery.png)
 
