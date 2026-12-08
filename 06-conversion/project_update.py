@@ -331,8 +331,7 @@ def _def(mid, n_in, n_out, formula='EN[1]', extra=()):
 def run_self_test():
     """Synthetic modules, packages and catalogue only."""
     fp = catalogue_lookup.runtime_fingerprint
-    same, chg, safe, gone, own = (_def('90001', 2, 1), _def('90002', 2, 1), _def('90003', 2, 1), _def('90004', 1, 1),
-                                  _def('90005', 1, 1))
+    same, chg, safe, gone = _def('90001', 2, 1), _def('90002', 2, 1), _def('90003', 2, 1), _def('90004', 1, 1)
     chg13 = _def('90002', 1, 1)                                   # input 2 removed in the target
     safe13 = _def('90003', 3, 1)                                  # input 3 added: inputs 1 and 2 unchanged
     cat = catalogue_lookup.Catalogue({

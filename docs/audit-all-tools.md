@@ -1,6 +1,6 @@
 # Cross-tool audit of steps 01–06 — 2026-12-06
 
-[Back to project overview](../README.md)
+[Back to project overview](../README.md) · Follow-up: [audit of 2026-12-08](audit-all-tools-2026-12-08.md)
 
 Scope: every tool of steps 01 to 06, the shared tests and launchers, and every README and research note.
 

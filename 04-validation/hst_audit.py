@@ -43,7 +43,6 @@ import json
 import pathlib
 import re
 import sys
-import xml.etree.ElementTree as ET
 import zipfile
 import zlib
 

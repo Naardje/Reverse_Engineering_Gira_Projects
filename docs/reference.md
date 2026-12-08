@@ -104,7 +104,7 @@ The extractor's code also has a retentive-memory download mode (`rem`), but its 
 | macOS | Not tested | — |
 | Step 03 dependency catalogue | Expert 4.0, 4.1, 4.2, 4.3, 4.4, 4.5, 4.7, 4.8, 4.9, 4.10, 4.11, 4.12 and 4.13 inventoried (no 4.6). Every logic definition comparable at run time; every QuadClient package with content fingerprint and version number. No inventory verified complete | Inventory script output reproduced on 4.4 (199 modules, 20 designs, 79 packages); new versions are added with `catalogue/Expert-Catalogue.bat`. See [catalogue](../03-reconstruction/catalogue/README.md#coverage-observed-not-assumed) |
 | Step 03 generator | Expert 4.4 (verified, also with the template unpacked from its installation); Expert 4.13 inputs read, `.hs4` from a 4.13 template compiled by Expert 4.13 under Wine; the 4.13 sample unpacked from its installation not yet checked in Expert 4.13 | One installation, the vendor sample, public demonstration projects ([benchmark](../03-reconstruction/BENCHMARK.md)) |
-| HomeServer firmware / Expert | 4.4: one installation confirmed on its device. 4.13 (firmware 207): HSTs read by steps 03 and 04, projects compiled by Expert 4.13 under Wine, no PRG.DAT of a 4.13 device examined, nothing confirmed on a device. Steps 01 and 05 speak transfer version 145 (firmware 4.4) only | Private verification of decoder and audit v0.1.0; the device confirmed the reconstruction. Private Windows run of the launchers, redaction and audit after v0.3.0 ([details](maintenance-v0.3.0.md#launcher-fix-after-v030)) |
+| HomeServer firmware / Expert | 4.4: one installation confirmed on its device. 4.13 (firmware 207): HSTs read by steps 03 and 04, projects compiled by Expert 4.13 under Wine, one converted project loaded and run by Gira's virtual HomeServer 4.13, no PRG.DAT of a 4.13 device examined, nothing confirmed on a device. Steps 01 and 05 speak transfer version 145 (firmware 4.4) only | Private verification of decoder and audit v0.1.0; the device confirmed the reconstruction. Private Windows run of the launchers, redaction and audit after v0.3.0 ([details](maintenance-v0.3.0.md#launcher-fix-after-v030)) |
 | Other firmware | Unverified. Layouts that differ in known ways are reported; unknown layouts are refused. | — |
 
 ### Test levels
@@ -115,13 +115,14 @@ Claims in this repository rest on one of three levels. Each README says which.
 | --- | --- | --- | --- |
 | Offline | Self-tests on synthetic data, no vendor software (`tests/run_all.py`, CI) | The tools do what they are written to do | Every step |
 | Native | Gira's own Expert (4.4 or 4.13) under Wine checks, compiles or exports the result; step 04 audits it | Expert accepts the project and compiles it to the expected runtime | Steps 03 and 06, QuadClient parts of 4.13 included (QuadConfig under Wine with step 03's wine-mono fixes) |
+| Virtual | Gira's virtual HomeServer (`firmware/vm/hs-vm.iso` of the Expert) loads the result, transferred by Gira's Expert; its debug page is read | The firmware accepts and runs the project: no load or master-data errors, logic and timers run. No KNX, no QuadClient app | Step 06: one converted real project on firmware 4.13 ([details](../06-conversion/README.md#tested-on-giras-virtual-homeserver-413)) |
 | Physical | A HomeServer runs the result | The installation works | Step 01 (download) and the step 03 reconstruction of one 4.4 installation. Not steps 05 and 06, and nothing for firmware 4.13 |
 
 No tool claims that the functions of an installation work; only a test on the installation shows that.
 
 ### Step 06 compared with Gira's own route
 
-Gira's route from 4.4 to 4.13 is to archive the project in Expert 4.4 and import the archive in Expert 4.13. Both Experts run under Wine on the test machine, but the archive and import dialogs are not automated (`expert_env.py` drives the check and the export only), and the comparison has not been made yet. A comparison of the two 4.13 exports with step 04's `--migration` mode, and a QuadClient check on Windows, are needed before step 06 can be called equivalent to Gira's route.
+Gira's route is to archive the project in the old Expert and import the archive in the new one; Expert 4.12 and later import only archives, from 4.11. The route was followed under Wine (4.4 → 4.11.3 → 4.13, with a local workaround for Wine's file move; not automated in this repository) and compared with step 06 on the vendor sample and on one real project. Expert 4.13's check: 5 errors on Gira's route against 0 for step 06 on the real project, 5 against 1 on the vendor sample. Step 06 v0.2.0 takes over the two rules where Gira's import did better (object endpoints, status slots). Details: [step 06](../06-conversion/README.md#compared-with-giras-own-route). The QuadClient part is still checked under Wine only, not on Windows.
 
 **CI evidence.** Run [47472709120](https://github.com/Naardje/Reverse_Engineering_Gira_Projects/actions/runs/47472709120) (commit `22d0990`, tools v0.2.0) passed all 14 jobs:
 
@@ -134,6 +135,8 @@ The first run on the v0.2.0 commit failed in one job only: Python 3.9 could not 
 Run [47475654378](https://github.com/Naardje/Reverse_Engineering_Gira_Projects/actions/runs/47475654378) (commit `776952d`, launcher path fix) passed the same 14 jobs, including the new launcher check on all 7 Windows jobs.
 
 Run [47633660502](https://github.com/Naardje/Reverse_Engineering_Gira_Projects/actions/runs/47633660502) (commit `c74f25e`, with steps 05 and 06) passed the same 14 jobs. The cross-tool audit also ran every suite locally on Python 3.8.20 ([audit](audit-all-tools.md)).
+
+Run [48136482052](https://github.com/Naardje/Reverse_Engineering_Gira_Projects/actions/runs/48136482052) (commit `6f37cf7`, step 06 v0.2.0, the recovery window and the dependency catalogue) passed the same 14 jobs. The second cross-tool audit ran all 31 suites locally on Python 3.13 and 3.8.20 ([audit](audit-all-tools-2026-12-08.md)).
 
 ## Troubleshooting
 

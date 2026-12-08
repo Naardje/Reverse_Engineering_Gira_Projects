@@ -67,7 +67,11 @@ def expert_name(paths, installer):
         raise UnpackError('%s is not a Gira Expert installer (it holds no experte.exe)' % installer.name)
     names = {p.split('/')[2] for p in paths if p.startswith('$DOCUMENTS/Gira/' + PREFIX) and p.count('/') >= 2}
     if len(names) == 1:
-        return names.pop()
+        name = names.pop()
+        # the folder to unpack into is named after it: only a version number, so it cannot lead out of the folder
+        if not re.match(r'^%s\d+(\.\d+){1,3}$' % re.escape(PREFIX), name):
+            raise UnpackError('%s names an unexpected Expert folder: %r' % (installer.name, name))
+        return name
     m = re.search(r'v?(\d+\.\d+)', installer.stem)
     if m:
         return PREFIX + m.group(1)
@@ -172,10 +176,19 @@ def synthetic_installer(t, seven):
 
 def run_self_test():
     checks = []
+    try:
+        expert_name(['experte.exe', '$DOCUMENTS/Gira/%s../x' % PREFIX], Path('setup.exe'))
+        odd = False
+    except UnpackError:
+        odd = True
+    checks.append(('an installer whose Expert folder is not named after a version number is refused (the unpack '
+                   'folder is named after it)', odd and expert_name(['experte.exe', '$DOCUMENTS/Gira/%s4.13/x'
+                                                                     % PREFIX], Path('s.exe')) == PREFIX + '4.13'))
     seven = sevenzip()
     if not seven:
-        print('Ran 0 checks: skipped, 7-Zip not found')
-        return 0
+        print('%s %s' % ('ok  ' if checks[0][1] else 'FAIL', checks[0][0]))
+        print('Ran 1 check; the unpack checks were skipped: 7-Zip not found')
+        return 0 if checks[0][1] else 1
     with tempfile.TemporaryDirectory() as t:
         t = Path(t)
         exe = synthetic_installer(t, seven)
