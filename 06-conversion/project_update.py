@@ -7,9 +7,10 @@ Per part the project depends on:
 - logic modules used by a logic block (source record 20101, module in field 7): the definition the project was made
   with (the project folder's hs_dat/logik.dat and hs_logic/*.hsl, else the catalogue) against the target version's
   (the catalogue, and the target Expert installation when given). A module the target ships unchanged needs nothing.
-  For a changed one, every link of every block (20105 connections, 20111 constants) is checked against the target
-  definition: an input or output that no longer exists, or whose definition changed, is listed. A module the target
-  does not ship and the project folder does not hold is a problem;
+  For a changed one, logic_update.py plans how every link of every block (20105 connections, 20111 constants)
+  carries over: ports matched by name or position, links moved, old defaults kept as constants; a link on an input
+  or output that no longer exists is a problem. A module the target does not ship and the project folder does not
+  hold is a problem;
 - QuadClient templates and plug-ins of the project folder (qc_hst, qc_hsp): the project's package version, the
   Expert versions that shipped it, the target's version, and with the target's quad folder the slots and parameters
   the target version no longer has;
@@ -27,10 +28,12 @@ import tempfile
 import zipfile
 
 HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / '03-reconstruction'))
 sys.path.insert(0, str(HERE.parent / '03-reconstruction' / 'catalogue'))
 import catalogue_lookup  # noqa: E402
 import logic_library  # noqa: E402
+import logic_update  # noqa: E402
 
 TARGET = '4.13'
 
@@ -49,7 +52,7 @@ def logic_usage(body):
             f = _fields(line)
             if len(f) > 7 and f[7]:
                 blocks[f[1]] = f[7]
-                usage.setdefault(f[7], {})[f[1]] = {'inputs': set(), 'outputs': set()}
+                usage.setdefault(f[7], {})[f[1]] = {'inputs': set(), 'outputs': set(), 'constants': set()}
 
     def use(block, side, index):
         if block in blocks and index.lstrip('-').isdigit():
@@ -64,6 +67,7 @@ def logic_usage(body):
             f = _fields(line)
             if len(f) > 5:
                 use(f[3], 'inputs', f[5])
+                use(f[3], 'constants', f[5])
     return usage
 
 
@@ -82,38 +86,6 @@ def project_definitions(project_dir):
             out[mid] = {'rows': logic_library.parse_hsl(mid, f.read_bytes().decode('latin-1'), f.name)['rows'],
                         'source': 'hs_logic/' + f.name}
     return out
-
-
-def interface(rows):
-    """(inputs, outputs) of a definition: {index: normalised 5002 row}, {index: normalised 5004 row}, sized by 5001."""
-    n_in = n_out = 0
-    ins, outs = {}, {}
-    for r in rows:
-        f = logic_library.norm(r)
-        if f[0] == '5001' and len(f) > 3:
-            n_in, n_out = int(f[2] or 0), int(f[3] or 0)
-        elif f[0] == '5002' and len(f) > 2 and f[2].isdigit():
-            ins[int(f[2])] = f[3:]
-        elif f[0] == '5004' and len(f) > 2 and f[2].isdigit():
-            outs[int(f[2])] = f[3:]
-    return ({i: ins.get(i) for i in range(1, n_in + 1)}, {i: outs.get(i) for i in range(1, n_out + 1)})
-
-
-def link_check(old_rows, new_rows, blocks):
-    """The links of the blocks that the new definition breaks or changes: [{'block', 'side', 'index', 'what'}], and
-    a summary of the interface change."""
-    oi, oo = interface(old_rows)
-    ni, no = interface(new_rows)
-    found = []
-    for block, used in sorted(blocks.items()):
-        for side, old, new in (('input', oi, ni), ('output', oo, no)):
-            for i in sorted(used[side + 's']):
-                if i not in new:
-                    found.append({'block': block, 'side': side, 'index': i, 'what': 'no longer exists'})
-                elif old.get(i) != new.get(i):
-                    found.append({'block': block, 'side': side, 'index': i, 'what': 'definition changed'})
-    change = '%d -> %d inputs, %d -> %d outputs' % (len(oi), len(ni), len(oo), len(no))
-    return found, change
 
 
 def _mask(cat, mid, rows):
@@ -168,6 +140,8 @@ def analyse(body, project_dir, cat=None, target=TARGET, expert=None, quad=None, 
            'packages': [], 'design': [], 'problems': [], 'needs_review': []}
     have = project_definitions(project_dir)
     target_defs = logic_library.build(expert) if expert else {}
+    old_names = logic_update.project_names(project_dir)
+    new_names = logic_update.expert_names(expert, old_names) if expert else {}
     usage = sorted(logic_usage(body).items(), key=lambda kv: (len(kv[0]), kv[0]))
     items = []
 
@@ -275,20 +249,39 @@ def analyse(body, project_dir, cat=None, target=TARGET, expert=None, quad=None, 
         else:
             entry['state'] = 'changed'
             if rows and new_rows:
-                found, change = link_check(rows, new_rows, blocks)
-                entry['interface'] = change
+                p = logic_update.plan(rows, new_rows, old_names.get(mid), new_names.get(mid))
+                acts = {b: logic_update.block_actions(p, used) for b, used in sorted(blocks.items())}
+                found = [{'block': b, 'side': side, 'index': i, 'what': 'no longer exists'}
+                         for b, a in acts.items() for side, i in a['gone']]
+                entry['interface'] = p['summary']
                 entry['links'] = found
+                entry['plan'] = p
+                entry['actions'] = {b: a for b, a in acts.items()
+                                    if a['move_inputs'] or a['move_outputs'] or a['constants'] or a['review']}
                 if found:
                     out['problems'].append('logic module %s%s changed in Expert %s (%s): %d link(s) of its blocks '
-                                           'no longer match; check blocks %s' % (
-                                               mid, _label(entry), target, change, len(found),
+                                           'use an input or output that no longer exists; check blocks %s' % (
+                                               mid, _label(entry), target, p['summary'], len(found),
                                                ', '.join(sorted({x['block'] for x in found}))))
                 else:
-                    out['needs_review'].append({'what': 'logic module %s%s changed in Expert %s (%s); every link of '
-                                                        'its %d block(s) still matches an unchanged input/output, '
-                                                        'but its behaviour may differ' % (
-                                                            mid, _label(entry), target, change, len(blocks)),
-                                                'objects': sorted(blocks)})
+                    done = []
+                    moved = sum(len(a['move_inputs']) + len(a['move_outputs']) for a in acts.values())
+                    const = sum(len(a['constants']) for a in acts.values())
+                    if moved:
+                        done.append('%d link(s) moved to the renumbered inputs/outputs' % moved)
+                    if const:
+                        done.append('%d input(s) keep their old default as a constant' % const)
+                    if p['added_inputs']:
+                        done.append('new input(s) %s take their default%s' % (
+                            ', '.join('%d' % j for j in p['added_inputs']),
+                            ' (%s)' % ', '.join('%s' % v for v in p['added_inputs'].values())))
+                    rest = list(dict.fromkeys(p['other'] + [r for a in acts.values() for r in a['review']]))
+                    out['needs_review'].append({'what': 'logic module %s%s changed in Expert %s (%s): %s%s' % (
+                        mid, _label(entry), target, p['summary'],
+                        '; '.join(done) if done else 'every link of its %d block(s) carries over unchanged'
+                        % len(blocks),
+                        '; not convertible, check the behaviour: %s' % ', '.join(rest) if rest else ''),
+                        'objects': sorted(blocks)})
             else:
                 out['needs_review'].append({'what': 'logic module %s%s has another definition in Expert %s (%s); '
                                                     'give --expert with the Expert %s program folder, and keep the '
@@ -395,7 +388,7 @@ def run_self_test():
         pk = {p['id']: p for p in r['packages']}
         checks += [
             ('links read per block: inputs from connections and constants, outputs from connections (from 1)',
-             usage['90002']['12'] == {'inputs': {2}, 'outputs': {1}} and usage['90003']['13']['inputs'] == {1, 2}),
+             usage['90002']['12'] == {'inputs': {2}, 'outputs': {1}, 'constants': set()} and usage['90003']['13']['inputs'] == {1, 2}),
             ('unchanged module: nothing to do; changed module whose link input is gone: a problem naming the block',
              st['90001'] == 'unchanged' and st['90002'] == 'changed'
              and m2['links'] == [{'block': '12', 'side': 'input', 'index': 2, 'what': 'no longer exists'}]

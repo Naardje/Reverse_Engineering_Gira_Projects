@@ -19,8 +19,10 @@ Rules, each reported with what it changed:
   against Expert 4.13's, with step 03's dependency catalogue as the reference; changed modules are checked link by
   link with --expert;
 - logic modules (--expert: Expert 4.13's program folder, or its installer as downloaded, unpacked and never run):
-  the project folder's hs_dat/logik.dat becomes Expert 4.13's when every logic block keeps its links, else it is
-  kept and the blocking modules are reported (--keep-logic always keeps it, as Expert 4.13's own import does).
+  the blocks are carried over to Expert 4.13's module definitions (logic_update.py: links and constants follow
+  renumbered ports, inputs whose default changed keep the old one as a constant) and the project folder's
+  hs_dat/logik.dat becomes Expert 4.13's, when every block can be carried over; else nothing changes and the
+  blocking modules are reported (--keep-logic always keeps the old modules, as Expert 4.13's own import does).
 
 The rules were measured on Expert 4.4 projects. They are written for any older version: settings records keep
 their fields and get the blank project's values for the fields they lack, whatever their length. Converted offline
@@ -48,6 +50,7 @@ sys.path.insert(0, str(HERE.parent / 'gui'))
 import hs4_source  # noqa: E402
 import hs3_source  # noqa: E402  (step 03: .hs3 reader)
 import project_update  # noqa: E402
+import logic_update  # noqa: E402
 
 VERSION = '0.1.0'
 SYSTEM_ID_LIMIT = 1000          # Expert's system objects use IDs below 1000 (4.4: 5-40, 4.13: 5-51)
@@ -277,50 +280,58 @@ def expert_version(folder):
     return m.group(1) if m else None
 
 
-def logic_definitions(project_dir, expert, report, keep=False):
-    """With --expert: the project folder's hs_dat/logik.dat (the built-in logic modules of the Expert that saved
-    the project) becomes Expert 4.13's dat/logik.dat, the file a project saved new in Expert 4.13 holds, when the
-    update check found that every logic block keeps its links. Otherwise the project's definitions are kept, as
-    Expert 4.13's own "Projekt importieren" keeps them, and the report says which modules stood in the way.
-    hs_logic (the project's own modules) is never touched; hs_dat/logstruc.txt is kept: Expert 4.13 writes its own
-    when it saves the project."""
+def logic_conversion(new_body, expert, report, keep=False):
+    """With --expert: carry the project's logic over to Expert 4.13's module definitions. When the update check
+    planned every block of every changed module (logic_update.py: no link on a port that no longer exists), the
+    blocks are converted (links and constants moved to renumbered ports, old defaults kept as constants) and the
+    project folder gets Expert 4.13's dat/logik.dat as hs_dat/logik.dat, the file a project made in Expert 4.13
+    holds. Otherwise nothing changes and the project keeps its own definitions, as Expert 4.13's own "Projekt
+    importieren" does; the report names the modules that stood in the way. hs_logic (the project's own modules) is
+    never touched; hs_dat/logstruc.txt is kept, Expert 4.13 writes its own when it saves the project. Returns the
+    body to write; the file is copied by copy_logic_definitions."""
     if not expert:
-        return
+        return new_body
     src = pathlib.Path(expert) / 'dat' / 'logik.dat'
-    dst = project_dir / 'hs_dat' / 'logik.dat'
-    state = {'file': 'hs_dat/logik.dat', 'replaced': False}
+    state = {'file': 'hs_dat/logik.dat', 'replaced': False, 'source': str(src)}
     report['logic_definitions'] = state
-    if dst.is_file() and dst.read_bytes() == src.read_bytes():
-        state['why'] = 'already the target Expert\'s'
-        return
     if keep:
         state['why'] = 'kept on request (--keep-logic)'
-        return
-    stop = []
-    for m in (report.get('update') or {}).get('logic_modules', []):
-        if m['state'] == 'project_module' or m['state'] == 'unchanged':
-            continue
-        if m['state'] == 'changed' and m.get('links') == []:
-            continue
-        stop.append(m['module'])
+        return new_body
+    modules = (report.get('update') or {}).get('logic_modules', [])
+    stop = [m['module'] for m in modules if m['state'] not in ('unchanged', 'project_module')
+            and not (m['state'] == 'changed' and 'plan' in m and m.get('links') == [])]
     if stop:
-        state['why'] = 'kept: logic module(s) %s would lose or change links with the target Expert\'s definitions' \
+        state['why'] = 'kept: logic module(s) %s cannot be carried over to the target Expert\'s definitions' \
                        % ', '.join(stop)
         state['blocking_modules'] = stop
         report['needs_review'].append({
             'what': 'hs_dat/logik.dat of the project kept (the logic modules of the Expert that saved it), because '
-                    'logic module(s) %s would lose or change links with Expert 4.13\'s definitions; check those '
-                    'blocks in Expert 4.13, or convert with --keep-logic to make this choice explicit'
-                    % ', '.join(stop), 'objects': stop})
-        return
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(src, dst)
+                    'logic module(s) %s cannot be carried over to Expert 4.13\'s definitions (see the problems and '
+                    'review items for those modules); the blocks were not converted' % ', '.join(stop),
+            'objects': stop})
+        return new_body
+    actions = {}
+    for m in modules:
+        actions.update(m.get('actions') or {})
+    body, changes = logic_update.apply(new_body, actions)
     state['replaced'] = True
-    state['changed_modules_used'] = [m['module'] for m in report['update']['logic_modules'] if m['state'] == 'changed']
-    state['why'] = 'every logic block keeps its links with the target Expert\'s definitions'
-    report['assumptions'].append('hs_dat/logik.dat of the converted project is Expert 4.13\'s (as in a project saved '
-                                 'new in Expert 4.13); Expert 4.13\'s own import keeps the old one. The original '
-                                 'project folder is unchanged; --keep-logic keeps the old definitions')
+    state['block_changes'] = changes
+    state['why'] = 'every logic block carries over to the target Expert\'s definitions' + (
+        ' (%d change(s) to blocks)' % len(changes) if changes else '')
+    report['assumptions'].append('the converted project uses Expert 4.13\'s logic modules (hs_dat/logik.dat, as in a '
+                                 'project made in Expert 4.13), with its blocks converted where a module changed; '
+                                 'Expert 4.13\'s own import keeps the old modules. The original project folder is '
+                                 'unchanged; --keep-logic keeps the old modules and blocks')
+    return body
+
+
+def copy_logic_definitions(project_dir, report):
+    state = report.get('logic_definitions') or {}
+    if state.get('replaced'):
+        dst = project_dir / 'hs_dat' / 'logik.dat'
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(state['source'], dst)
+    state.pop('source', None)
 
 
 def convert(hs3, blank, out_dir, name=None, quad=None, quad_import=False, allow_modified=False, expert=None,
@@ -370,12 +381,13 @@ def convert(hs3, blank, out_dir, name=None, quad=None, quad_import=False, allow_
         quad = dependencies.quad_root(expert)
     update_check(body, project_dir, report, version, expert, quad, catalogue)
     quad_packages(project_dir, pathlib.Path(quad) if quad else None, quad_import, report)
+    new_body = logic_conversion(new_body, expert, report, keep_logic)
 
     out_dir.mkdir(parents=True, exist_ok=True)
     tmp = pathlib.Path(tempfile.mkdtemp(prefix='.%s.' % name, dir=out_dir))
     try:
         shutil.copytree(project_dir, tmp / name)
-        logic_definitions(tmp / name, expert, report, keep_logic)
+        copy_logic_definitions(tmp / name, report)
         data = hs4_source.write(hs4_source.header_from(bheader[1], name + '.hs4'), new_body)
         (tmp / (name + '.hs4')).write_bytes(data)
         if not hs4_source.verify(data)[0]:
@@ -508,12 +520,14 @@ def run_self_test():
         exp = t / 'Expert' / '4.13'
         (exp / 'dat').mkdir(parents=True)
         (exp / '.unpacked').write_text('HS+FS Experte 4.13\n')
-        (exp / 'dat' / 'logik.dat').write_bytes(('\n'.join(safe13 + chg13) + '\n').encode('latin-1'))
-        lbody = body + ['20101|11|1|0|a|500|100|90003|0|0|0|0', '20105|0|1|0|11|1|0|0|0']
+        dflt, dflt13 = logic_update._def('90007', ['0', '0'], 1), logic_update._def('90007', ['0', '-1'], 1)
+        (exp / 'dat' / 'logik.dat').write_bytes(('\n'.join(safe13 + chg13 + dflt13) + '\n').encode('latin-1'))
+        lbody = body + ['20101|11|1|0|a|500|100|90003|0|0|0|0', '20105|0|1|0|11|1|0|0|0',
+                        '20101|13|1|0|c|500|100|90007|0|0|0|0', '20105|0|1|0|13|0|11|0|0']
         (t / 'l.hs3').write_bytes(_hs3(lbody, 'l.hs3'))
         shutil.copytree(t / 'p', t / 'l')
         (t / 'l' / 'hs_dat').mkdir()
-        old = ('\n'.join(safe + chg) + '\n').encode('latin-1')
+        old = ('\n'.join(safe + chg + dflt) + '\n').encode('latin-1')
         (t / 'l' / 'hs_dat' / 'logik.dat').write_bytes(old)
         repl = convert(t / 'l.hs3', t / 'blank.hs4', t / 'outl', expert=exp, catalogue=None)
         checks.append(('--expert: the project gets Expert 4.13\'s logik.dat when every block keeps its links '
@@ -522,6 +536,12 @@ def run_self_test():
                        and (t / 'outl' / 'l' / 'hs_dat' / 'logik.dat').read_bytes()
                        == (exp / 'dat' / 'logik.dat').read_bytes()
                        and (t / 'l' / 'hs_dat' / 'logik.dat').read_bytes() == old))
+        lb = hs4_source.read((t / 'outl' / 'l.hs4').read_bytes())[1]
+        checks.append(('--expert: a block that relied on an input default that changed in Expert 4.13 keeps the old '
+                       'default as a constant, right after its link',
+                       lb[lb.index('20105|0|1|0|13|0|11|0|0') + 1] == '20111|0|1|13||1|0'
+                       and repl['logic_definitions']['block_changes']
+                       == ['block 13: input 2 keeps its old default 0 as a constant']))
         keep = convert(t / 'l.hs3', t / 'blank.hs4', t / 'outk', expert=exp, catalogue=None, keep_logic=True)
         checks.append(('--keep-logic keeps the project\'s logik.dat',
                        not keep['logic_definitions']['replaced']

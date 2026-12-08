@@ -24,7 +24,7 @@ The input can be a project you have, or one that [step 03](../03-reconstruction/
 | Settings (`10001`, `10002`, `10003`, `10006`, `10043`, `99997`) | Shorter | Extra fields | Appends the blank project's values for the new fields. |
 | Device type (`99997` field 5) | 0 | Must be set; else "Kein gültiger Geräte-Typ ausgewählt" | Takes the blank project's value and reports it as an assumption. |
 | QuadClient templates and plug-ins | In the project folder (`qc_hst`, `qc_hsp`, `qc_hsm`) | In Expert's `quad` folder; otherwise Expert reports "Die Funktionsvorlage … wurde nicht gefunden" and does not open the project | Reports the ones not installed. With `--quad-import`, adds them as QuadClient Import does, never replacing a file. The [update check](#update-check-what-changes-in-expert-413) also compares their versions. |
-| Logic modules (`hs_dat/logik.dat`) | The built-in modules of the Expert that saved the project | Expert 4.13's `dat/logik.dat`, in a project made in Expert 4.13 | With `--expert`: replaced by Expert 4.13's when the [update check](#update-check-what-changes-in-expert-413) finds that every logic block keeps its links; otherwise kept, and the blocking modules are reported. `--keep-logic` always keeps it, as Expert 4.13's own *Projekt importieren* does. The project's own modules (`hs_logic`) are never touched. |
+| Logic modules (`hs_dat/logik.dat`) | The built-in modules of the Expert that saved the project | Expert 4.13's `dat/logik.dat`, in a project made in Expert 4.13 | With `--expert`: replaced by Expert 4.13's, and the blocks converted to it, when the [update check](#update-check-what-changes-in-expert-413) can carry every block over; otherwise kept, and the blocking modules are reported. `--keep-logic` always keeps it, as Expert 4.13's own *Projekt importieren* does. The project's own modules (`hs_logic`) are never touched. |
 | Logic structure (`hs_dat/logstruc.txt`) | Written by the Expert that saved the project | Written again by Expert 4.13 when it saves the project (measured on every project saved in 4.13) | Kept. |
 | QuadClient versions, design | The versions of the Expert that saved the project | Expert 4.13's | Changes nothing; the update check reports what differs. |
 
@@ -40,7 +40,7 @@ A project moved to Expert 4.13 is compiled with Expert 4.13's logic modules and 
 - **Logic modules, per module used by a block** (record `20101`, module in field 7):
   - the project's definition comes from its folder (`hs_dat/logik.dat`, `hs_logic/*.hsl`), else from the catalogue for the project's version;
   - Expert 4.13 ships the same definition (catalogue, or `--expert`): nothing to do;
-  - another definition: with `--expert`, every link of every block (`20105` connections and `20111` constants) is checked against the 4.13 definition. A link to an input or output that no longer exists, or whose definition changed, is a **problem** naming the blocks. When all links still match, it is a review item: the module may behave differently;
+  - another definition: with `--expert`, [logic_update.py](logic_update.py) plans how every block carries over (see below). A link or constant on an input or output that no longer exists is a **problem** naming the blocks. Otherwise it is a review item that says what is converted and what only Expert's formula decides;
   - not in Expert 4.13 and not in the project folder: a **problem**, because Expert 4.13 cannot compile those blocks;
   - the project's own HSL modules travel with the project folder.
 - **QuadClient templates and plug-ins:** the project's package version, the Expert versions that shipped it, and the version Expert 4.13 uses (its quad folder, else the catalogue). Packages that change version are listed together. With the quad folder, the slots and parameters the 4.13 version of a template no longer has are listed too.
@@ -48,7 +48,19 @@ A project moved to Expert 4.13 is compiled with Expert 4.13's logic modules and 
 
 Without the catalogue (`--catalogue ""`) and without `--expert`, nothing is compared and nothing is assumed.
 
-**Rebuilding with Expert 4.13's parts.** Given `--expert`, the converted project gets Expert 4.13's logic modules (`hs_dat/logik.dat`) when no block would lose or change a link, so that it holds what a project made in Expert 4.13 holds. If one module stands in the way, the project keeps the old file as a whole and the report names the module and its blocks (`logic_definitions`). The original project folder is never changed. QuadClient templates and plug-ins are not part of a 4.13 project folder: Expert 4.13 uses the ones installed in its quad folder, so the update check lists the version changes and `--quad-import` adds the missing ones.
+**Carrying the logic over.** Expert's own import keeps the old project's module file and leaves every block as it is. Step 06 converts the blocks to Expert 4.13's definitions instead ([logic_update.py](logic_update.py)):
+
+| Change between the versions | Measured example (4.4 → 4.13) | What step 06 does |
+| --- | --- | --- |
+| Input added at the end | 9069, 9070 gain input 3 "0=value / 1=event only" | Links stay; the new input takes its default, which is reported. |
+| Input or output inserted or moved | none measured, handled anyway | Ports are matched by name (the project's `hs_dat/logstruc.txt` against 4.13's `dat/<language>/logstruc.txt`, or the HSL `5000` line), else by position. Links (`20105`) and constants (`20111`) move with their port. |
+| Default value of an input changed | 18052 input 2: 0 → -1 | A block that left that input at its default gets the old default as a constant, so it behaves as before. |
+| Missing definition row filled in | 9076 input 2 | Nothing to convert. |
+| Port renamed at the same place | 9049 input 3 "Trigger" → "On/Off" (4.0 → 4.13) | Reported for every block that uses it. |
+| Input or output removed | none measured | A block using it cannot be converted: a problem, and the project keeps its old module file. |
+| Formula, internal state, remanence | 9049, 9069, 9084, 9085 | Cannot be converted by a project tool: reported. |
+
+Given `--expert`, the converted project gets Expert 4.13's logic modules (`hs_dat/logik.dat`) and its blocks are converted when every block of every changed module can be carried over, so that it holds what a project made in Expert 4.13 holds. Each block change is listed in the report (`logic_definitions.block_changes`). If one module stands in the way, the project keeps the old file as a whole and the report names the module and its blocks (`logic_definitions`). The original project folder is never changed. QuadClient templates and plug-ins are not part of a 4.13 project folder: Expert 4.13 uses the ones installed in its quad folder, so the update check lists the version changes and `--quad-import` adds the missing ones.
 
 Not yet verified with Expert 4.13 itself: whether it compiles a block with the project's `hs_dat/logik.dat` or with its own `dat/logik.dat`. The owner's test (an Expert 4.13 export of the converted project, audited with step 04 in migration mode) answers that.
 
