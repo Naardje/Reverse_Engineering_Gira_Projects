@@ -291,6 +291,7 @@ def install(home, dl, extracted):
     if not (prefix / 'drive_c/windows/mono').exists():
         print('installing wine-mono (for QuadConfig)')
         wine(home, 'msiexec', '/i', str(dl / 'wine-mono-8.1.0-x86.msi'), '/qn')
+    mono_fix(home)
     print('ready:', program / 'experte.exe')
 
 
@@ -486,6 +487,61 @@ def check_tool(home):
     return exe
 
 
+MONO_FIX_SRC = pathlib.Path(__file__).with_name('mono_fix.cs')
+MONO_LIB = pathlib.Path('drive_c/windows/mono/mono-2.0/lib/mono')
+CECIL = r'C:\windows\mono\mono-2.0\lib\mono\gac\Mono.Cecil\0.11.1.0__0738eb9f132ed756\Mono.Cecil.dll'
+MONO_FIX_TARGETS = (     # (fix, assembly of wine-mono 8.1)
+    ('rsa', '4.5/mscorlib.dll'),
+    ('winforms', 'gac/System.Windows.Forms/4.0.0.0__b77a5c561934e089/System.Windows.Forms.dll'),
+    ('winforms', '4.5/System.Windows.Forms.dll'),
+)
+
+
+def mono_fix(home):
+    """Fix two gaps of wine-mono that stop Expert 4.13's QuadConfig under Wine (mono_fix.cs): an RSA signature check
+    by algorithm name, and the missing Windows Forms text resource. Each assembly is fixed once; its original is kept
+    as *.orig. Returns the assemblies fixed now. Does nothing without wine-mono, or for Expert 4.4."""
+    lib = home / 'prefix' / MONO_LIB
+    if not lib.is_dir() or FOLDER == 'HS+FS Experte 4.4':
+        # Expert 4.4's QuadConfig converts without them, as validated; with them its window runs on and asks to
+        # import symbol packages the project has and the installation lacks, as on Windows
+        return []
+    tools = home / 'tools'
+    tools.mkdir(exist_ok=True)
+    marker = tools / 'mono_fix.done'
+    targets = [(fix, lib / rel) for fix, rel in MONO_FIX_TARGETS if (lib / rel).exists()]
+    state = '\n'.join('%s %s' % (sha256_file(t), t.name) for _, t in targets)
+    if marker.exists() and marker.read_text() == state:
+        return []
+    exe = tools / 'mono_fix.exe'
+    if not exe.exists() or exe.stat().st_mtime < MONO_FIX_SRC.stat().st_mtime:
+        wine(home, CSC, '/nologo', '/r:' + CECIL, '/out:' + unix_to_win(home, exe), unix_to_win(home, MONO_FIX_SRC))
+        if not exe.exists():
+            raise EnvError('could not build %s' % exe.name)
+    fixed = []
+    for fix, target in targets:
+        out = tools / ('%s.%s.fixed' % (target.name, fix))
+        if out.exists():
+            out.unlink()
+        r = subprocess.run(['wine', str(exe), fix, unix_to_win(home, target), unix_to_win(home, out)],
+                           env=wine_env(home), capture_output=True, timeout=300)
+        if r.returncode == 2:
+            continue
+        if r.returncode != 0 or not out.exists():
+            raise EnvError('wine-mono fix %s of %s failed: %s' % (fix, target.name,
+                                                                   r.stderr.decode('utf-8', 'replace')[-300:]))
+        orig = target.with_name(target.name + '.orig')
+        if not orig.exists():
+            shutil.copy2(target, orig)
+        shutil.copyfile(out, target)
+        out.unlink()
+        fixed.append(str(target.relative_to(lib)).replace('\\', '/'))
+    marker.write_text('\n'.join('%s %s' % (sha256_file(t), t.name) for _, t in targets))
+    if fixed:
+        print('wine-mono fixed for QuadConfig: %s' % ', '.join(fixed))
+    return fixed
+
+
 def ui(home, *args):
     """Run a window-message command of expert_check.exe: (exit code, output lines). Controls are found by class
     and caption and driven with window messages, so a moved or covered window does not change what is done."""
@@ -594,6 +650,27 @@ def check_errors(home):
     return count, rows
 
 
+QUADCONFIG_NOTICE = 'changelog'      # "Bitte die Hinweise zur Version im changelog beachten." (OK only)
+QUADCONFIG_ADMIN = 'Benutzer Admin anlegen'
+
+
+def quadconfig_boxes(home):
+    """Answer the notice QuadConfig 4.13 shows once when it upgrades a QuadClient configuration of an older version
+    (OK only). Its question to add a user QCAdmin (configurations without a version; step 06 marks them so that it is
+    not asked) is never answered: that would add a user."""
+    rc, lines = ui(home, 'boxes')
+    for line in lines:
+        if not line.startswith('BOX\t'):
+            continue
+        _, cls, title, text, buttons = (line.split('\t') + ['', '', '', ''])[:5]
+        if title.startswith('QuadConfig') and QUADCONFIG_NOTICE in text and 'OK' in buttons.split(','):
+            trace('quadconfig notice answered with OK')
+            ui(home, 'boxpress', title, 'OK')
+        elif QUADCONFIG_ADMIN in title or QUADCONFIG_ADMIN in text:
+            raise EnvError('QuadConfig asks to add a user QCAdmin: the QuadClient configuration has no version. '
+                           'Convert the project with step 06, which carries the QuadClient users over')
+
+
 def run_check(home, timeout=300):
     """Press "Prüfen" and wait for the result; returns check_errors()."""
     rc, lines = ui(home, 'toolbar', 'Prüfen')          # mouse messages to the toolbar window, not a screen click
@@ -603,6 +680,8 @@ def run_check(home, timeout=300):
     last, stable = None, 0
     while time.time() < end:
         time.sleep(1)
+        if FOLDER != 'HS+FS Experte 4.4':
+            quadconfig_boxes(home)
         got = check_errors(home)
         if got[0] is not None:
             return got[0], got[1]
@@ -673,6 +752,7 @@ def open_project(home, hs3):
 
 
 def check_project(home, hs3):
+    mono_fix(home)
     try:
         with operation('check'):
             open_project(home, hs3)
@@ -710,6 +790,7 @@ def export_hst(home, hs3, hst):
     file counts only when it is a complete HST (recon_checks.verify_hst); otherwise it is renamed *.incomplete."""
     out = pathlib.Path(hst).resolve()
     out.parent.mkdir(parents=True, exist_ok=True)
+    mono_fix(home)
     if out.exists():
         raise EnvError('output exists: %s' % out)
     hst_win = unix_to_win(home, out)
@@ -876,6 +957,34 @@ def run_self_test():
     finally:
         globals().update(saved)
         shutil.rmtree(tmp, ignore_errors=True)
+    global FOLDER
+    folder, saved_ui = FOLDER, globals()['ui']
+    with tempfile.TemporaryDirectory() as t:
+        home = pathlib.Path(t)
+        checks.append(('wine-mono fix: nothing to do without wine-mono', mono_fix(home) == []))
+        (home / 'prefix' / MONO_LIB / '4.5').mkdir(parents=True)
+        (home / 'prefix' / MONO_LIB / '4.5' / 'mscorlib.dll').write_bytes(b'x')
+        FOLDER = 'HS+FS Experte 4.4'
+        checks.append(('wine-mono fix: left alone for Expert 4.4 (validated without it)',
+                       mono_fix(home) == [] and not (home / 'tools').exists()))
+    pressed = []
+    try:
+        FOLDER = 'HS+FS Experte 4.13'
+        globals()['ui'] = lambda home, *a: (pressed.append(a), (0, [
+            'BOX\t#32770\tQuadConfig 4.13.0 (.NET 4.5)\tBitte die Hinweise zur Version im changelog beachten.\tOK']))[1]
+        quadconfig_boxes(None)
+        notice = ('boxpress', 'QuadConfig 4.13.0 (.NET 4.5)', 'OK') in pressed
+        globals()['ui'] = lambda home, *a: (0, ['BOX\t#32770\tBenutzer Admin anlegen\tSoll ein Benutzer Admin angelegt '
+                                                'werden?\tYes,No'])
+        try:
+            quadconfig_boxes(None)
+            admin = False
+        except EnvError:
+            admin = True
+    finally:
+        FOLDER, globals()['ui'] = folder, saved_ui
+    checks.append(('QuadConfig\'s upgrade notice is answered with OK; its question to add a user QCAdmin never',
+                   notice and admin))
     env = wine_env(pathlib.Path('/x'))
     checks.append(('Wine runs with a minimal environment', set(env) == {'HOME', 'PATH', 'DISPLAY', 'LANG', 'WINEPREFIX',
                                                                           'WINEARCH', 'WINEDEBUG'}))

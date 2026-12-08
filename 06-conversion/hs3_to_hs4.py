@@ -57,6 +57,7 @@ import hs3_source  # noqa: E402  (step 03: .hs3 reader)
 import project_update  # noqa: E402
 import logic_update  # noqa: E402
 import quad_update  # noqa: E402
+import quad_format  # noqa: E402
 
 VERSION = '0.1.0'
 SYSTEM_ID_LIMIT = 1000          # Expert's system objects use IDs below 1000 (4.4: 5-40, 4.13: 5-51)
@@ -409,6 +410,30 @@ def quad_functions(project_dir, quad, report, keep=False, source_expert=None):
     return r['fixes']
 
 
+def quad_format_step(project_dir, report, keep=False):
+    """A QuadClient configuration saved before Expert 4.12: users get their 4.13 role and the file is marked for
+    QuadConfig's ordinary upgrade (quad_format.py). With --keep-quad the file stays as it is, with a review item."""
+    xml = pathlib.Path(project_dir) / quad_format.PROJECT_XML
+    if not xml.is_file():
+        return
+    if keep:
+        if quad_format.migrate(xml.read_text(encoding='utf-8-sig'))[1]['applies']:
+            report['needs_review'].append({'what': 'QuadClient configuration of a version before 4.12 left as it is '
+                                           '(--keep-quad): QuadConfig 4.13 turns its system users into group '
+                                           'members, asks to add a user QCAdmin and adds a menu "Gebäudesteuerung"'})
+        return
+    r = quad_format.apply(project_dir)
+    if not r.get('applies'):
+        return
+    report['quadclient_format'] = {k: r[k] for k in ('users', 'system_administrators', 'marked', 'notes')}
+    report['problems'] += r['problems']
+    report['needs_review'] += [{'what': x} for x in r['needs_review']]
+    report['assumptions'].append(
+        'QuadClient users of a configuration saved before Expert 4.12: a system user (su) becomes "System-Verwalter", '
+        'every other user "Gruppen-Mitglied", as the compiled user list of both versions has it (QuadConfig\'s own '
+        'upgrade swaps these rights)')
+
+
 def convert(hs3, blank, out_dir, name=None, quad=None, quad_import=False, allow_modified=False, expert=None,
             catalogue='default', keep_logic=False, keep_quad=False, source_expert=None, new_password_rules=False):
     hs3, blank, out_dir = pathlib.Path(hs3), pathlib.Path(blank), pathlib.Path(out_dir)
@@ -466,6 +491,7 @@ def convert(hs3, blank, out_dir, name=None, quad=None, quad_import=False, allow_
         copy_logic_definitions(tmp / name, report)
         if qfix:
             report['quadclient_functions']['changed'] = quad_update.apply(tmp / name, qfix)
+        quad_format_step(tmp / name, report, keep_quad)
         data = hs4_source.write(hs4_source.header_from(bheader[1], name + '.hs4'), new_body)
         (tmp / (name + '.hs4')).write_bytes(data)
         if not hs4_source.verify(data)[0]:
@@ -747,6 +773,11 @@ def main(argv=None):
         print('  QuadClient functions: %d, checked against Expert 4.13\'s templates %d, carried over with changes %d, '
               'links lost %d, links hidden %d' % (s['functions'], s['checked'], qf.get('changed', 0), s['links_lost'],
                                                   s['links_hidden']))
+    qfm = report.get('quadclient_format')
+    if qfm:
+        print('  QuadClient users: %d, system administrators %d; configuration %s'
+              % (qfm['users'], qfm['system_administrators'],
+                 'marked for QuadConfig 4.13\'s upgrade' if qfm['marked'] else 'left without a version'))
     ld = report.get('logic_definitions')
     if ld:
         print('  hs_dat/logik.dat: %s (%s)' % ('Expert %s\'s' % report['expert']['version'] if ld['replaced']
@@ -754,7 +785,8 @@ def main(argv=None):
     for p in report['problems']:
         print('  problem: %s' % p)
     for n in report['needs_review']:
-        print('  review: %s (%d)' % (n['what'].split(' (')[0].split(';')[0], len(n.get('objects', n.get('files', [])))))
+        items = n.get('objects', n.get('files'))
+        print('  review: %s%s' % (n['what'].split(' (')[0].split(';')[0], ' (%d)' % len(items) if items else ''))
     print('next: ' + '; '.join(report['next_steps']))
     return 2 if report['problems'] or report['needs_review'] else 0
 

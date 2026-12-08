@@ -40,6 +40,7 @@ SUITES = [
     ('06 conversion (project update check)', os.path.join(ROOT, '06-conversion', 'project_update.py')),
     ('06 conversion (logic carried over)', os.path.join(ROOT, '06-conversion', 'logic_update.py')),
     ('06 conversion (QuadClient functions carried over)', os.path.join(ROOT, '06-conversion', 'quad_update.py')),
+    ('06 conversion (QuadClient users and format before 4.12)', os.path.join(ROOT, '06-conversion', 'quad_format.py')),
     ('GUI (commands and exit codes, no window)', os.path.join(ROOT, 'gui', 'recovery_gui.py')),
     ('GUI (guided recovery workspace)', os.path.join(ROOT, 'gui', 'workspace.py')),
     ('GUI (window workflow; skipped without a screen)', os.path.join(ROOT, 'gui', 'gui_tests.py')),

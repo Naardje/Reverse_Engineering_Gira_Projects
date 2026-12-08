@@ -3,16 +3,17 @@
 of another, for example Expert 4.4 against the same project converted to Expert 4.13 (step 06).
 
 The strict audit (hst_audit.py) compares runtime IDs and expects the same Expert version on both sides. Between
-versions the runtime IDs move: Expert numbers the runtime objects 1, 2, 3, ... in the order of their source IDs, so
+versions the runtime IDs move: Expert numbers the runtime objects 1, 2, 3, ... in the order of the objects in the project, so
 every object that one version adds or drops shifts the numbers after it. This mode compares by a stable key
 instead:
 
   * the source object ID, taken per side from
       - runtime record 4000 field 22, which Expert 4.13 writes (26 fields; field 15 holds the object name and
         fields 14 and 16 its tag) - observed on the vendor sample: 302 of 302 objects;
-      - a source project (.hs3 or .hs4) given with --reference-source / --export-source: runtime ID = rank of the
-        source ID among the project's objects (11001) - observed on the vendor sample in Expert 4.4: 186 of 186
-        objects that the QuadClient register TRANS_KO maps agree, and in Expert 4.13: 302 of 302;
+      - a source project (.hs3 or .hs4) given with --reference-source / --export-source: runtime ID = position of
+        the object in the project file (the order of its 11001 records, not the order of the IDs) - observed on a
+        project whose objects are not stored in ID order: in Expert 4.4 186 of 186 objects that the QuadClient
+        register TRANS_KO maps agree (25 by ID order), in Expert 4.13 302 of 302 agree with field 22;
       - the QuadClient register TRANS_KO (source ID|runtime ID), for objects the QuadClient uses;
       - between two such anchors, the rank rule when the other side's source IDs fit the gap exactly
         (marked "inferred");
@@ -45,14 +46,16 @@ GENERATED_MIN = 1000000000
 
 
 def source_ids_of_project(raw):
-    """Sorted source object IDs (11001 records) of an .hs3 or .hs4 project file given as bytes."""
-    ids = set()
+    """Source object IDs (11001 records) of an .hs3 or .hs4 project file given as bytes, in the order of the file:
+    Expert numbers the runtime objects 1, 2, 3, ... in this order."""
+    ids, seen = [], set()
     for line in raw.decode('cp1252', 'replace').splitlines():
         if line.startswith('11001|'):
             f = line.split('|')
-            if len(f) > 1 and f[1].strip().isdigit():
-                ids.add(int(f[1]))
-    return sorted(ids)
+            if len(f) > 1 and f[1].strip().isdigit() and int(f[1]) not in seen:
+                seen.add(int(f[1]))
+                ids.append(int(f[1]))
+    return ids
 
 
 def _objects(rows):
@@ -82,7 +85,7 @@ def object_keys(rows, files, project_ids=None, other_ids=None):
     if project_ids and len(project_ids) == len(objs):
         rts = sorted(objs, key=int)
         for rt, sid in zip(rts, project_ids):
-            keys.setdefault(rt, (sid, 'source project rank'))
+            keys.setdefault(rt, (sid, 'source project order'))
         return keys
     for rt, sid in _trans_ko(files).items():
         if rt in objs:
@@ -259,17 +262,24 @@ def _value(v):
     return {'true': '1', 'false': '0'}.get(t, (v or '').strip())
 
 
-def quad_functionality(ref, exp):
+def quad_functionality(ref, exp, kref=None, kexp=None):
     """The QuadClient compared for what it does across Expert versions: every connection (function, slot, object
-    by source tag) of the reference must be in the export; parameters are compared by value (yes/no = 1/0), and a
+    by group address, else by source object ID through kref / kexp, the runtime ID -> source ID maps of
+    object_keys) of the reference must be in the export; parameters are compared by value (yes/no = 1/0), and a
     parameter that only one side's template version has (none of that side's functions of that template set it)
     is version-specific, not a finding."""
     qa, qb = ha.quad_view(ref), ha.quad_view(exp)
     if not qa or not qb or 'error' in qa or 'error' in qb:
         return None
 
-    def conns(q):
-        return collections.Counter((f['name'], f['template'], l['slot'] or '', ha.link_target(l))
+    def target(l, keys):
+        t = ha.link_target(l)
+        if t.startswith('internal:') and keys and t[9:] in keys:
+            return 'source:%d' % keys[t[9:]][0]
+        return t
+
+    def conns(q, keys):
+        return collections.Counter((f['name'], f['template'], l['slot'] or '', target(l, keys))
                                    for f in q['functions'] for l in f['connections'] if l.get('quad_id') is not None)
 
     def params(q):
@@ -278,7 +288,7 @@ def quad_functionality(ref, exp):
 
     def known(q):
         return {(_base(f['template']), p['parameter'] or '') for f in q['functions'] for p in f['parameters']}
-    ca, cb = conns(qa), conns(qb)
+    ca, cb = conns(qa, kref), conns(qb, kexp)
     pa, pb = params(qa), params(qb)
     ka, kb = known(qa), known(qb)
     only_ref, only_exp = pa - pb, pb - pa
@@ -328,7 +338,7 @@ def migration_audit(export_raw, reference_raw, reference_project=None, export_pr
         'expert_files': {c: {'reference': sum(1 for r in rr if r[0] == c), 'export': sum(1 for r in er if r[0] == c)}
                          for c in EXPERT_FILES},
         'quadclient': ha.compare_quad(ref, exp),
-        'quadclient_functionality': quad_functionality(ref, exp),
+        'quadclient_functionality': quad_functionality(ref, exp, kref, kexp),
         'record_types': compare_record_types(ref, exp),
     }
     report['findings'] = findings(report)
@@ -469,8 +479,10 @@ def run_self_test():
     checks.append(('strict audit sees the shift as differences', strict['logic']['verdict'] != 'isomorphic'))
     r = migration_audit(ha.build_hst(exp, {}), ha.build_hst(ref, {}), reference_project=proj)
     checks += [
-        ('source project rank gives every reference object its source ID',
-         r['objects']['key_evidence']['reference'] == {'source project rank': 5}),
+        ('source project order gives every reference object its source ID',
+         r['objects']['key_evidence']['reference'] == {'source project order': 5}),
+        ('the order of the project file counts, not the order of the IDs',
+         source_ids_of_project(b'11001|1002|x\r\n11001|5|x\r\n11001|1000|x\r\n11001|5|y\r\n') == [1002, 5, 1000]),
         ('4.13 runtime field 22 gives every export object its source ID',
          r['objects']['key_evidence']['export'] == {'runtime field 22': 6}),
         ('logic isomorphic once objects are compared by source ID', r['logic']['verdict'] == 'isomorphic'),
@@ -510,8 +522,18 @@ def run_self_test():
     ha.quad_view = lambda src: src
     try:
         good, bad = quad_functionality(qa, qb), quad_functionality(qa, qc)
+        # an internal object (no group address) linked by runtime ID, shifted by an added system object
+        qi_ref = {'functions': [{'name': 'Lamp', 'template': '0-1_2', 'parameters': [],
+                                 'connections': [{'slot': 'dim_s', 'quad_id': 1, 'group_address': '', 'object_id': 7}]}]}
+        qi_exp = {'functions': [{'name': 'Lamp', 'template': '0-1_2', 'parameters': [],
+                                 'connections': [{'slot': 'dim_s', 'quad_id': 1, 'group_address': '', 'object_id': 8}]}]}
+        shifted = quad_functionality(qi_ref, qi_exp, {'7': (20062, '')}, {'8': (20062, '')})
+        unkeyed = quad_functionality(qi_ref, qi_exp)
     finally:
         ha.quad_view = saved
+    checks.append(('QuadClient: an internal object is compared by its source ID, not its runtime ID',
+                   shifted['connections_missing_in_export_count'] == 0
+                   and unkeyed['connections_missing_in_export_count'] == 1))
     checks += [
         ('QuadClient: yes/no equals 0/1, and parameters of one template version only are version-specific',
          good['connections_missing_in_export_count'] == 0 and good['parameters']['only_export_count'] == 0

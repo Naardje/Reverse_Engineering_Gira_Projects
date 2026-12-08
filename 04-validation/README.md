@@ -52,13 +52,13 @@ Nothing that differs is silently ignored: every difference the audit can see is 
 
 ### Across Expert versions: `--migration` ([migration.py](migration.py))
 
-The default mode is strict. It compares runtime IDs and expects both sides to come from the same Expert version. Between versions the runtime IDs move: Expert numbers runtime objects in the order of their source IDs, so every object that one version adds or drops shifts the numbers after it. A converted project ([step 06](../06-conversion/)) then shows hundreds of differences in strict mode, although nothing changed.
+The default mode is strict. It compares runtime IDs and expects both sides to come from the same Expert version. Between versions the runtime IDs move: Expert numbers runtime objects in the order of their records in the source project file (not by source ID), so every object that one version adds or drops shifts the numbers after it. A converted project ([step 06](../06-conversion/)) then shows hundreds of differences in strict mode, although nothing changed.
 
 `--migration` compares by the **source object ID** instead. It takes that ID per side from:
 1. runtime field 4000.22, which Expert 4.13 writes;
-2. the source project (`--reference-source P.hs3`, `--export-source P.hs4`): runtime ID = rank of the source ID;
+2. the source project (`--reference-source P.hs3`, `--export-source P.hs4`): runtime ID = position of the object in the project file;
 3. the QuadClient register `TRANS_KO`;
-4. between two known IDs, the rank rule when the other side's source IDs fit the gap exactly (marked *inferred*).
+4. between two known IDs, the order rule when the other side's source IDs fit the gap exactly (marked *inferred*).
 
 An object without a source ID is listed and never matched by its runtime ID. The rules are observed on the vendor samples of Expert 4.4 and 4.13 ([retention study](../docs/expert-4.13-runtime-retention.md)), not documented by Gira.
 
@@ -67,7 +67,7 @@ By source ID it compares:
 - aliases;
 - the logic as a circuit, with object references replaced by source IDs;
 - the user's command lists;
-- the QuadClient (by source tags, as in strict mode), and its functionality across template versions: every connection of the reference (function, slot, object) must be in the export, and parameter values are compared with yes/no equal to 1/0;
+- the QuadClient (by source tags, as in strict mode), and its functionality across template versions: every connection of the reference (function, slot, object, with internal objects named by source ID) must be in the export, and parameter values are compared with yes/no equal to 1/0;
 - the system objects (source ID below 1000).
 
 These are reported as **version-specific**, so they are unjudged rather than findings:

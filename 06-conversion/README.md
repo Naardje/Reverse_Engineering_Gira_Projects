@@ -8,7 +8,7 @@ Without the command line: tab **6 · Convert HS3 → HS4** under *Advanced tools
 
 ## HS3 → HS4 v0.1.0
 
-**Experimental.** The rules were measured on one project, the Expert 4.4 vendor sample, with Expert 4.13 (build 4.13.0.250731) as the judge, under Wine. The QuadClient part has not been compiled (see the limitations). Always let Expert 4.13 check the result, and audit its export with [step 04](../04-validation/).
+**Experimental.** The rules were measured on one project, the Expert 4.4 vendor sample, with Expert 4.13 (build 4.13.0.250731) as the judge, under Wine, including the QuadClient part (QuadConfig 4.13 runs under Wine with step 03's wine-mono fixes). Always let Expert 4.13 check the result, and audit its export with [step 04](../04-validation/).
 
 The input can be a project you have, or one that [step 03](../03-reconstruction/) rebuilt. Python 3.8 or newer, standard library only. The tool reads `.hs3` files with step 03's `hs3_source.py`, so keep the repository layout.
 
@@ -85,7 +85,19 @@ A QuadClient function links slots of its template to objects and sets parameters
 
 Only attributes of the changed functions are written; the rest of `project.xml` stays byte for byte. On a project rebuilt from a real program download (79 functions, Expert 4.4 templates): no link lost, 3 functions carried over (`par_use_state`), and 16 dropped `par_position_rm` values reported. Without the 4.4 templates, those 3 functions would have lost their feedback link in Expert 4.13.
 
-The result is checked with step 04: `hst_audit.py --migration` compares the Expert 4.13 export with the original program download or HST, including every QuadClient connection and parameter (yes/no equal to 1/0; parameters of one template version only are version-specific). Compiling the QuadClient part needs Expert 4.13 on Windows.
+The result is checked with step 04: `hst_audit.py --migration` compares the Expert 4.13 export with the original program download or HST, including every QuadClient connection and parameter (yes/no equal to 1/0; parameters of one template version only are version-specific).
+
+### QuadClient users and configurations saved before Expert 4.12
+
+QuadConfig before Expert 4.12 saves `quadconfig/project.xml` without a version. Expert 4.13's QuadConfig upgrades such a file itself, but measured on the vendor sample its upgrade does harm, so [quad_format.py](quad_format.py) does it first:
+
+| Item | Before 4.12 | Expert 4.13 | QuadConfig 4.13's own upgrade | Step 06 |
+| --- | --- | --- | --- | --- |
+| QuadClient user rights | `su` ("System-Benutzer") yes/no; compiled into the su column of the user list | `usertype`: 0 guest, 1 group member, 2 group administrator, 3 system administrator; the compiler writes su = 1 for 2 and 3 | `su="True"` → group member, `su="False"` → group administrator: the rights are swapped, and its check fails with "Es wurde kein Benutzer mit einer Systemverwalter-Berechtigung ausgestattet" | `su="True"` → system administrator, otherwise group member; `su` is dropped. The compiled user list stays as it was |
+| File without a version | – | `qcVersion="5.6"` | Asks to add a user QCAdmin and always adds a menu "Gebäudesteuerung" | Marks the file `qcVersion="1.0"`: QuadConfig takes its ordinary upgrade path, shows one notice ("Bitte die Hinweise zur Version im changelog beachten") and saves the file in its own format |
+| Remote rights (`rsy`, `rsu`, `rno`) | "Remote als System-/Super-/Normal-Benutzer" | No longer exist (saved as 0) | Drops them | Reports the users that had one |
+
+Checked as QuadConfig 4.13 checks: at least one system administrator, each login name once, login names of printable ASCII only (no umlauts or spaces). Reported: the weather forecast plug-in (1-3) needs the password of the Gira device portal in Expert 4.13 ("Passwort: Bezeichnung fehlt" otherwise); Expert 4.4's weather service needed none, so the tool cannot carry one over. `--keep-quad` leaves the file as it is.
 
 ### Use
 
@@ -126,20 +138,21 @@ Under Wine, step 03's `expert_env.py --home ENV check NAME.hs4` and `export` do 
 | --- | --- |
 | Container only | Does not open the project: function templates not found |
 | Container only, QuadClient part set aside | 30 errors: system object tags, device type, passwords |
-| With the rules above | No errors left from the conversion. Remaining: a warning for the 2 sample passwords (equal to the user name), a notice that the KNX interface is discontinued, and the QuadClient error under Wine (QuadConfig has to update `project.xml`) |
+| With the rules above, QuadClient included | One error, not from the conversion: the weather forecast plug-in needs the device portal password. Also a warning for the 2 sample passwords (equal to the user name) and a notice that the KNX interface is discontinued |
+| Same, with a test value for that password | **0 errors**; the export holds the compiled QuadClient |
 
-Export (with test passwords, QuadClient part set aside) compared with Expert 4.4's export of the same project:
-- **Objects:** all 292 objects are present, plus the 10 new system objects.
-- **Logic:** 117 logic blocks and 78 links in both. The strict audit marks the logic as different, because the added system objects shift the runtime object numbers. Step 04's `--migration` mode compares by source object ID. With the 4.4 project as `--reference-source`, it finds the logic **isomorphic** and the objects, group addresses and aliases equal. Its one judged finding is the QuadClient part, which was set aside in this export.
-- **Record types:** 66 of 84 have equal counts. The others are:
-  - lists and objects that QuadConfig generates (not compiled here);
+Export (QuadClient compiled, with the original passwords) compared with Expert 4.4's export of the same project, with step 04's `--migration` mode and the 4.4 project as `--reference-source`: **no judged difference**.
+- **Objects:** all 292 objects equal, plus the 10 new system objects.
+- **Logic:** 117 logic blocks and 78 links in both; **isomorphic** by source object ID (the strict audit marks it as different, because the added system objects shift the runtime object numbers).
+- **QuadClient:** 56 functions; all 199 connections of the 4.4 export are in the 4.13 export, none added; parameters equal; the QuadClient user unchanged in the compiled user list.
+- **Record types:** the 65 types both exports have are equal in count. On one side only:
   - design texts (`8043`): the 4.4 design is not installed in 4.13;
   - `8023`, from `10020`;
-  - records that are new in 4.13.
+  - 7 types that are new in 4.13 (`8010`, the passwords, among them).
 
 ### Limitations
 
-- **QuadClient not compiled.** QuadConfig 4.13 does not run under wine-mono, because its licence check needs SHA-1 RSA. The QuadClient part of a converted project has therefore not been compiled. Check it on Windows.
+- **QuadClient under Wine only.** The QuadClient part was compiled by Expert 4.13's QuadConfig under Wine (with step 03's wine-mono fixes), not yet on Windows.
 - **One project.** The rules come from one project. Visualisation, lists and logic records are kept unchanged. Expert 4.13 accepted them on that project; other projects may hold families that 4.13 reads differently.
 - **Other versions.** The rules are written for any `.hs3` of Expert 4.x: settings records keep their fields and get the blank 4.13 project's values for the fields they lack, whatever their length. Converted offline without error: Expert 4.4 projects, and Gira's sample project in the older format that Expert 2.8 saved (as shipped with Expert 4.4; its settings records are shorter). Only the conversion of Expert 4.4 projects was checked in Expert 4.13. A project of another version is converted with a note in the report: let Expert 4.13 check it. The tool also notes a blank project of another version than 4.13.
 - **Your data.** The blank project, the quad folder and the projects contain vendor and installation content. They stay on your machine and are never part of this repository.
