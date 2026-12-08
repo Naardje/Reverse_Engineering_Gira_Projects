@@ -83,7 +83,7 @@ An installer may have used logic modules (HSL files) of a later Expert version i
 - `--needs` adds `later_version_modules` (`recommended_expert`, `or_newer`, `modules` with each module's first catalogued version) and a "recommended use" note on the Expert version line.
 - The recovery window shows *Recommended use: Expert 4.5 (3 logic module(s) of Expert 4.5)* under *Expert needed* in the project panel, says it under the Expert folder field, and marks those modules in the checklist (column *Since Expert*). The details of such a module also give the alternative: keep the earlier Expert and supply that HSL file from the logic folder of the later one.
 
-Only an exact match counts: a module with another definition, or one known by raw fingerprint only, is never counted. The catalogue holds six versions; when it skips versions before the recommended one (4.5 to 4.9), the advice reads "Expert 4.9 or newer", because the module may have come with a version in between. Newer Expert versions open projects of older ones, not the other way round. The advice changes nothing that is generated.
+Only an exact match counts: a module with another definition, or one known by raw fingerprint only, is never counted. The catalogue holds 13 versions (4.0 to 4.13, no 4.6); when it skips a version before the recommended one (4.5 to 4.7), the advice reads "Expert 4.9 or newer", because the module may have come with a version in between. Newer Expert versions open projects of older ones, not the other way round. The advice changes nothing that is generated.
 
 ## Fingerprints
 
@@ -108,22 +108,27 @@ A definition known only by raw fingerprint, with no matching file available, is 
 
 `python3 catalogue_lookup.py --summary`:
 
-| Version | Logic modules (with runtime fingerprint) | Designs | QuadClient packages (with content fingerprint) |
+| Version | Logic modules (with runtime fingerprint) | Designs | QuadClient packages (with content fingerprint and version number) |
 | --- | --- | --- | --- |
-| 4.0.0 | 194 (194, propagated) | 20 | 78 (0) |
-| 4.3.0 | 199 (199, propagated) | 20 | 79 (0) |
+| 4.0.0 | 194 (194) | 20 | 78 (78) |
+| 4.1.0 | 198 (198) | 20 | 78 (78) |
+| 4.2.0 | 198 (198) | 20 | 80 (80) |
+| 4.3.0 | 199 (199) | 20 | 79 (79) |
 | 4.4.0 | 199 (199) | 20 | 79 (79) |
-| 4.5.0 | 199 (199, propagated) | 20 | 80 (0) |
-| 4.9.0 | 201 (186, propagated) | 48 | 45 (0) |
-| 4.13.0 | 246 (181, propagated) | 12 | 46 (0) |
+| 4.5.0 | 199 (199) | 20 | 80 (80) |
+| 4.7.0 | 196 (196) | 48 | 79 (79) |
+| 4.8.0 | 196 (196) | 48 | 41 (41) |
+| 4.9.0 | 201 (201) | 48 | 45 (45) |
+| 4.10.0 | 204 (204) | 48 | 46 (46) |
+| 4.11.0 | 218 (218) | 48 | 47 (47) |
+| 4.12.0 | 241 (241) | 12 | 46 (46) |
+| 4.13.0 | 246 (246) | 12 | 46 (46) |
 
-Source: the inventory of the six installers made with `expert_catalogue.py` (raw, descriptor, tree and package fingerprints of every version). For 4.4 the installer was inventoried again with the extended script: every original field is reproduced, and the runtime and content fingerprints were added.
+Source: inventories of the 13 installers made with the extended `expert_catalogue.py` (runtime, raw, descriptor, tree, package and content fingerprints, and the version number of every QuadClient package). 4.4 was kept from the earlier inventory, which has the same fields; the others were inventoried again and merged with `import_catalogue.py`, which keeps every existing entry. A definition that is the same in several versions is stored once, with a bit per version. No 4.6 installer was inventoried.
 
 Assumptions and limits:
 - **Version keys** come from archive and folder names, not from verified build numbers.
 - **No version is verified complete.** Every inventory says `inventory_found_not_completeness_verified`, and `complete` is false for all. An item missing from the catalogue is classified `unknown`, never `custom_or_modified`.
-- **Logic definitions without a runtime fingerprint** (15 in 4.9, 65 in 4.13) are recognised only when the installed or supplied file matches; from a PRG.DAT alone they go to manual review.
-- **QuadClient packages** of the versions other than 4.4 are known by file hash only: a local package matches if its `src` file is the same one.
 - **HSL files in the documents folder's language subfolders** (`logic/de`, `logic/en`) are inventoried as separate variants (`lang`). Their definitions differ between the languages. `logic_library.build` reads only `logic/*.hsl`.
 - **Expert 4.13 HSL files** are parsed with the 4.4 HSL rules; that they compile the same way is unverified.
 
