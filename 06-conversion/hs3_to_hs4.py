@@ -22,7 +22,12 @@ Rules, each reported with what it changed:
   the blocks are carried over to Expert 4.13's module definitions (logic_update.py: links and constants follow
   renumbered ports, inputs whose default changed keep the old one as a constant) and the project folder's
   hs_dat/logik.dat becomes Expert 4.13's, when every block can be carried over; else nothing changes and the
-  blocking modules are reported (--keep-logic always keeps the old modules, as Expert 4.13's own import does).
+  blocking modules are reported (--keep-logic always keeps the old modules, as Expert 4.13's own import does);
+- QuadClient functions (quad_update.py, with the target's quad folder): every function of quadconfig/project.xml is
+  checked against the template it was made with (qc_hst, else --source-expert or that Expert installed) and the
+  target's; values that would hide a linked slot in the newer template are carried over (yes/no -> choice, old
+  defaults of slot-deciding parameters, renamed parameters, renumbered variants), lost links are problems
+  (--keep-quad leaves project.xml as it is).
 
 The rules were measured on Expert 4.4 projects. They are written for any older version: settings records keep
 their fields and get the blank project's values for the fields they lack, whatever their length. Converted offline
@@ -51,6 +56,7 @@ import hs4_source  # noqa: E402
 import hs3_source  # noqa: E402  (step 03: .hs3 reader)
 import project_update  # noqa: E402
 import logic_update  # noqa: E402
+import quad_update  # noqa: E402
 
 VERSION = '0.1.0'
 SYSTEM_ID_LIMIT = 1000          # Expert's system objects use IDs below 1000 (4.4: 5-40, 4.13: 5-51)
@@ -334,8 +340,54 @@ def copy_logic_definitions(project_dir, report):
     state.pop('source', None)
 
 
+def source_templates(source_expert, report):
+    """QuadClient templates of the Expert the project was made with: --source-expert (program folder or installer),
+    else the version the update check found, installed or unpacked in Data/Expert. {} when none is found."""
+    import dependencies
+    folder = None
+    if source_expert:
+        sub = {'assumptions': []}
+        folder = expert_folder(source_expert, sub)
+        report['source_expert_folder'] = {'folder': folder.name, 'version': sub['expert']['version']}
+    else:
+        best = ((report.get('update') or {}).get('source_expert') or {}).get('best')
+        try:
+            import gui_core
+            folder = gui_core.installed_experts().get(best) if best else None
+        except Exception:               # finding an installed Expert is a convenience
+            folder = None
+        if folder:
+            report['source_expert_folder'] = {'folder': pathlib.Path(folder).name, 'version': best, 'found': True}
+    quad = dependencies.quad_root(folder) if folder else None
+    data = pathlib.Path(quad) / 'templates' / 'data' if quad else None
+    return quad_update.quad_project.load_templates(data) if data and data.is_dir() else {}
+
+
+def quad_functions(project_dir, quad, report, keep=False, source_expert=None):
+    """The QuadClient functions of the project against the target's templates (quad_update.py): problems and review
+    items join the report; returns the attribute changes to write (none with --keep-quad)."""
+    data = pathlib.Path(quad) / 'templates' / 'data' if quad else None
+    if not data or not data.is_dir():
+        return {}
+    r = quad_update.analyse(project_dir, quad_update.quad_project.load_templates(data),
+                            source_templates(source_expert, report))
+    report['quadclient_functions'] = {k: r[k] for k in ('summary', 'not_installed', 'without_old_template')}
+    report['problems'] += r['problems']
+    report['needs_review'] += r['needs_review']
+    if r['without_old_template']:
+        report['assumptions'].append('QuadClient template(s) %s are not in the project folder (qc_hst): their '
+                                     'functions were checked against Expert 4.13\'s template only, old defaults not '
+                                     'compared; give --source-expert (the Expert the project was made with, folder '
+                                     'or installer) to compare them' % ', '.join(sorted(r['without_old_template'])))
+    if keep:
+        report['quadclient_functions']['kept'] = 'project.xml unchanged on request (--keep-quad)'
+        return {}
+    report['quadclient_functions']['changes'] = r['fixes']
+    return r['fixes']
+
+
 def convert(hs3, blank, out_dir, name=None, quad=None, quad_import=False, allow_modified=False, expert=None,
-            catalogue='default', keep_logic=False):
+            catalogue='default', keep_logic=False, keep_quad=False, source_expert=None):
     hs3, blank, out_dir = pathlib.Path(hs3), pathlib.Path(blank), pathlib.Path(out_dir)
     name = name or hs3.stem
     report = {'schema': 'gira-hs3-to-hs4', 'schema_version': 1, 'tool_version': VERSION,
@@ -382,12 +434,15 @@ def convert(hs3, blank, out_dir, name=None, quad=None, quad_import=False, allow_
     update_check(body, project_dir, report, version, expert, quad, catalogue)
     quad_packages(project_dir, pathlib.Path(quad) if quad else None, quad_import, report)
     new_body = logic_conversion(new_body, expert, report, keep_logic)
+    qfix = quad_functions(project_dir, quad, report, keep_quad, source_expert)
 
     out_dir.mkdir(parents=True, exist_ok=True)
     tmp = pathlib.Path(tempfile.mkdtemp(prefix='.%s.' % name, dir=out_dir))
     try:
         shutil.copytree(project_dir, tmp / name)
         copy_logic_definitions(tmp / name, report)
+        if qfix:
+            report['quadclient_functions']['changed'] = quad_update.apply(tmp / name, qfix)
         data = hs4_source.write(hs4_source.header_from(bheader[1], name + '.hs4'), new_body)
         (tmp / (name + '.hs4')).write_bytes(data)
         if not hs4_source.verify(data)[0]:
@@ -594,6 +649,12 @@ def main(argv=None):
                                      'every block keeps its links (its quad folder is used when --quad is not given)')
     ap.add_argument('--keep-logic', action='store_true',
                     help='with --expert: keep the project\'s own hs_dat/logik.dat (as Expert 4.13\'s import does)')
+    ap.add_argument('--source-expert', help='the Expert the project was made with (program folder or installer, '
+                                            'unpacked into Data/Expert): its QuadClient templates, for comparing '
+                                            'old defaults (default: found by version when installed or unpacked)')
+    ap.add_argument('--keep-quad', action='store_true',
+                    help='leave quadconfig/project.xml as it is (no parameter or variant carried over to the newer '
+                         'templates)')
     ap.add_argument('--catalogue', help='dependency catalogue (default: step 03\'s catalogue.json)')
     ap.add_argument('--allow-modified', action='store_true', help='convert an .hs3 that does not match its signature')
     ap.add_argument('--report', help='JSON report (default: OUT/NAME-conversion.json)')
@@ -611,7 +672,7 @@ def main(argv=None):
         if report_path.exists():          # checked first, so that an error leaves nothing written
             raise ConvertError('report exists: %s' % report_path)
         report = convert(a.hs3, a.blank, a.out, a.name, a.quad, a.quad_import, a.allow_modified, a.expert,
-                         a.catalogue or 'default', a.keep_logic)
+                         a.catalogue or 'default', a.keep_logic, a.keep_quad, a.source_expert)
         write_report(report, report_path)
     except (ConvertError, hs3_source.SourceError, hs4_source.SourceError, OSError) as e:
         print('ERROR: %s' % e, file=sys.stderr)
@@ -628,6 +689,12 @@ def main(argv=None):
         states[m['state']] = states.get(m['state'], 0) + 1
     if states:
         print('  logic modules used by blocks: %s' % ', '.join('%s %d' % kv for kv in sorted(states.items())))
+    qf = report.get('quadclient_functions')
+    if qf:
+        s = qf['summary']
+        print('  QuadClient functions: %d, checked against Expert 4.13\'s templates %d, carried over with changes %d, '
+              'links lost %d, links hidden %d' % (s['functions'], s['checked'], qf.get('changed', 0), s['links_lost'],
+                                                  s['links_hidden']))
     ld = report.get('logic_definitions')
     if ld:
         print('  hs_dat/logik.dat: %s (%s)' % ('Expert %s\'s' % report['expert']['version'] if ld['replaced']

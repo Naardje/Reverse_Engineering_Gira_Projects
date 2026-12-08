@@ -69,30 +69,43 @@ def parse_users(text):
 def load_templates(folder):
     """Read QuadConfig device templates (quad/templates/data/<id>/interface.xml of an Expert installation).
 
-    Returns {template id: {'slots': [slot ids], 'params': {id: (type, default, [(target, kind, value)])}}}.
-    Only what decides which slots QuadConfig writes as hidden ("-") is kept.
+    Returns {template id: parse_template(...)}. Only what decides which slots QuadConfig writes as hidden ("-")
+    and what step 06 compares between template versions is kept.
     """
     import pathlib
     out = {}
     for iface in sorted(pathlib.Path(folder).glob('*/interface.xml')):
         try:
-            root = _parse(iface.read_bytes(), str(iface))
+            out[iface.parent.name] = parse_template(iface.read_bytes(), str(iface))
         except QuadError:
             continue
-        slots = [el.get('id') for el in root.iter('slot') if el.get('id')]
-        params = {}
-        for el in root.iter('parameter'):
-            deps = []
-            for d in el.findall('dependency'):           # "_dependency" elements are disabled ones
-                if d.get('follow'):
-                    deps.append((d.get('id'), 'follow', d.get('follow')))
-                elif d.get('visible_on') is not None:
-                    deps.append((d.get('id'), 'on', d.get('visible_on')))
-                elif d.get('visible_selection') is not None:
-                    deps.append((d.get('id'), 'selection', d.get('visible_selection')))
-            params[el.get('id')] = (el.get('type', ''), el.get('default'), deps)
-        out[iface.parent.name] = {'slots': slots, 'params': params}
     return out
+
+
+def parse_template(data, what='interface.xml'):
+    """One template's interface.xml -> {'slots': [slot ids], 'required': [slot ids], 'params': {id: (type,
+    default, [(target, kind, value)])}, 'entries': {param id: [entry ids]}, 'subtemplates': count,
+    'subtemplate_keys': [text keys], 'used_on': {slot: subtemplate numbers counted from 1}}."""
+    root = _parse(data, what)
+    slots = [el.get('id') for el in root.iter('slot') if el.get('id')]
+    required = [el.get('id') for el in root.iter('slot') if el.get('id') and el.get('required', 'true') != 'false']
+    used_on = {el.get('id'): {int(x) for x in el.get('used_on_subtemplate').split(';') if x.strip().isdigit()}
+               for el in root.iter('slot') if el.get('id') and el.get('used_on_subtemplate')}
+    params, entries = {}, {}
+    for el in root.iter('parameter'):
+        deps = []
+        for d in el.findall('dependency'):           # "_dependency" elements are disabled ones
+            if d.get('follow'):
+                deps.append((d.get('id'), 'follow', d.get('follow')))
+            elif d.get('visible_on') is not None:
+                deps.append((d.get('id'), 'on', d.get('visible_on')))
+            elif d.get('visible_selection') is not None:
+                deps.append((d.get('id'), 'selection', d.get('visible_selection')))
+        params[el.get('id')] = (el.get('type', ''), el.get('default'), deps)
+        entries[el.get('id')] = [e.get('id') for e in el.findall('entry') if e.get('id') is not None]
+    keys = [s.get('text') or '' for st in root.findall('.//subtemplates') for s in st.findall('subtemplate')]
+    return {'slots': slots, 'required': required, 'params': params, 'entries': entries, 'subtemplates': len(keys),
+            'subtemplate_keys': keys, 'used_on': used_on}
 
 
 def _net_bool(value):

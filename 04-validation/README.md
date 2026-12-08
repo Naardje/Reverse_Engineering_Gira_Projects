@@ -67,7 +67,7 @@ By source ID it compares:
 - aliases;
 - the logic as a circuit, with object references replaced by source IDs;
 - the user's command lists;
-- the QuadClient (by source tags, as in strict mode);
+- the QuadClient (by source tags, as in strict mode), and its functionality across template versions: every connection of the reference (function, slot, object) must be in the export, and parameter values are compared with yes/no equal to 1/0;
 - the system objects (source ID below 1000).
 
 These are reported as **version-specific**, so they are unjudged rather than findings:
@@ -77,7 +77,8 @@ These are reported as **version-specific**, so they are unjudged rather than fin
 - system objects that one version adds or drops;
 - Expert's own web-server files (8001);
 - command lists that QuadConfig generates;
-- logic module definitions that differ, because each version compiles its own built-in modules.
+- logic module definitions that differ, because each version compiles its own built-in modules;
+- QuadClient parameters that only one side's template version has (none of that side's functions of the template sets them), such as the PIN and button parameters new in 4.13.
 
 ```sh
 python3 hst_audit.py --migration export413.hst export44.hst --reference-source PROJECT.hs3 -o migration.json

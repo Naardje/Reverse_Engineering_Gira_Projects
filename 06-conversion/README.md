@@ -26,7 +26,8 @@ The input can be a project you have, or one that [step 03](../03-reconstruction/
 | QuadClient templates and plug-ins | In the project folder (`qc_hst`, `qc_hsp`, `qc_hsm`) | In Expert's `quad` folder; otherwise Expert reports "Die Funktionsvorlage … wurde nicht gefunden" and does not open the project | Reports the ones not installed. With `--quad-import`, adds them as QuadClient Import does, never replacing a file. The [update check](#update-check-what-changes-in-expert-413) also compares their versions. |
 | Logic modules (`hs_dat/logik.dat`) | The built-in modules of the Expert that saved the project | Expert 4.13's `dat/logik.dat`, in a project made in Expert 4.13 | With `--expert`: replaced by Expert 4.13's, and the blocks converted to it, when the [update check](#update-check-what-changes-in-expert-413) can carry every block over; otherwise kept, and the blocking modules are reported. `--keep-logic` always keeps it, as Expert 4.13's own *Projekt importieren* does. The project's own modules (`hs_logic`) are never touched. |
 | Logic structure (`hs_dat/logstruc.txt`) | Written by the Expert that saved the project | Written again by Expert 4.13 when it saves the project (measured on every project saved in 4.13) | Kept. |
-| QuadClient versions, design | The versions of the Expert that saved the project | Expert 4.13's | Changes nothing; the update check reports what differs. |
+| QuadClient functions (`quadconfig/project.xml`) | Made for the template versions of the Expert that saved the project | Read with Expert 4.13's template versions | With Expert 4.13's quad folder: every function is checked and carried over to the newer template (see [QuadClient functions](#quadclient-functions-carried-over-to-the-newer-templates)). `--keep-quad` leaves the file as it is. |
+| Design | The design of the Expert that saved the project | Expert 4.13's | Kept with the project folder; the update check reports whether 4.13 ships it. |
 
 Families that only Expert 4.4 has (`10008`, `10020`, `10036`, `10041`, `12001`, `12101`, `25201`) are kept and listed. Expert 4.13 opens a project that holds them without a message. It does not compile `10020`, which 4.4 compiles into runtime `8023`.
 
@@ -64,6 +65,26 @@ Given `--expert`, the converted project gets Expert 4.13's logic modules (`hs_da
 
 Not yet verified with Expert 4.13 itself: whether it compiles a block with the project's `hs_dat/logik.dat` or with its own `dat/logik.dat`. The owner's test (an Expert 4.13 export of the converted project, audited with step 04 in migration mode) answers that.
 
+### QuadClient functions carried over to the newer templates
+
+A QuadClient function links slots of its template to objects and sets parameters; a parameter left unset takes the template's default, and parameters decide which slots are used. QuadConfig drops a link on a slot that is hidden, without an error. Expert 4.13 ships newer versions of the standard templates, so a function can lose links although the project file did not change. [quad_update.py](quad_update.py) checks every function against the template it was made with (the project's `qc_hst` package, else the template of the Expert that made the project: `--source-expert`, or that version installed or unpacked in `Data/Expert`) and Expert 4.13's.
+
+| Change between the template versions | Measured example (4.4 → 4.13) | What step 06 does |
+| --- | --- | --- |
+| Yes/no parameter became a choice | 1-118 `par_use_state`: `True` → choice 0/1/2; read as a number, `True` would be 0 and hide the feedback slot | Converts the value (`True` → `1`), so the slot stays linked. Also without the old template. |
+| Default of a slot-deciding parameter changed | (handled; none in the measured project) | Writes the old default into the function, so it keeps its links. |
+| Default of a look-only parameter changed | button icons and colours | Left to Expert 4.13: the QuadClient gets the newer look. |
+| Parameter renamed | 1-108 `par_minxvalue` → `par_minvalue` | Keeps the value under the new name. |
+| Parameter dropped | 1-107 `par_position_rm` | Reported. |
+| Variants (subtemplates) added | 1-107: 3 → 8, 1-101: 2 → 4 | Matches the function's variant by its text key and renumbers it if needed. |
+| New slots for new variants only (`used_on_subtemplate`) | PIN and state slots | Not required for the old variants; a link on a slot of another variant is a problem. |
+| Linked slot gone or hidden | (none in the measured project) | A problem naming the function and slot. |
+| New required slot unlinked | (reported when it applies to the variant) | Reported (QuadConfig warns). |
+
+Only attributes of the changed functions are written; the rest of `project.xml` stays byte for byte. On a project rebuilt from a real program download (79 functions, Expert 4.4 templates): no link lost, 3 functions carried over (`par_use_state`), and 16 dropped `par_position_rm` values reported. Without the 4.4 templates, those 3 functions would have lost their feedback link in Expert 4.13.
+
+The result is checked with step 04: `hst_audit.py --migration` compares the Expert 4.13 export with the original program download or HST, including every QuadClient connection and parameter (yes/no equal to 1/0; parameters of one template version only are version-specific). Compiling the QuadClient part needs Expert 4.13 on Windows.
+
 ### Use
 
 You need:
@@ -75,6 +96,7 @@ You need:
 python3 hs3_to_hs4.py --self-test
 python3 hs3_to_hs4.py PROJECT.hs3 --blank BLANK.hs4 --out "<Expert 4.13 project folder>" [--name NAME] \
         [--expert gira_experte_setup_v4.13.0.zip | "<Program Files>/Gira/HS+FS Experte 4.13" [--keep-logic]] \
+        [--source-expert gira_experte_setup_v4.4.0.zip] [--keep-quad] \
         [--quad "<Public Documents>/Gira/HS+FS Experte 4.13/quad" [--quad-import]]
 ```
 

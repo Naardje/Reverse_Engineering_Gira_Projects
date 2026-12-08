@@ -248,6 +248,54 @@ def compare_record_types(ref, exp):
             'count_differences': shared, 'equal_types': sum(1 for t in set(a) & set(b) if a[t] == b[t])}
 
 
+def _base(template):
+    """'1-118_1' -> '1-118': the template without the variant number."""
+    return (template or '').split('_', 1)[0]
+
+
+def _value(v):
+    """A parameter value compared across template versions: yes/no and 0/1 are the same."""
+    t = (v or '').strip().lower()
+    return {'true': '1', 'false': '0'}.get(t, (v or '').strip())
+
+
+def quad_functionality(ref, exp):
+    """The QuadClient compared for what it does across Expert versions: every connection (function, slot, object
+    by source tag) of the reference must be in the export; parameters are compared by value (yes/no = 1/0), and a
+    parameter that only one side's template version has (none of that side's functions of that template set it)
+    is version-specific, not a finding."""
+    qa, qb = ha.quad_view(ref), ha.quad_view(exp)
+    if not qa or not qb or 'error' in qa or 'error' in qb:
+        return None
+
+    def conns(q):
+        return collections.Counter((f['name'], f['template'], l['slot'] or '', ha.link_target(l))
+                                   for f in q['functions'] for l in f['connections'] if l.get('quad_id') is not None)
+
+    def params(q):
+        return collections.Counter((f['name'], _base(f['template']), p['parameter'] or '', _value(p['value']))
+                                   for f in q['functions'] for p in f['parameters'])
+
+    def known(q):
+        return {(_base(f['template']), p['parameter'] or '') for f in q['functions'] for p in f['parameters']}
+    ca, cb = conns(qa), conns(qb)
+    pa, pb = params(qa), params(qb)
+    ka, kb = known(qa), known(qb)
+    only_ref, only_exp = pa - pb, pb - pa
+    vs_ref = collections.Counter({k: n for k, n in only_ref.items() if (k[1], k[2]) not in kb})
+    vs_exp = collections.Counter({k: n for k, n in only_exp.items() if (k[1], k[2]) not in ka})
+    return {
+        'connections_missing_in_export': ha.counter_diff(ca, cb, key=repr)['only_reference'],
+        'connections_missing_in_export_count': sum((ca - cb).values()),
+        'connections_only_in_export_count': sum((cb - ca).values()),
+        'connections_reference': sum(ca.values()), 'connections_export': sum(cb.values()),
+        'parameters': ha.counter_diff(only_ref - vs_ref, only_exp - vs_exp, key=repr),
+        'parameters_version_specific': {
+            'only_reference': sorted({'%s %s' % (k[1], k[2]) for k in vs_ref}),
+            'only_export': sorted({'%s %s' % (k[1], k[2]) for k in vs_exp})},
+    }
+
+
 def migration_audit(export_raw, reference_raw, reference_project=None, export_project=None):
     exp, ref = ha.load_source(export_raw), ha.load_source(reference_raw)
     rr, er = ha.fields_of(ref['records']), ha.fields_of(exp['records'])
@@ -280,6 +328,7 @@ def migration_audit(export_raw, reference_raw, reference_project=None, export_pr
         'expert_files': {c: {'reference': sum(1 for r in rr if r[0] == c), 'export': sum(1 for r in er if r[0] == c)}
                          for c in EXPERT_FILES},
         'quadclient': ha.compare_quad(ref, exp),
+        'quadclient_functionality': quad_functionality(ref, exp),
         'record_types': compare_record_types(ref, exp),
     }
     report['findings'] = findings(report)
@@ -316,11 +365,21 @@ def findings(r):
                                         lg['unmatched_instance_counts']['export'])
                                      if lg.get('unmatched_instance_counts') else ''))
     q = r['quadclient']
+    qf = r.get('quadclient_functionality')
     if 'functions' in q:
-        for part in ('functions', 'connections', 'parameters'):
-            if q[part]['only_reference_count'] or q[part]['only_export_count']:
-                out.append('QuadClient %s: %d only in reference, %d only in export'
-                           % (part, q[part]['only_reference_count'], q[part]['only_export_count']))
+        if q['functions']['only_reference_count'] or q['functions']['only_export_count']:
+            out.append('QuadClient functions: %d only in reference, %d only in export'
+                       % (q['functions']['only_reference_count'], q['functions']['only_export_count']))
+        if qf and qf['connections_missing_in_export_count']:
+            out.append('QuadClient connections: %d of %d reference connection(s) missing in the export (function, '
+                       'slot, object)' % (qf['connections_missing_in_export_count'], qf['connections_reference']))
+        if qf and qf['connections_only_in_export_count']:
+            out.append('QuadClient connections: %d connection(s) only in the export'
+                       % qf['connections_only_in_export_count'])
+        pd = qf['parameters'] if qf else q['parameters']
+        if pd['only_reference_count'] or pd['only_export_count']:
+            out.append('QuadClient parameters: %d value(s) only in reference, %d only in export (parameters both '
+                       'template versions have)' % (pd['only_reference_count'], pd['only_export_count']))
     elif q.get('reference_present') != q.get('export_present') or q.get('error'):
         out.append('QuadClient: %s' % (q.get('error') or 'present on one side only'))
     for code in LISTS:
@@ -369,6 +428,11 @@ def unjudged(r):
     elif s['only_reference'] or s['only_export']:
         out.append('system objects: %d only in reference (dropped), %d only in export (added); see system_objects'
                    % (len(s['only_reference']), len(s['only_export'])))
+    qf = r.get('quadclient_functionality')
+    if qf and (qf['parameters_version_specific']['only_reference'] or qf['parameters_version_specific']['only_export']):
+        out.append('QuadClient parameters that only one template version has (version-specific): reference %s; '
+                   'export %s' % (', '.join(qf['parameters_version_specific']['only_reference'][:20]) or '-',
+                                  ', '.join(qf['parameters_version_specific']['only_export'][:20]) or '-'))
     vs = r['record_types']['version_specific']
     if vs['only_reference'] or vs['only_export']:
         out.append('record types on one side only (version-specific): reference %s; export %s'
@@ -433,6 +497,28 @@ def run_self_test():
     checks += [('changed group address found', any('group addresses' in f for f in r3['findings'])
                 and '4' in r3['objects']['field_differences']),
                ('changed logic link found', r3['logic']['verdict'] == 'different')]
+    # QuadClient across template versions: new parameters and yes/no -> 0/1 are not findings, a lost link is
+    def fn(name, tpl, links, pars):
+        return {'name': name, 'template': tpl, 'parameters': [{'parameter': k, 'value': v} for k, v in pars],
+                'connections': [{'slot': sl, 'quad_id': 1, 'group_address': ga, 'object_id': None} for sl, ga in links]}
+    qa = {'functions': [fn('Fan', '1-118_1', [('slot_switch', '1/1/1'), ('slot_feedback', '1/1/2')],
+                           [('par_use_state', 'true'), ('par_old', '1')])]}
+    qb = {'functions': [fn('Fan', '1-118_1', [('slot_switch', '1/1/1'), ('slot_feedback', '1/1/2')],
+                           [('par_use_state', '1'), ('par_use_pin', '3')])]}
+    qc = {'functions': [fn('Fan', '1-118_1', [('slot_switch', '1/1/1')], [('par_use_state', '0')])]}
+    saved = ha.quad_view
+    ha.quad_view = lambda src: src
+    try:
+        good, bad = quad_functionality(qa, qb), quad_functionality(qa, qc)
+    finally:
+        ha.quad_view = saved
+    checks += [
+        ('QuadClient: yes/no equals 0/1, and parameters of one template version only are version-specific',
+         good['connections_missing_in_export_count'] == 0 and good['parameters']['only_export_count'] == 0
+         and good['parameters_version_specific'] == {'only_reference': ['1-118 par_old'],
+                                                     'only_export': ['1-118 par_use_pin']}),
+        ('QuadClient: a lost connection and a changed value are found',
+         bad['connections_missing_in_export_count'] == 1 and bad['parameters']['only_export_count'] == 1)]
     for name, ok in checks:
         print('%s %s' % ('ok  ' if ok else 'FAIL', name))
     return all(ok for _, ok in checks)
