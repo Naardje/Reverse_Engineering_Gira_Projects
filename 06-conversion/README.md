@@ -192,9 +192,50 @@ Gira's route also shows 16 warnings for remanent bus objects. The objects behind
 
 Before v0.2.0 this step kept the 4.4 identifier `COBJ<id>` as endpoint ID and description of every object. Expert 4.13 compiled it, so the HomeServer's HTTP endpoints had other IDs than on Gira's route. With v0.2.0 the real project's objects and status slots are equal to Gira's result. Its export still has no judged difference from the 4.4 export in step 04 (`--migration`); the only difference that changed is the endpoint ID of the 614 bus objects (version-specific).
 
+### Tested on Gira's virtual HomeServer 4.13
+
+Expert 4.13 ships a HomeServer as a virtual machine (`firmware/vm/hs-vm.iso`, help page "HS as a virtual machine"). Gira provides it for testing projects. It runs firmware 4.13 without KNX, iETS, NTP, Gira portal or firmware transfer, and it stops after 12 hours. The converted real project (the one in the measurements above) was put on it:
+
+1. **The VM** ran under QEMU, by software emulation without hardware virtualisation (see the [research log](../docs/research-log.md) for the settings it needs).
+2. **A test copy** of the converted project got two changes:
+   - its network settings point to the VM;
+   - an extra test user, a copy of the user with the most rights, with a throwaway password.
+   The project itself was not changed.
+3. **Expert 4.13** checked the copy: 0 errors.
+4. **Transfer:** Expert transferred the copy with *Über Netzwerk* in the mode *Bilder+Daten+Ansagen*, logged in with the VM's factory login from Gira's help, and only to the VM. Step 05 was not used. Expert reported "Daten erfolgreich übertragen" (30 MB) and "Notfallprojekt erfolgreich geschrieben".
+5. **The HomeServer** restarted and loaded the project with status OK.
+
+Read from the VM's debug page (logged in as the test user):
+
+| Section | Result |
+| --- | --- |
+| Scan errors, Stamm-Error | Empty |
+| Exceptions | None in the main process. The admin process reports that it cannot download the CA bundle: the VM has no internet |
+| Logic | Calculations run; no loops, no initialisation locks |
+| Timer, remanent memory, queues | Running; remanent memory loaded with status OK; no queue errors |
+| Master data (record types and counts loaded) | 68 types. 65 are equal to the HST that Expert 4.13 exports for the same project. The 3 user records (`8005`, `8006`, `8013`) each have one more: the test user |
+| Visualisation (`/hs`) | Login works and the start page opens. The project's two browser pages are empty, as in the 4.4 project: a HomeServer user needs a start page, and the real operation is the QuadClient |
+
+Not tested on the VM: the QuadClient app (a separate client with its own users) and KNX (the VM has no bus connection). To test the app, run the VM yourself (VirtualBox or VMware, as the Expert help describes) and point the app to the VM's address.
+
+### Upgrading the HomeServer itself
+
+The firmware rules in the Expert 4.13 help ("Firmware hochladen", "Übertragung über USB") decide the route for the device. This step does not change them:
+
+- **From firmware 4.10:** at least 4.9 must already be installed. A device on 4.4 cannot be updated over the network to 4.13 in one step.
+- **From firmware 4.7:** the device must be an HS4/FS4.
+- **USB:** a USB stick with the new firmware's `hs.iso` and the option "factory reset" can update an HS4/FS4 that runs 4.8 or older, once booting from USB is enabled in its BIOS. All data on the device is lost, including the project and the remanent values.
+- **Downgrade:** going back is possible only to 4.8, with `hs-downgrade.iso` from a USB stick, and again all data is lost.
+- **Before each update, Gira's procedure:**
+  1. note the firmware version;
+  2. save the remanent memory;
+  3. archive the project;
+  4. transfer the whole project after the firmware, without clearing the remanent memory.
+
 ### Limitations
 
 - **QuadClient under Wine only.** The QuadClient part was compiled by Expert 4.13's QuadConfig under Wine (with step 03's wine-mono fixes), not yet on Windows.
+- **Not on a real device.** The converted project ran on Gira's virtual HomeServer 4.13, not yet on HomeServer hardware. KNX and the QuadClient app were not tested.
 - **One project.** The rules come from one project. Visualisation, lists and logic records are kept unchanged. Expert 4.13 accepted them on that project; other projects may hold families that 4.13 reads differently.
 - **Other versions.** The rules are written for any `.hs3` of Expert 4.x: settings records keep their fields and get the blank 4.13 project's values for the fields they lack, whatever their length. Converted offline without error: Expert 4.4 projects, and Gira's sample project in the older format that Expert 2.8 saved (as shipped with Expert 4.4; its settings records are shorter). Only the conversion of Expert 4.4 projects was checked in Expert 4.13. A project of another version is converted with a note in the report: let Expert 4.13 check it. The tool also notes a blank project of another version than 4.13.
 - **Your data.** The blank project, the quad folder and the projects contain vendor and installation content. They stay on your machine and are never part of this repository.

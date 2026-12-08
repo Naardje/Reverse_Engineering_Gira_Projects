@@ -716,3 +716,35 @@ On request: step 06 must do at least as well as Gira's own route. The Expert 4.1
 - **Status slots.** `10002` slots 4, 7, 8, 11, 12, 17, 18, 29 and 41 are 0 in Expert 4.13's blank project and sample, and Gira's import sets them to 0. Step 06 kept the old system objects there. It now clears them.
 
 After the change, the owner's project has the same objects and status slots as Gira's result. The Expert 4.13 check gives 0 errors. Step 04 `--migration` against the 4.4 export finds no judged difference; the only changed unjudged item is the endpoint ID of the 614 bus objects.
+
+## 2026-12-08 — Converted project on Gira's virtual HomeServer 4.13
+
+On request: test the converted project on a HomeServer without touching the real one. Expert 4.13 ships `firmware/vm/hs-vm.iso`, a HomeServer 4.13 for VirtualBox or VMware (help "HS as a virtual machine"). The container has no hardware virtualisation, so QEMU ran it by software emulation (TCG, 2 CPUs, 2 GB, e1000 network card).
+
+**What the image needs under QEMU**
+- **Install.** Booting from the ISO installs onto a 2 GB disk and ends with "Please remove the installation medium and restart the system."
+- **Disk controller.** The installed system's initrd loads `ahci`, `mptspi` and `virtio`, but not the IDE driver. On QEMU's default IDE disk it finds no `/dev/sda1`, its init fails and the system restarts in a loop. With an AHCI disk (`-device ahci` + `ide-hd`) it boots.
+- **Console.** The HomeServer firmware starts only after Enter on the console ("Press ENTER to start"). For logging, the kernel and initrd were taken from the installed disk and booted with `console=ttyS0`, with the serial port on a socket so that Enter can be sent. The console then prints the device status (firmware, project, load status).
+- **Network.** User-mode networking was set to the subnet of the VM's factory address, and DHCP gives the VM that address. To reach it from Expert under Wine, the address was added to the container's loopback and relayed with `socat` to QEMU's forwarded ports. A direct `hostfwd` on that address fails: slirp then keeps the address as the source, and the guest drops a connection that seems to come from itself.
+
+**Transfer and result.** Expert 4.13 transferred a test copy of the converted project with *Über Netzwerk*, only to the VM:
+- the copy's network settings point to the VM;
+- the login was the factory login from Gira's help;
+- a VM that holds a project accepts a transfer only from that project's users, so the VM was reinstalled for a new run. A copy of the clean disk now makes that a file copy.
+
+Results:
+- **Check:** 0 errors.
+- **Transfer:** "Daten erfolgreich übertragen".
+- **Load:** status OK.
+- **Debug page** (a throwaway test user added to the copy):
+  - no scan errors and no Stamm-Error;
+  - no exception in `hs_main`;
+  - logic and timers run;
+  - remanent memory loaded.
+  The only exception is the CA bundle download in `hs_admin`, because the VM has no internet.
+- **Master data:** the section lists 68 record types with counts. 65 equal the Expert 4.13 export of the same project; the 3 user records have the test user extra.
+- **Visualisation:** the browser visualisation logs in and opens the project's (empty) start page.
+
+**Not tested here:** the QuadClient app and KNX.
+
+**Firmware notes from the Expert 4.13 help.** From 4.10 the device must already run 4.9; from 4.7 it must be an HS4/FS4. A USB stick with `hs.iso` and "factory reset" can update an HS4/FS4 on 4.8 or older directly, but it erases all data. A downgrade is possible only to 4.8, also erasing all data.
