@@ -340,27 +340,52 @@ def version_evidence(cat, records, resolved=None):
                     'verified complete'}
 
 
-def later_versions(cat, records, expected):
-    """Logic modules of the input whose exact definition the expected Expert version does not ship, but a later
-    catalogued version does (for example HSL files of Expert 4.5 used in a 4.4 project), and the Expert version to
-    recommend for them: the lowest later version that ships all of them. Only an exact runtime match counts; a
-    module with another definition, or one known by raw fingerprint only, is never counted. Advice only: it changes
-    nothing that is generated.
+def project_templates(files, qc='OPT/QUAD/'):
+    """QuadClient templates the input names with their version: {id: version} from CLIENT_PROJECT.XML."""
+    import xml.etree.ElementTree as ET
+    raw = (files or {}).get(qc + 'CLIENT/CLIENT_PROJECT.XML')
+    try:
+        root = ET.fromstring(raw) if raw else None
+    except ET.ParseError:
+        return {}
+    return {t.get('id'): t.get('version') for t in (root.iter('template') if root is not None else [])
+            if t.get('id') and t.get('version')}
 
-    Returns {'modules': {id: first catalogued version}, 'later': [{'id', 'first', 'versions', 'gap'}],
-    'recommended': version or None, 'or_newer': True when the catalogue skips versions before it}."""
-    out = {'modules': {}, 'later': [], 'recommended': None, 'or_newer': False}
+
+def _gap(cat, i):
+    """True when the catalogue skips versions right before version i (4.5 -> 4.9): then 'or newer'."""
+    if i == 0:
+        return False
+    a, b = version_sort(cat.versions[i]), version_sort(cat.versions[i - 1])
+    return a[:2] != (b[0], b[1] + 1)
+
+
+def later_versions(cat, records, expected, files=None):
+    """The best Expert version for the input, and what it lacks. Counted are the logic modules whose exact definition
+    the catalogue knows (runtime fingerprint) and the QuadClient templates whose version it knows (CLIENT_PROJECT.XML
+    of files). The best version ships most of them; on a tie the version the project was made with (expected), else
+    the lowest tied version after it. What the best version does not ship is listed under 'additional', per the
+    version nearest after it that ships the item (else the nearest before it): for example a 4.4 project with one
+    module of Expert 4.8 and one of 4.13. A module with another definition, or one known by raw fingerprint only, is
+    never counted. Advice only: it changes nothing that is generated.
+
+    Returns {'modules': {id: first catalogued version}, 'later': [{'id', 'first', 'versions', 'gap'}] (logic modules
+    the expected version does not ship but a later one does), 'recommended': the best version (None without catalogued items), 'or_newer': True when the catalogue skips versions before it, 'best',
+    'covered', 'total', 'additional': [{'version', 'items': [{'kind', 'id', 'version'}]}]}."""
+    out = {'modules': {}, 'later': [], 'recommended': None, 'or_newer': False, 'best': None, 'covered': 0,
+           'total': 0, 'additional': []}
     if cat is None:
         return out
     exp = cat.index(expected) if expected else None
     generated = logic_library.generated_only(records)
-    masks = []
-    for mid, rows in sorted(logic_library.runtime_modules(records).items()):
+    items = []                                          # (kind, id, version or None, mask)
+    for mid, rows in sorted(logic_library.runtime_modules(records).items(), key=lambda kv: (len(kv[0]), kv[0])):
         if mid in generated:
             continue
         variant = cat.module_match(mid, runtime_fingerprint(rows))
         if not variant:
             continue
+        items.append(('logic module', mid, None, variant['v']))
         vers = sorted(cat.names(variant['v']), key=version_sort)
         out['modules'][mid] = _short(vers[0])
         if exp is None or variant['v'] >> exp & 1:
@@ -368,21 +393,45 @@ def later_versions(cat, records, expected):
         first = cat.versions.index(vers[0])
         if first <= exp:                                # an older definition, removed later: not a later version
             continue
-        prev = cat.versions[first - 1]
-        gap = version_sort(vers[0])[:2] != (version_sort(prev)[0], version_sort(prev)[1] + 1)
-        out['later'].append({'id': mid, 'first': _short(vers[0]), 'versions': [_short(v) for v in vers], 'gap': gap})
-        masks.append(variant['v'])
-    if masks:
-        common = masks[0]
-        for m in masks[1:]:
-            common &= m
-        later = [i for i in range(exp + 1, len(cat.versions)) if common >> i & 1]
-        pick = later[0] if later else max(cat.versions.index(next(
-            v for v in cat.versions if _short(v) == x['first'])) for x in out['later'])
-        out['recommended'] = _short(cat.versions[pick])
-        prev = cat.versions[pick - 1]
-        out['or_newer'] = version_sort(cat.versions[pick])[:2] != (version_sort(prev)[0], version_sort(prev)[1] + 1)
+        out['later'].append({'id': mid, 'first': _short(vers[0]), 'versions': [_short(v) for v in vers],
+                             'gap': _gap(cat, first)})
+    for pid, ver in sorted(project_templates(files).items()):
+        mask = 0
+        for v in cat.package_variants('template', pid):
+            if v.get('version') == ver:
+                mask |= v['v']
+        if mask:
+            items.append(('template', pid, ver, mask))
+    if not items:
+        return out
+    cover = [sum(m >> i & 1 for _, _, _, m in items) for i in range(len(cat.versions))]
+    top = max(cover)
+    tied = [i for i, n in enumerate(cover) if n == top]
+    best = exp if exp in tied else next((i for i in tied if exp is None or i > exp), tied[-1])
+    extra = {}
+    for kind, iid, ver, mask in items:
+        if mask >> best & 1:
+            continue
+        after = [i for i in range(best + 1, len(cat.versions)) if mask >> i & 1]
+        at = after[0] if after else max(i for i in range(best) if mask >> i & 1)
+        extra.setdefault(at, []).append({'kind': kind, 'id': iid, 'version': ver})
+    out.update(best=_short(cat.versions[best]), covered=top, total=len(items),
+               additional=[{'version': _short(cat.versions[i]), 'items': extra[i]} for i in sorted(extra)])
+    out['recommended'] = out['best']
+    out['or_newer'] = _gap(cat, best) and best != exp
     return out
+
+
+def additional_text(additional):
+    """['from Expert 4.8: logic module 12345', 'from Expert 4.13: template 1-120 (3.2.240222)'] for 'additional'."""
+    lines = []
+    for a in additional:
+        parts = {}
+        for it in a['items']:
+            parts.setdefault(it['kind'], []).append(it['id'] + (' (%s)' % it['version'] if it.get('version') else ''))
+        lines.append('from Expert %s: %s' % (a['version'], '; '.join(
+            '%s%s %s' % (k, 's' if len(v) > 1 else '', ', '.join(v)) for k, v in parts.items())))
+    return lines
 
 
 # --------------------------------------------------------------------------- classification
@@ -852,14 +901,31 @@ def run_self_test():
     r45 = later_versions(lv, used, '4.4')
     r49 = later_versions(lv, used + mod('91003', 'EN[3]'), '4.4')
     checks.append(('modules of a later Expert version in a 4.4 project: 4.5 recommended; a module with another '
-                   'definition does not count; nothing to recommend for the version that ships them',
+                   'definition does not count; the version that ships them recommended, nothing additional',
                    r45['recommended'] == '4.5' and not r45['or_newer']
                    and [x['id'] for x in r45['later']] == ['91002'] and r45['modules'] == {'91001': '4.4', '91002': '4.5'}
-                   and later_versions(lv, used, '4.5')['recommended'] is None
+                   and later_versions(lv, used, '4.5')['recommended'] == '4.5'
+                   and not later_versions(lv, used, '4.5')['additional']
                    and later_versions(None, used, '4.4')['recommended'] is None))
-    checks.append(('a module first catalogued after a gap (4.5 -> 4.9): "4.9 or newer", the version that ships all',
-                   r49['recommended'] == '4.9' and r49['or_newer']
-                   and {x['id']: x['gap'] for x in r49['later']} == {'91002': False, '91003': True}))
+    gap = later_versions(lv, mod('91003', 'EN[3]'), '4.4')
+    checks.append(('best version on a tie: the lowest after the one made with (4.5), the module only 4.9 ships '
+                   'listed under it; a module first catalogued after a gap (4.5 -> 4.9): "4.9 or newer"',
+                   r49['recommended'] == '4.5' and r49['additional'] == [
+                       {'version': '4.9', 'items': [{'kind': 'logic module', 'id': '91003', 'version': None}]}]
+                   and {x['id']: x['gap'] for x in r49['later']} == {'91002': False, '91003': True}
+                   and gap['recommended'] == '4.9' and gap['or_newer']))
+    lv.packages = {'template:1-9': [{'version': '1.0', 'v': 1}, {'version': '2.0', 'v': 2}],
+                   'template:1-8': [{'version': '7.0', 'v': 7}]}
+    files = {'OPT/QUAD/CLIENT/CLIENT_PROJECT.XML': b'<p><templates><template id="1-9" version="1.0"/>'
+             b'<template id="1-8" version="7.0"/><template id="1-7" version="1"/></templates></p>'}
+    tpl = later_versions(lv, used + mod('91003', 'EN[3]'), '4.4', files)
+    checks.append(('template versions count too: a 4.4 template keeps Expert 4.4 the best version, with the '
+                   'modules of 4.5 and 4.9 listed as additional, per version',
+                   tpl['best'] == '4.4' and tpl['recommended'] == '4.4' and (tpl['covered'], tpl['total']) == (3, 5)
+                   and [a['version'] for a in tpl['additional']] == ['4.5', '4.9']
+                   and additional_text(tpl['additional']) == ['from Expert 4.5: logic module 91002',
+                                                              'from Expert 4.9: logic module 91003']
+                   and later_versions(lv, used, '4.4', {})['recommended'] == '4.5'))
     if DEFAULT.is_file():
         real = load()
         checks.append(('shipped catalogue loads, 128-bit fingerprints only',

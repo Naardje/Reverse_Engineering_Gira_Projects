@@ -78,12 +78,18 @@ The **expected version** is the one `versions.py` recommends: firmware first, th
 
 ## Modules of a later Expert version
 
-An installer may have used logic modules (HSL files) of a later Expert version in a project made with an earlier one, for example modules of Expert 4.5 in a 4.4 project. `later_versions()` finds them: a module of the input whose exact definition (runtime fingerprint) the expected version does not ship, but a later catalogued version does. It then recommends the lowest later version that ships all of them.
+An installer may have used logic modules (HSL files) of a later Expert version in a project made with an earlier one, for example modules of Expert 4.5 in a 4.4 project. `later_versions()` therefore recommends the **best Expert version** for the input and lists what that version lacks:
 
-- `--needs` adds `later_version_modules` (`recommended_expert`, `or_newer`, `modules` with each module's first catalogued version) and a "recommended use" note on the Expert version line.
-- The recovery window shows *Recommended use: Expert 4.5 (3 logic module(s) of Expert 4.5)* under *Expert needed* in the project panel, says it under the Expert folder field, and marks those modules in the checklist (column *Since Expert*). The details of such a module also give the alternative: keep the earlier Expert and supply that HSL file from the logic folder of the later one.
+- It counts the logic modules whose exact definition (runtime fingerprint) the catalogue knows, and the QuadClient templates whose version (from `CLIENT_PROJECT.XML`) it knows. The best version ships the most of them. On a tie it takes the version the project was made with, else the lowest tied version after it.
+- Whatever the best version does not ship is listed as *additional*, per the version nearest after it that ships the item (else the nearest before it). For example: *Additional from Expert 4.8: template 1-120 (2.1.170727)*, *Additional from Expert 4.13: logic module 12345*.
+- Templates weigh in because their version changes with almost every Expert release, while most logic modules stay the same across many versions. So one module of a later version no longer pulls the advice to that version when the rest of the project belongs to an earlier one.
 
-Only an exact match counts: a module with another definition, or one known by raw fingerprint only, is never counted. The catalogue holds 13 versions (4.0 to 4.13, no 4.6); when it skips a version before the recommended one (4.5 to 4.7), the advice reads "Expert 4.9 or newer", because the module may have come with a version in between. Newer Expert versions open projects of older ones, not the other way round. The advice changes nothing that is generated.
+The outputs:
+
+- `--needs` adds `later_version_modules`: `recommended_expert`, `or_newer`, `covered` and `total`, `additional`, and `modules` (the logic modules the expected version lacks but a later one ships, each with its first catalogued version). The Expert version line gets a "recommended use" note with the additional parts.
+- The recovery window shows *Recommended use: Expert 4.4 (best match: 90 of 92 logic modules and QuadClient templates)* under *Expert needed* in the project panel, with one *Additional from Expert …* line per other version under it. It says the same under the Expert folder field, and the checklist names the version of such a module or template (column *Since Expert*). The details of a later logic module also give the alternative: keep the earlier Expert and supply that HSL file from the logic folder of the later one.
+
+Only an exact match counts: a module with another definition, or one known by raw fingerprint only, is never counted. QuadClient plug-ins carry no version in the project, so they do not count. The catalogue holds 13 versions (4.0 to 4.13, no 4.6); when it skips a version before the recommended one (4.5 to 4.7), the advice reads "Expert 4.7 or newer", because an item may have come with a version in between. Newer Expert versions open projects of older ones, not the other way round. The advice changes nothing that is generated.
 
 ## Fingerprints
 

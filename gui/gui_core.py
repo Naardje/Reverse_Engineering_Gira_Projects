@@ -424,14 +424,15 @@ def project_info(path):
     objects = list(rec['objects'].values())
     rec_v = v.get('recommended')
     prof = versions.PROFILES.get(rec_v or '', {})
-    later = later_versions(records, rec_v)
+    later = later_versions(records, rec_v, files)
     return {
         'input': source.get('kind') if isinstance(source, dict) else None,
         'integrity': source.get('integrity_ok') if isinstance(source, dict) else None,
         'compiled': v.get('compiled'), 'firmware': v.get('firmware'),
         'expert': rec_v, 'expert_verified': bool(prof.get('verified')), 'download_page': prof.get('download_page'),
         'recommended': later['recommended'], 'recommended_or_newer': later['or_newer'],
-        'later_modules': len(later['later']),
+        'later_modules': len(later['later']), 'covered': later.get('covered', 0), 'total': later.get('total', 0),
+        'additional': additional_lines(later.get('additional')),
         'counts': [('Objects', len(objects)),
                    ('with a group address', sum(o.get('group_address') is not None for o in objects)),
                    ('Logic modules', len(rec['modules'])), ('Logic blocks', len(rec['instances'])),
@@ -442,23 +443,36 @@ def project_info(path):
     }
 
 
-def later_versions(records, expected):
-    """Logic modules that are the exact definitions of a later Expert version than the one the project was made
-    with, and the version to recommend (catalogue_lookup.later_versions); advice only."""
+def later_versions(records, expected, files=None):
+    """The best Expert version for the project (most of its logic modules and QuadClient templates), what it lacks
+    per other Expert version, and the logic modules of a later version than the one the project was made with
+    (catalogue_lookup.later_versions); advice only."""
     _step03()
     import catalogue_lookup
     try:
-        return catalogue_lookup.later_versions(catalogue_lookup.load(), records, expected)
+        return catalogue_lookup.later_versions(catalogue_lookup.load(), records, expected, files)
     except (OSError, ValueError):                       # no catalogue: no advice
-        return {'modules': {}, 'later': [], 'recommended': None, 'or_newer': False}
+        return {'modules': {}, 'later': [], 'recommended': None, 'or_newer': False, 'additional': []}
+
+
+def additional_lines(additional):
+    """'from Expert 4.13: logic module 12345' per other Expert version (catalogue_lookup.additional_text)."""
+    if not additional:
+        return []
+    _step03()
+    import catalogue_lookup
+    return catalogue_lookup.additional_text(additional)
 
 
 def recommended_text(info):
-    """'Expert 4.5 (3 logic modules of Expert 4.5)', or None."""
+    """'Expert 4.5 (best match: 90 of 91 logic modules and QuadClient templates)', or None."""
     if not info.get('recommended'):
         return None
     v = info['recommended'] + (' or newer' if info.get('recommended_or_newer') else '')
-    return 'Expert %s (%d logic module(s) of Expert %s)' % (v, info['later_modules'], v)
+    if info.get('total'):
+        return 'Expert %s (best match: %d of %d logic modules and QuadClient templates)' % (
+            v, info['covered'], info['total'])
+    return 'Expert %s (%d logic module(s) of Expert %s)' % (v, info.get('later_modules', 0), v)
 
 
 def expert_note(found, info):
@@ -468,11 +482,13 @@ def expert_note(found, info):
     needed, rec = info.get('expert'), info.get('recommended')
     if found is None:
         return None
-    if rec and version_key(found) >= version_key(rec):
-        return 'Expert %s found; recommended for this project (it uses %d logic module(s) of Expert %s).' % (
-            found, info.get('later_modules', 0), rec)
+    extra = len(info.get('additional') or [])
+    plus = (' Some parts are of %s other Expert version(s): see "Additional" in the project panel.' % extra
+            if extra else '')
+    if rec and found == rec:
+        return 'Expert %s found; recommended for this project.%s' % (found, plus)
     if rec:
-        return 'Expert %s found; recommended use: %s.' % (found, recommended_text(info))
+        return 'Expert %s found; recommended use: %s.%s' % (found, recommended_text(info), plus)
     if needed and found != needed:
         return 'Expert %s found; this project was made with Expert %s. Use Expert %s if you can.' % (
             found, needed, needed)
@@ -489,6 +505,7 @@ def info_lines(info):
                                       '' if info['expert_verified'] or not info['expert'] else ' (not verified here)')]
     if recommended_text(info):
         lines.append('Recommended use: %s' % recommended_text(info))
+        lines += ['   Additional %s' % t for t in info.get('additional') or []]
     lines.append('')
     lines += ['%s%s: %s' % ('   ' if label.islower() else '', label, n) for label, n in info['counts']]
     return lines
@@ -951,6 +968,17 @@ def run_self_test():
                    and recommended_text(dict(info45, recommended='4.9', recommended_or_newer=True)) ==
                    'Expert 4.9 or newer (3 logic module(s) of Expert 4.9 or newer)'
                    and recommended_text({'expert': '4.4'}) is None))
+    best = {'expert': '4.4', 'recommended': '4.4', 'recommended_or_newer': False, 'covered': 90, 'total': 92,
+            'additional': ['from Expert 4.8: template 1-120 (2.1.170727)', 'from Expert 4.13: logic module 19999']}
+    panel = info_lines(dict(best, integrity=True, compiled=None, firmware='145', expert_verified=True, counts=[]))
+    checks.append(('the best Expert version is recommended, with the parts of other versions listed under it',
+                   'Recommended use: Expert 4.4 (best match: 90 of 92 logic modules and QuadClient templates)' in panel
+                   and panel[panel.index('Recommended use: Expert 4.4 (best match: 90 of 92 logic modules and '
+                                         'QuadClient templates)') + 1:][:2] == [
+                       '   Additional from Expert 4.8: template 1-120 (2.1.170727)',
+                       '   Additional from Expert 4.13: logic module 19999']
+                   and expert_note('4.4', best).startswith('Expert 4.4 found; recommended for this project. Some parts '
+                                                           'are of 2 other Expert version(s)')))
     global DATA
     saved = DATA
     with tempfile.TemporaryDirectory() as tmp:

@@ -244,13 +244,15 @@ class Workspace:
 
     @staticmethod
     def versions_of(path):
-        """The Expert version the program was made with, and the one recommended because it uses logic modules
-        of a later version (read once, when it is decoded); empty when unknown."""
+        """The Expert version the program was made with, the best one for its logic modules and QuadClient
+        templates, and what that one lacks per other Expert version (read once, when it is decoded); empty when
+        unknown."""
         try:
             info = core.project_info(path)
         except Exception:                               # the Expert version is then not suggested
             return {}
-        return {k: info.get(k) for k in ('expert', 'recommended', 'recommended_or_newer', 'later_modules')}
+        return {k: info.get(k) for k in ('expert', 'recommended', 'recommended_or_newer', 'later_modules',
+                                         'covered', 'total', 'additional')}
 
     def is_hst(self):
         """An HST saved by Expert is read by step 03 directly; it needs no decoding by step 02."""
@@ -306,9 +308,11 @@ class Workspace:
         deps = dependencies.init_folder(self.dir('dependencies'))
         records, files, _ = prg_to_hs3.load_source(self.out('decode')['json'])
         items = dependencies.inventory(records, files, s['expert'], deps)
-        later = core.later_versions(records, self.out('decode').get('expert'))
+        later = core.later_versions(records, self.out('decode').get('expert'), files)
         late = {x['id'] for x in later['later']}
-        rows = [{'since': later['modules'].get(str(it['id']), '') if it['kind'] == 'logic_module' else '',
+        other = {(i['kind'], i['id']): a['version'] for a in later.get('additional') or [] for i in a['items']}
+        rows = [{'since': later['modules'].get(str(it['id']), '') if it['kind'] == 'logic_module' else
+                 other.get(('template', str(it['id'])), '') if it['kind'] == 'quadclient_template' else '',
                  'later': it['kind'] == 'logic_module' and str(it['id']) in late,
                  'group': GROUPS.get(it['state'], 'uncertain'), 'kind': KINDS.get(it['kind'], it['kind']),
                  'id': str(it['id']), 'name': it['name'] or '', 'version': it['version'] or '', 'state': it['state'],

@@ -124,7 +124,7 @@ def scenarios(tmp):
                    and not ws.consent_valid()))
 
     real = core.later_versions
-    core.later_versions = lambda records, expected: {'modules': {'9001': '4.4', '9100': '4.5'},
+    core.later_versions = lambda records, expected, files=None: {'modules': {'9001': '4.4', '9100': '4.5'},
                                                      'later': [{'id': '9100', 'first': '4.5'}],
                                                      'recommended': '4.5', 'or_newer': False}
     try:

@@ -131,7 +131,7 @@ Where an effect has not been measured, the prompt says so ("not measured"). Meas
 
 ### Modules of a later Expert version
 
-When the input uses logic modules whose exact definition only a later Expert version ships (for example HSL files of Expert 4.5 in a 4.4 project), `--needs` and the recovery window recommend that version: *Recommended use: Expert 4.5*. Newer Expert versions open projects of older ones. The alternative is to keep the earlier Expert and supply those HSL files. Advice only: it changes nothing that is generated ([details](catalogue/README.md#modules-of-a-later-expert-version)).
+`--needs` and the recovery window recommend the Expert version that ships the most of the input's logic modules and QuadClient templates: *Recommended use: Expert 4.4*. Modules or templates of other versions (for example HSL files of Expert 4.5 in a 4.4 project) are listed under it: *Additional from Expert 4.5: logic module …*. Newer Expert versions open projects of older ones. The alternative is to keep the earlier Expert and supply those HSL files. Advice only: it changes nothing that is generated ([details](catalogue/README.md#modules-of-a-later-expert-version)).
 
 ### The manifest
 
