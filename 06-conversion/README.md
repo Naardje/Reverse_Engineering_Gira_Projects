@@ -24,7 +24,9 @@ The input can be a project you have, or one that [step 03](../03-reconstruction/
 | Settings (`10001`, `10002`, `10003`, `10006`, `10043`, `99997`) | Shorter | Extra fields | Appends the blank project's values for the new fields. |
 | Device type (`99997` field 5) | 0 | Must be set; else "Kein gültiger Geräte-Typ ausgewählt" | Takes the blank project's value and reports it as an assumption. |
 | QuadClient templates and plug-ins | In the project folder (`qc_hst`, `qc_hsp`, `qc_hsm`) | In Expert's `quad` folder; otherwise Expert reports "Die Funktionsvorlage … wurde nicht gefunden" and does not open the project | Reports the ones not installed. With `--quad-import`, adds them as QuadClient Import does, never replacing a file. The [update check](#update-check-what-changes-in-expert-413) also compares their versions. |
-| Logic modules, QuadClient versions, design | The definitions of the Expert that saved the project | Expert 4.13's own definitions | Changes nothing; the [update check](#update-check-what-changes-in-expert-413) reports what differs, link by link. |
+| Logic modules (`hs_dat/logik.dat`) | The built-in modules of the Expert that saved the project | Expert 4.13's `dat/logik.dat`, in a project made in Expert 4.13 | With `--expert`: replaced by Expert 4.13's when the [update check](#update-check-what-changes-in-expert-413) finds that every logic block keeps its links; otherwise kept, and the blocking modules are reported. `--keep-logic` always keeps it, as Expert 4.13's own *Projekt importieren* does. The project's own modules (`hs_logic`) are never touched. |
+| Logic structure (`hs_dat/logstruc.txt`) | Written by the Expert that saved the project | Written again by Expert 4.13 when it saves the project (measured on every project saved in 4.13) | Kept. |
+| QuadClient versions, design | The versions of the Expert that saved the project | Expert 4.13's | Changes nothing; the update check reports what differs. |
 
 Families that only Expert 4.4 has (`10008`, `10020`, `10036`, `10041`, `12001`, `12101`, `25201`) are kept and listed. Expert 4.13 opens a project that holds them without a message. It does not compile `10020`, which 4.4 compiles into runtime `8023`.
 
@@ -46,17 +48,21 @@ A project moved to Expert 4.13 is compiled with Expert 4.13's logic modules and 
 
 Without the catalogue (`--catalogue ""`) and without `--expert`, nothing is compared and nothing is assumed.
 
+**Rebuilding with Expert 4.13's parts.** Given `--expert`, the converted project gets Expert 4.13's logic modules (`hs_dat/logik.dat`) when no block would lose or change a link, so that it holds what a project made in Expert 4.13 holds. If one module stands in the way, the project keeps the old file as a whole and the report names the module and its blocks (`logic_definitions`). The original project folder is never changed. QuadClient templates and plug-ins are not part of a 4.13 project folder: Expert 4.13 uses the ones installed in its quad folder, so the update check lists the version changes and `--quad-import` adds the missing ones.
+
+Not yet verified with Expert 4.13 itself: whether it compiles a block with the project's `hs_dat/logik.dat` or with its own `dat/logik.dat`. The owner's test (an Expert 4.13 export of the converted project, audited with step 04 in migration mode) answers that.
+
 ### Use
 
 You need:
 - the Expert 4.x project, i.e. the `.hs3` with its folder next to it;
 - a blank project saved by Expert 4.13 (*Neues Projekt*, then save). Its `99999` line, its system objects and its default settings are the reference;
-- recommended: `--expert`, the Expert 4.13 program folder, so that changed logic modules are checked link by link (its quad folder is used when `--quad` is not given). The recovery window passes an installed Expert 4.13 by itself.
+- recommended: `--expert`, Expert 4.13 as downloaded from Gira (the ZIP or the setup `.exe`) or its program folder. An installer is unpacked into `Data/Expert/4.13` with step 03's [expert_unpack.py](../03-reconstruction/expert_unpack.py) (7-Zip; the installer is never run, a version already unpacked there is reused). Its logic modules are checked link by link and taken over when that is safe (see above); its quad folder is used when `--quad` is not given. The recovery window fills in an installed Expert 4.13; you can choose an installer instead. The installer holds no blank project, so `--blank` is still needed.
 
 ```sh
 python3 hs3_to_hs4.py --self-test
 python3 hs3_to_hs4.py PROJECT.hs3 --blank BLANK.hs4 --out "<Expert 4.13 project folder>" [--name NAME] \
-        [--expert "<Program Files>/Gira/HS+FS Experte 4.13"] \
+        [--expert gira_experte_setup_v4.13.0.zip | "<Program Files>/Gira/HS+FS Experte 4.13" [--keep-logic]] \
         [--quad "<Public Documents>/Gira/HS+FS Experte 4.13/quad" [--quad-import]]
 ```
 

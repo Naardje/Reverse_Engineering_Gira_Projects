@@ -978,11 +978,16 @@ class App:
         self.row(f, 'Blank 4.13 project', self.c_blank, [('Expert 4.13 project', '*.hs4')], 2,
                  'a new, empty project saved by Expert 4.13', info='c_blank')
         self.row(f, 'Output folder', self.c_out, 'folder', 4, 'nothing is overwritten', info='c_out')
+        installed = core.installed_experts().get('4.13')
+        self.c_expert = tk.StringVar(value=str(installed) if installed else '')
+        self.row(f, 'Expert 4.13', self.c_expert, [('Expert installer', '*.zip *.exe')], 6,
+                 'optional: the installer as downloaded from Gira, or its program folder', info='c_expert',
+                 extra=('Folder…', lambda: self.browse(self.c_expert, 'folder')))
         self.c_import = tk.BooleanVar(value=False)
         self.ttk.Checkbutton(f, variable=self.c_import, text='Optional: add the QuadClient templates and plug-ins that '
-                             'Expert 4.13 lacks (only adds, never replaces)').grid(row=6, column=1, columnspan=3, sticky='w')
-        self.info_button(f, 'c_import', 'QuadClient templates and plug-ins', row=6, column=4, padx=(4, 0))
-        self.button(f, 'Convert', self.convert, 7)
+                             'Expert 4.13 lacks (only adds, never replaces)').grid(row=8, column=1, columnspan=3, sticky='w')
+        self.info_button(f, 'c_import', 'QuadClient templates and plug-ins', row=8, column=4, padx=(4, 0))
+        self.button(f, 'Convert', self.convert, 9)
 
     def convert(self):
         if not self.require({'Expert 4.x project': self.c_hs3, 'Blank 4.13 project': self.c_blank,
@@ -993,10 +998,13 @@ class App:
         if self.c_import.get() and not quad.is_dir():
             messagebox.showerror('Gira HomeServer Recovery', 'Expert 4.13 QuadClient folder not found:\n%s' % quad)
             return
-        expert = core.installed_experts().get('4.13')       # its logic modules, compared with the project's
+        expert = self.c_expert.get().strip()               # its logic modules, compared with the project's
+        if expert and not os.path.exists(expert):
+            messagebox.showerror('Gira HomeServer Recovery', 'Expert 4.13 installer or folder not found:\n%s' % expert)
+            return
         self.run('convert', core.convert_command(self.c_hs3.get(), self.c_blank.get(), self.c_out.get(),
                                                  quad if quad.is_dir() else None, self.c_import.get(),
-                                                 str(expert) if expert else None))
+                                                 os.path.normpath(expert) if expert else None))
 
     # ---- tab 4: step 04
     def compare_tab(self, book):

@@ -17,7 +17,10 @@ Rules, each reported with what it changed:
   installed are reported, and with --quad-import added to its quad folder (as "QuadClient Import" does);
 - update check (project_update.py, read only): the project's logic modules, QuadClient package versions and design
   against Expert 4.13's, with step 03's dependency catalogue as the reference; changed modules are checked link by
-  link with --expert.
+  link with --expert;
+- logic modules (--expert: Expert 4.13's program folder, or its installer as downloaded, unpacked and never run):
+  the project folder's hs_dat/logik.dat becomes Expert 4.13's when every logic block keeps its links, else it is
+  kept and the blocking modules are reported (--keep-logic always keeps it, as Expert 4.13's own import does).
 
 The rules were measured on Expert 4.4 projects. They are written for any older version: settings records keep
 their fields and get the blank project's values for the fields they lack, whatever their length. Converted offline
@@ -31,7 +34,9 @@ import argparse
 import datetime
 import json
 import pathlib
+import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import zipfile
@@ -39,6 +44,7 @@ import zipfile
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / '03-reconstruction'))
+sys.path.insert(0, str(HERE.parent / 'gui'))
 import hs4_source  # noqa: E402
 import hs3_source  # noqa: E402  (step 03: .hs3 reader)
 import project_update  # noqa: E402
@@ -232,8 +238,93 @@ def update_check(body, project_dir, report, version, expert, quad, catalogue):
                                      % (src['best'], src['covered'], src['total'], version))
 
 
+def expert_folder(path, report):
+    """--expert: Expert 4.13's program folder, an installer unpacked with expert_unpack.py, or the installer as
+    downloaded from Gira (its ZIP or setup .exe), which is unpacked into Data/Expert first. The installer is never
+    run. Returns the program folder."""
+    p = pathlib.Path(path)
+    if p.is_file():
+        import expert_unpack
+        try:
+            p = expert_unpack.unpack(p, expert_unpack.default_dest())
+        except (expert_unpack.UnpackError, OSError, subprocess.SubprocessError) as e:
+            raise ConvertError('Expert installer %s: %s' % (path, e))
+        report['assumptions'].append('Expert taken from the installer %s (unpacked, never run)' % p.name)
+    if not (p / 'dat' / 'logik.dat').is_file():
+        raise ConvertError('%s is not an Expert program folder or installer (dat/logik.dat not found)' % path)
+    version = expert_version(p)
+    report['expert'] = {'folder': p.name, 'version': version}
+    if version != '4.13':
+        report['assumptions'].append('--expert names Expert %s, not 4.13: its logic modules and QuadClient '
+                                     'packages are the reference' % (version or '(version unknown)'))
+    return p
+
+
+def expert_version(folder):
+    """'4.13': from the mark expert_unpack.py leaves, the program's version resource, else the folder name."""
+    folder = pathlib.Path(folder)
+    mark = folder / '.unpacked'
+    text = mark.read_text('utf-8', 'replace') if mark.is_file() else ''
+    m = re.search(r'(\d+\.\d+)\s*$', text.strip()) or None
+    if not m and (folder / 'experte.exe').is_file():
+        try:
+            import gui_core
+            v = gui_core.exe_version(folder / 'experte.exe')
+            m = re.match(r'(\d+\.\d+)', v) if v and not v.startswith('0.') else None
+        except Exception:               # the version resource is a convenience; the folder name is the fallback
+            m = None
+    m = m or re.search(r'(\d+\.\d+)\s*$', folder.name)
+    return m.group(1) if m else None
+
+
+def logic_definitions(project_dir, expert, report, keep=False):
+    """With --expert: the project folder's hs_dat/logik.dat (the built-in logic modules of the Expert that saved
+    the project) becomes Expert 4.13's dat/logik.dat, the file a project saved new in Expert 4.13 holds, when the
+    update check found that every logic block keeps its links. Otherwise the project's definitions are kept, as
+    Expert 4.13's own "Projekt importieren" keeps them, and the report says which modules stood in the way.
+    hs_logic (the project's own modules) is never touched; hs_dat/logstruc.txt is kept: Expert 4.13 writes its own
+    when it saves the project."""
+    if not expert:
+        return
+    src = pathlib.Path(expert) / 'dat' / 'logik.dat'
+    dst = project_dir / 'hs_dat' / 'logik.dat'
+    state = {'file': 'hs_dat/logik.dat', 'replaced': False}
+    report['logic_definitions'] = state
+    if dst.is_file() and dst.read_bytes() == src.read_bytes():
+        state['why'] = 'already the target Expert\'s'
+        return
+    if keep:
+        state['why'] = 'kept on request (--keep-logic)'
+        return
+    stop = []
+    for m in (report.get('update') or {}).get('logic_modules', []):
+        if m['state'] == 'project_module' or m['state'] == 'unchanged':
+            continue
+        if m['state'] == 'changed' and m.get('links') == []:
+            continue
+        stop.append(m['module'])
+    if stop:
+        state['why'] = 'kept: logic module(s) %s would lose or change links with the target Expert\'s definitions' \
+                       % ', '.join(stop)
+        state['blocking_modules'] = stop
+        report['needs_review'].append({
+            'what': 'hs_dat/logik.dat of the project kept (the logic modules of the Expert that saved it), because '
+                    'logic module(s) %s would lose or change links with Expert 4.13\'s definitions; check those '
+                    'blocks in Expert 4.13, or convert with --keep-logic to make this choice explicit'
+                    % ', '.join(stop), 'objects': stop})
+        return
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(src, dst)
+    state['replaced'] = True
+    state['changed_modules_used'] = [m['module'] for m in report['update']['logic_modules'] if m['state'] == 'changed']
+    state['why'] = 'every logic block keeps its links with the target Expert\'s definitions'
+    report['assumptions'].append('hs_dat/logik.dat of the converted project is Expert 4.13\'s (as in a project saved '
+                                 'new in Expert 4.13); Expert 4.13\'s own import keeps the old one. The original '
+                                 'project folder is unchanged; --keep-logic keeps the old definitions')
+
+
 def convert(hs3, blank, out_dir, name=None, quad=None, quad_import=False, allow_modified=False, expert=None,
-            catalogue='default'):
+            catalogue='default', keep_logic=False):
     hs3, blank, out_dir = pathlib.Path(hs3), pathlib.Path(blank), pathlib.Path(out_dir)
     name = name or hs3.stem
     report = {'schema': 'gira-hs3-to-hs4', 'schema_version': 1, 'tool_version': VERSION,
@@ -272,6 +363,8 @@ def convert(hs3, blank, out_dir, name=None, quad=None, quad_import=False, allow_
         raise ConvertError('output exists: %s' % target)
 
     new_body = convert_records(body, bbody, report)
+    if expert:
+        expert = expert_folder(expert, report)
     if expert and not quad:
         import dependencies
         quad = dependencies.quad_root(expert)
@@ -282,6 +375,7 @@ def convert(hs3, blank, out_dir, name=None, quad=None, quad_import=False, allow_
     tmp = pathlib.Path(tempfile.mkdtemp(prefix='.%s.' % name, dir=out_dir))
     try:
         shutil.copytree(project_dir, tmp / name)
+        logic_definitions(tmp / name, expert, report, keep_logic)
         data = hs4_source.write(hs4_source.header_from(bheader[1], name + '.hs4'), new_body)
         (tmp / (name + '.hs4')).write_bytes(data)
         if not hs4_source.verify(data)[0]:
@@ -408,6 +502,44 @@ def run_self_test():
             checks.append(('an .hs4 input is refused (open it in Expert 4.13 directly)', False))
         except (ConvertError, hs3_source.SourceError):
             checks.append(('an .hs4 input is refused (open it in Expert 4.13 directly)', not (t / 'out5').exists()))
+        # --expert: Expert 4.13's logik.dat replaces the project's when every block keeps its links
+        safe, safe13 = project_update._def('90003', 2, 1), project_update._def('90003', 3, 1)
+        chg, chg13 = project_update._def('90002', 2, 1), project_update._def('90002', 1, 1)
+        exp = t / 'Expert' / '4.13'
+        (exp / 'dat').mkdir(parents=True)
+        (exp / '.unpacked').write_text('HS+FS Experte 4.13\n')
+        (exp / 'dat' / 'logik.dat').write_bytes(('\n'.join(safe13 + chg13) + '\n').encode('latin-1'))
+        lbody = body + ['20101|11|1|0|a|500|100|90003|0|0|0|0', '20105|0|1|0|11|1|0|0|0']
+        (t / 'l.hs3').write_bytes(_hs3(lbody, 'l.hs3'))
+        shutil.copytree(t / 'p', t / 'l')
+        (t / 'l' / 'hs_dat').mkdir()
+        old = ('\n'.join(safe + chg) + '\n').encode('latin-1')
+        (t / 'l' / 'hs_dat' / 'logik.dat').write_bytes(old)
+        repl = convert(t / 'l.hs3', t / 'blank.hs4', t / 'outl', expert=exp, catalogue=None)
+        checks.append(('--expert: the project gets Expert 4.13\'s logik.dat when every block keeps its links '
+                       '(the original project folder is unchanged)',
+                       repl['logic_definitions']['replaced'] and repl['expert']['version'] == '4.13'
+                       and (t / 'outl' / 'l' / 'hs_dat' / 'logik.dat').read_bytes()
+                       == (exp / 'dat' / 'logik.dat').read_bytes()
+                       and (t / 'l' / 'hs_dat' / 'logik.dat').read_bytes() == old))
+        keep = convert(t / 'l.hs3', t / 'blank.hs4', t / 'outk', expert=exp, catalogue=None, keep_logic=True)
+        checks.append(('--keep-logic keeps the project\'s logik.dat',
+                       not keep['logic_definitions']['replaced']
+                       and (t / 'outk' / 'l' / 'hs_dat' / 'logik.dat').read_bytes() == old))
+        bbody = lbody + ['20101|12|1|0|b|500|100|90002|0|0|0|0', '20105|0|1|0|12|1|11|0|0']
+        (t / 'b.hs3').write_bytes(_hs3(bbody, 'b.hs3'))
+        shutil.copytree(t / 'l', t / 'b')
+        brk = convert(t / 'b.hs3', t / 'blank.hs4', t / 'outb', expert=exp, catalogue=None)
+        checks.append(('a block whose link input is gone in Expert 4.13 keeps the project\'s logik.dat, reported',
+                       not brk['logic_definitions']['replaced']
+                       and brk['logic_definitions']['blocking_modules'] == ['90002']
+                       and (t / 'outb' / 'b' / 'hs_dat' / 'logik.dat').read_bytes() == old
+                       and any('hs_dat/logik.dat' in x['what'] for x in brk['needs_review'])))
+        try:
+            convert(t / 'l.hs3', t / 'blank.hs4', t / 'oute', expert=t / 'p', catalogue=None)
+            checks.append(('--expert that is no Expert folder or installer is refused', False))
+        except ConvertError:
+            checks.append(('--expert that is no Expert folder or installer is refused', not (t / 'oute').exists()))
         # Older versions save .hs3 with shorter settings records (here the 2.8 format of Gira's sample project).
         body28 = ['99999|1|o.hs3|01.01.12|2.8|01.01.08|2.8.120507|0'] + [
             '10001|0|Alt|0|0|0|0|0|1|0|0|1' if l.startswith('10001|') else l for l in body[1:]]
@@ -436,8 +568,12 @@ def main(argv=None):
                                    'compare the project\'s QuadClient templates and plug-ins with')
     ap.add_argument('--quad-import', action='store_true',
                     help='with --quad: add the missing templates and plug-ins there (never replaces a file)')
-    ap.add_argument('--expert', help='Expert 4.13 program folder: its logic modules are compared with the '
-                                     'project\'s, link by link (its quad folder is used when --quad is not given)')
+    ap.add_argument('--expert', help='Expert 4.13: its program folder, or the installer as downloaded from Gira (ZIP '
+                                     'or setup .exe, unpacked into Data/Expert, never run). Its logic modules are '
+                                     'compared with the project\'s link by link, and become the project\'s when '
+                                     'every block keeps its links (its quad folder is used when --quad is not given)')
+    ap.add_argument('--keep-logic', action='store_true',
+                    help='with --expert: keep the project\'s own hs_dat/logik.dat (as Expert 4.13\'s import does)')
     ap.add_argument('--catalogue', help='dependency catalogue (default: step 03\'s catalogue.json)')
     ap.add_argument('--allow-modified', action='store_true', help='convert an .hs3 that does not match its signature')
     ap.add_argument('--report', help='JSON report (default: OUT/NAME-conversion.json)')
@@ -455,7 +591,7 @@ def main(argv=None):
         if report_path.exists():          # checked first, so that an error leaves nothing written
             raise ConvertError('report exists: %s' % report_path)
         report = convert(a.hs3, a.blank, a.out, a.name, a.quad, a.quad_import, a.allow_modified, a.expert,
-                         a.catalogue or 'default')
+                         a.catalogue or 'default', a.keep_logic)
         write_report(report, report_path)
     except (ConvertError, hs3_source.SourceError, hs4_source.SourceError, OSError) as e:
         print('ERROR: %s' % e, file=sys.stderr)
@@ -472,6 +608,10 @@ def main(argv=None):
         states[m['state']] = states.get(m['state'], 0) + 1
     if states:
         print('  logic modules used by blocks: %s' % ', '.join('%s %d' % kv for kv in sorted(states.items())))
+    ld = report.get('logic_definitions')
+    if ld:
+        print('  hs_dat/logik.dat: %s (%s)' % ('Expert %s\'s' % report['expert']['version'] if ld['replaced']
+                                               else 'the project\'s', ld['why']))
     for p in report['problems']:
         print('  problem: %s' % p)
     for n in report['needs_review']:

@@ -681,6 +681,12 @@ INFO = {
              'in Expert 4.13 directly.',
     'c_blank': 'A new, empty project saved by Expert 4.13 (File -> New, then save). Its settings are the base of '
                'the converted project.',
+    'c_expert': 'Optional. Expert 4.13 as you downloaded it from Gira (the ZIP or the setup .exe), or its program '
+                'folder; an installed Expert 4.13 is filled in. An installer is unpacked into Data\\Expert and never '
+                'run. The project\'s logic modules are compared with Expert 4.13\'s, link by link; when every logic '
+                'block keeps its links, the converted project gets Expert 4.13\'s logic modules (hs_dat\\logik.dat), '
+                'as a project made in Expert 4.13 has them. Otherwise the project keeps its own and the report names '
+                'the blocks to check. Your original project is never changed.',
     'c_out': 'Where the converted .hs4 project is saved. By default: Data\\Projects next to the tools. Nothing is '
              'overwritten.',
     'c_import': 'Expert 4.13 does not open a project whose QuadClient templates are not installed. With this option '
