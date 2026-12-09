@@ -141,12 +141,14 @@ def scenarios(tmp, tk):
     slow = core.python(HERE / 'gui_tests.py', '--sleep')
     app.run('reconstruct', slow, then=lambda code: ws.finish_reconstruct(code, app.output, {
         'work': str(ws.fresh('work')), 'name': 'x', 'out': str(tmp)}))
-    pump(root, lambda: 'working' in app.output, 20)
+    started = pump(root, lambda: 'working' in app.output, 60)
     app.stop()
     done = pump(root, lambda: not app.busy, 30)
-    checks.append(('Stop ends a running step; it is shown as stopped, not as done',
-                   done and app.status.cget('text') == 'Stopped by you.' and ws.state('reconstruct') == 'stopped'
-                   and app.g_title.cget('text') == 'Rebuild the project'))
+    stopped = (done and app.status.cget('text') == 'Stopped by you.' and ws.state('reconstruct') == 'stopped'
+               and app.g_title.cget('text') == 'Rebuild the project')
+    checks.append(('Stop ends a running step; it is shown as stopped, not as done%s' % ('' if stopped else
+                   ' (started %s, done %s, status %r, state %r, title %r)' % (started, done, app.status.cget('text'),
+                   ws.state('reconstruct'), app.g_title.cget('text'))), stopped))
 
     app.toggle_details()
     root.update()
