@@ -45,20 +45,26 @@ def open_folder(path):
             messagebox.showinfo('Gira HomeServer Recovery', 'The folder is:\n%s' % p)
 
 
+THEME_ERROR = None                                      # why the theme was not used (shown by the window tests)
+
+
 def apply_theme(root):
     """The Sun Valley theme (the look of Windows 11; sv-ttk 2.6.1, MIT licence, shipped in gui/third_party). If it
     cannot be loaded, the standard look; everything works the same. Returns the theme's name or None."""
     bundled = str(pathlib.Path(__file__).resolve().parent / 'third_party')
     sys.path.insert(0, bundled)
+    global THEME_ERROR
     try:
         import sv_ttk
-    except Exception:                                   # missing, or a Python older than it supports (3.9)
+    except Exception as exc:                            # missing, or a Python older than it supports (3.9)
+        THEME_ERROR = 'import: %s: %s' % (type(exc).__name__, exc)
         return None
     finally:
         sys.path.remove(bundled)
     try:
-        sv_ttk.set_theme('light')
-    except Exception:                                   # an older Tk without the theme's features: standard look
+        sv_ttk.set_theme('light', root)
+    except Exception as exc:                            # an older Tk without the theme's features: standard look
+        THEME_ERROR = 'set_theme: %s: %s' % (type(exc).__name__, exc)
         return None
     from tkinter import ttk
     bg = ttk.Style(root).lookup('TFrame', 'background') or '#fafafa'

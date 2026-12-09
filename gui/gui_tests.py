@@ -64,9 +64,9 @@ def scenarios(tmp, tk):
     typed = app.r_name.get()
     app.r_name.set('Recovered')
     checks.append(('the Project name field turns a space or dot into _ as it is typed', typed == 'prg_4_dec'))
-    checks.append(('the Sun Valley theme shipped in gui/third_party is used, with a blue main button',
-                   app.theme == 'sun valley' and app.accent() == {'style': 'Accent.TButton'}
-                   if sys.version_info >= (3, 9) else app.theme is None and app.accent() == {}))
+    checks.append(('the Sun Valley theme shipped in gui/third_party is used, with a blue main button%s'
+                   % ('' if gui.THEME_ERROR is None else ' (%s)' % gui.THEME_ERROR),
+                   app.theme == 'sun valley' and app.accent() == {'style': 'Accent.TButton'}))
     unpacked = tmp / 'tool' / 'Data' / 'Expert' / '4.13'
     (unpacked / '$DOCUMENTS' / 'Gira' / 'HS+FS Experte 4.13' / 'logic').mkdir(parents=True)
     (unpacked / '$DOCUMENTS' / 'Gira' / 'HS+FS Experte 4.13' / 'logic' / '1_a.hsl').write_bytes(b'x')
