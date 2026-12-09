@@ -85,7 +85,8 @@ def load_templates(folder):
 def parse_template(data, what='interface.xml'):
     """One template's interface.xml -> {'slots': [slot ids], 'required': [slot ids], 'params': {id: (type,
     default, [(target, kind, value)])}, 'entries': {param id: [entry ids]}, 'subtemplates': count,
-    'subtemplate_keys': [text keys], 'used_on': {slot: subtemplate numbers counted from 1}}."""
+    'subtemplate_keys': [text keys], 'used_on': {slot: subtemplate numbers counted from 1}, 'internal': [slot ids
+    of <internal> elements: slots QuadConfig fills itself, which a function may also connect]}."""
     root = _parse(data, what)
     slots = [el.get('id') for el in root.iter('slot') if el.get('id')]
     required = [el.get('id') for el in root.iter('slot') if el.get('id') and el.get('required', 'true') != 'false']
@@ -105,7 +106,8 @@ def parse_template(data, what='interface.xml'):
         entries[el.get('id')] = [e.get('id') for e in el.findall('entry') if e.get('id') is not None]
     keys = [s.get('text') or '' for st in root.findall('.//subtemplates') for s in st.findall('subtemplate')]
     return {'slots': slots, 'required': required, 'params': params, 'entries': entries, 'subtemplates': len(keys),
-            'subtemplate_keys': keys, 'used_on': used_on}
+            'subtemplate_keys': keys, 'used_on': used_on,
+            'internal': [el.get('id') for el in root.iter('internal') if el.get('id')]}
 
 
 def _net_bool(value):

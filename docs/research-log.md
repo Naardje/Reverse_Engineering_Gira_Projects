@@ -773,3 +773,7 @@ From a UX audit on request ([ux-audit-2026-12-09.md](ux-audit-2026-12-09.md)):
 - **Theme.** The window uses the Sun Valley theme (sv-ttk 2.6.1, MIT licence), included in `gui/third_party` so that nothing has to be installed. If it cannot load, the window keeps the plain Tk look.
 
 CI findings on Windows after the change: the theme needs the window passed explicitly (`set_theme('light', root)`); `tests/run_all.py` crashed printing a failing suite's output in the console's code page (now printed with replacement); and the Stop test could finish before it was stopped (the stand-in now runs longer).
+
+## 2026-12-09 — QuadClient slots defined as `<internal>`
+
+Report from the owner: step 03 stopped on template 1-120 (colour picker) as *differs*, although the version installed in Expert equals the project's. The check said that five slots the project connects were not defined (`slot_4byte`, `slot_4byte_rm`, `slot_color`, `slot_color_rm`, `slot_save`). They are defined, as `<internal id=…>` elements: slots that QuadConfig fills itself, which a compiled project also connects. The dependency check of step 03, the function check of step 06 and the update check of step 06 read only `<slot>` elements. All three now count both, and ignore commented-out elements. Checked against template 1-120 of Expert 4.4 and 4.13: all five slots are found. The GUI now also explains a stop at the dependency check in a window, and tab 2 hands the decoded PRG.DAT to tab 3.

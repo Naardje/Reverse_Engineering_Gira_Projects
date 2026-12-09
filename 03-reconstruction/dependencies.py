@@ -86,8 +86,11 @@ def _xml_version(data):
 
 
 def _slots(data):
+    """Every slot a function can connect: <slot id> and <internal id> (QuadConfig's own slots, such as the colour
+    slots of template 1-120)."""
     text = data.decode('utf-8-sig', 'replace') if isinstance(data, bytes) else data
-    return sorted(set(re.findall(r'<slot\b[^>]*\bid="([^"]+)"', text)))
+    text = re.sub(r'<!--.*?-->', '', text, flags=re.S)
+    return sorted(set(re.findall(r'<(?:slot|internal)\b[^>]*\bid="([^"]+)"', text)))
 
 
 def _norm_xml(data):
@@ -340,8 +343,10 @@ def _template_items(client, quad, supplied, deps):
                             "project's qc_hst folder: not measured." % len(devs)) \
             if it['state'] in OPEN_STATES else None
         if it['state'] == 'differs':
-            it['without_it'] = ('the installed template has another version; QuadConfig compiles these %d '
-                                'device(s) with it. Effect not measured.' % len(devs))
+            it['without_it'] = ('the installed template %s; QuadConfig compiles these %d device(s) with it. Effect '
+                                'not measured.' % ('lacks slot(s) these devices connect'
+                                                   if 'not defined' in (it['definition_check'] or '')
+                                                   else 'has another version', len(devs)))
         out.append(it)
     return out
 
@@ -763,6 +768,10 @@ def run_self_test():
             ('linked objects are named by their QuadClient device',
              by[('logic_module', '9001')]['required_by'][0]['linked_objects'] == [{'object': '7', 'label': 'Kitchen'}]),
             ('template with equal version and slots: available', st('quadclient_template', '0-1') == 'available'),
+            ('a slot defined as <internal> (QuadConfig\'s own, e.g. template 1-120\'s colour slots) counts as defined; '
+             'a commented-out one does not',
+             _slots(b'<slots><slot id="a"/><internal id="slot_color" connect="x"/><!-- <slot id="old"/> --></slots>')
+             == ['a', 'slot_color']),
             ('template whose interface lacks a connected slot: differs', st('quadclient_template', '0-2') == 'differs'
              and 'zz' in by[('quadclient_template', '0-2')]['definition_check']),
             ('template not installed: missing, devices named',

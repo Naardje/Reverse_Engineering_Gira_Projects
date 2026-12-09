@@ -123,7 +123,8 @@ def package_interface(zip_path=None, folder=None):
         return None
     if text is None:
         return None
-    return {'slots': set(re.findall(r'<slot\b[^>]*\bid="([^"]*)"', text)),
+    text = re.sub(r'<!--.*?-->', '', text, flags=re.S)
+    return {'slots': set(re.findall(r'<(?:slot|internal)\b[^>]*\bid="([^"]*)"', text)),
             'params': set(re.findall(r'<parameter\b[^>]*\bid="([^"]*)"', text))}
 
 

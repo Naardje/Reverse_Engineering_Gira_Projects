@@ -154,8 +154,9 @@ def check_function(attrs, old, new):
     sub = out['fixes'].get('subtpl', attrs.get('subtpl', ''))
     if sub.isdigit():                              # slots of other variants (used_on_subtemplate counts from 1)
         hidden |= {s for s, on in (new.get('used_on') or {}).items() if int(sub) + 1 not in on}
+    defined = set(new['slots']) | set(new.get('internal') or [])
     for slot in sorted(linked):
-        if slot not in new['slots']:
+        if slot not in defined:
             out['lost'].append(slot)
         elif slot in hidden:
             out['hidden'].append(slot)
@@ -368,6 +369,11 @@ def run_self_test():
     r7 = check_function({'tpl': '9-5', 'par_par_mode': '1', 'par_par_on': 'ON'}, None, t6)
     checks.append(('a parameter value the function\'s own settings hide is reported as unused, not as lost',
                    r6['unused'] == ['par_comfort', 'par_on'] and r7['unused'] == [] and not r6['lost']))
+    t8 = quad_project.parse_template('<template><slots><slot id="slot_red"/>'
+                                     '<internal id="slot_color" connect="storage.id_input" dtype="22"/></slots></template>')
+    r8 = check_function({'tpl': '1-120', 'tpl_slot_red': '1', 'tpl_slot_color': '2', 'tpl_slot_none': '3'}, None, t8)
+    checks.append(('a link on a slot the template defines as <internal> (template 1-120\'s colour slots) is kept, '
+                   'not reported as lost', r8['lost'] == ['slot_none']))
     failed = [n for n, ok in checks if not ok]
     for n, ok in checks:
         print('%s %s' % ('ok  ' if ok else 'FAIL', n))
