@@ -411,6 +411,21 @@ def project_name(text):
     return typed_project_name(text.strip()).strip('_-')
 
 
+def project_kind(expert):
+    """'HS4' when step 03 makes an .hs4 with this Expert (4.12 and later), else 'HS3'."""
+    v = expert_version(expert) if expert else None
+    try:
+        return 'HS4' if v and tuple(int(x) for x in v.split('.')[:2]) >= (4, 12) else 'HS3'
+    except ValueError:
+        return 'HS3'
+
+
+def project_folder(out, name, kind):
+    """The project's own folder in the chosen folder: '<name> HS3' for step 03, '<name> HS4' for step 06, so that
+    the .hs3 and the converted .hs4 of one project, and their project folders, never meet."""
+    return pathlib.Path(out) / ('%s %s' % (name, kind))
+
+
 def reconstruct_command(source, out, name, work, expert=None, supplied=None, blank=None, rebuild=False, template=None,
                         reference=None):
     """Step 03, up to the generated project (the Expert check and export are done in Expert afterwards). Without a
@@ -1154,6 +1169,10 @@ def run_self_test():
                        'nothing without a report',
                        '1-120' in text and 'version 2.0, input 1.0' in text and 'experimental rebuild' in text
                        and '1-3' not in text and stop_report(t / 'none') is None))
+    checks.append(('the .hs3 of step 03 and the .hs4 of step 06 each get their own folder in the chosen folder',
+                   project_folder('P', 'Villa', 'HS3') == pathlib.Path('P') / 'Villa HS3'
+                   and project_folder('P', 'Villa', 'HS4') == pathlib.Path('P') / 'Villa HS4'
+                   and project_kind(None) == 'HS3'))
     checks.append(('every tool script exists',
                    all(p.is_file() for p in (EXTRACT, DECODE, RECONSTRUCT, AUDIT, UPLOAD, CONVERT))))
     checks.append(('exit codes explained; unknown codes and a stop by the user too',

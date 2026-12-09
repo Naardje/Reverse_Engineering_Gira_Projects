@@ -202,6 +202,12 @@ def scenarios(tmp):
     checks.append(('a typed name with a space or dot is cleaned, and name-2 stays within 40 characters',
                    first == 'prg_4_' + 'x' * 34 and second.endswith('-2') and len(second) == 40))
     ws.set(name='Recovered')
+    (tmp / 'Projekte' / 'Recovered-2 HS4').mkdir()                 # a converted project of that name
+    _, ctx2 = ws.plan_reconstruct()
+    checks.append(('the project gets its own folder "<name> HS3" in the chosen folder; a "<name> HS4" folder counts '
+                   'as taken too',
+                   ctx2['name'] == 'Recovered-3' and ctx2['out'] == str(tmp / 'Projekte' / 'Recovered-3 HS3')
+                   and ctx2['ext'] == '.hs3'))
 
     saved = tmp / 'saved.hst'
     saved.write_bytes(b'PK synthetic')

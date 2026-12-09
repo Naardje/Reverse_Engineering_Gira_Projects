@@ -30,7 +30,7 @@ Everything the window makes is kept in one folder, `Data`, in the folder where t
 | `Data\Recoveries` | one folder per guided recovery (`Recovery-<date-time>`) |
 | `Data\Downloads` | the PRG.DAT downloads of tab 1 (`HS-Recovery-<date-time>`) |
 | `Data\Decoded` | decoded programs of tab 2 for a PRG.DAT from elsewhere; a PRG.DAT already in `Data` is decoded next to itself |
-| `Data\Projects` | the projects rebuilt in tab 3 or the guided recovery, and converted in tab 6; open them in Expert with *File → Open* |
+| `Data\Projects` | one folder per project: `<name> HS3` for a project rebuilt in tab 3 or the guided recovery (`<name> HS4` when rebuilt with Expert 4.12 or later), `<name> HS4` for one converted in tab 6; open them in Expert with *File → Open* |
 | `Data\Backups` | the backups tab 5 makes before an upload (`HS-Upload-<date-time>`) |
 | `Data\Expert` | Expert installers unpacked with **From installer…** (`4.4`, `4.13`: one short folder per version) |
 | `Data\window-settings.json` | the last recovery folder and page |
@@ -46,7 +46,7 @@ Click **New recovery…** and choose where to keep the recovery folder (suggeste
 | 1 Program download | **Use a PRG.DAT I have…** copies it into the recovery folder (the original is only read), or **Read it from the HomeServer…** opens tab 1, whose download goes into the recovery folder. An HST saved by Expert also works. | you choose |
 | 2 Decode | step 02 turns the PRG.DAT into readable data | the window |
 | 3 What the project needs | a checklist of logic modules, designs and QuadClient parts: **available**, **missing**, **different version** or **not checked**, each with why it is needed and where to put it | the window; you supply missing files |
-| 4 Rebuild | step 03 writes the editable project into `Data\Projects` | the window |
+| 4 Rebuild | step 03 writes the editable project into `Data\Projects\<name> HS3` | the window |
 | 5 Check in Expert, save, audit | you open the project in Expert, click *Check* (*Prüfen*), save it with *Transfer → Save in file* (*Übertragen → In Datei speichern*); **Audit saved HST…** compares that file with the original | you in Expert, then the window |
 | 6 Test on the HomeServer | you transfer the project with Gira's software and test the installation; **Record the test…** writes what you tested in the report | you |
 

@@ -1046,19 +1046,21 @@ class App:
                                      'in tab 2.', parent=self.root)
                 return
         name = core.project_name(self.r_name.get())
-        hs3 = pathlib.Path(self.r_out.get()) / (name + '.hs3')
+        kind = core.project_kind(self.r_expert.get())
+        folder = core.project_folder(self.r_out.get(), name, kind)     # '<name> HS3' in the chosen folder
+        hs3 = folder / (name + '.' + kind.lower())
 
         work = core.work_folder(src)
 
         def then(code):
-            if hs3.is_file() and hasattr(self, 'c_hs3'):    # handed on to tab 6, like tab 2 hands on to tab 3
+            if kind == 'HS3' and hs3.is_file() and hasattr(self, 'c_hs3'):  # handed on to tab 6, like tab 2 to tab 3
                 self.c_hs3.set(str(hs3))
             if code == core.CANCELLED:                      # stopped at the dependency step: say what and why
                 text = core.stop_report(work)
                 if text:
                     self.text_window('Why step 03 stopped', text)
         self.run('reconstruct', core.reconstruct_command(
-            src, self.r_out.get(), name, work,
+            src, str(folder), name, work,
             self.r_expert.get(), self.r_supplied.get() or None, rebuild=self.r_rebuild.get(), reference=reference),
             then=then)
 
@@ -1122,7 +1124,8 @@ class App:
         if expert and not os.path.exists(expert):
             messagebox.showerror('Gira HomeServer Recovery', 'Expert 4.13 installer or folder not found:\n%s' % expert)
             return
-        self.run('convert', core.convert_command(self.c_hs3.get(), self.c_blank.get().strip() or None, self.c_out.get(),
+        out = core.project_folder(self.c_out.get(), pathlib.Path(self.c_hs3.get()).stem, 'HS4')  # '<name> HS4'
+        self.run('convert', core.convert_command(self.c_hs3.get(), self.c_blank.get().strip() or None, str(out),
                                                  quad if quad.is_dir() else None, self.c_import.get(),
                                                  os.path.normpath(expert) if expert else None))
 

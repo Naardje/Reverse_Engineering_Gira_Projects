@@ -362,7 +362,8 @@ class Workspace:
         s = self.settings
         out, base = pathlib.Path(s['out']), core.project_name(s['name'])
         name, n = base, 2
-        while (out / (name + '.hs3')).exists() or (out / (name + '.hs4')).exists() or (out / name).exists():
+        while any(core.project_folder(out, name, k).exists() for k in ('HS3', 'HS4')) \
+                or (out / (name + '.hs3')).exists() or (out / (name + '.hs4')).exists() or (out / name).exists():
             suffix = '-%d' % n                          # the -N stays within step 03's 40 characters
             name, n = base[:core.NAME_MAX - len(suffix)] + suffix, n + 1
         return name
@@ -373,10 +374,12 @@ class Workspace:
             raise ValueError('choose where to save the project and its name (letters, digits, - and _) first')
         work = self.fresh('work')
         name = self.project_name()
-        cmd = core.reconstruct_command(self.out('decode')['json'], s['out'], name, work, s['expert'],
+        kind = core.project_kind(s['expert'])
+        out = str(core.project_folder(s['out'], name, kind))   # '<name> HS3' in the chosen folder
+        cmd = core.reconstruct_command(self.out('decode')['json'], out, name, work, s['expert'],
                                        self.dir('dependencies'), rebuild=self.policy() == 'rebuild',
                                        reference=self.out('download')['prg'])
-        return cmd, {'work': str(work), 'name': name, 'out': s['out']}
+        return cmd, {'work': str(work), 'name': name, 'out': out, 'ext': '.' + kind.lower()}
 
     def finish_reconstruct(self, code, lines, ctx):
         if code is None:
@@ -387,7 +390,7 @@ class Workspace:
             rep = self.report(ctx['work'])
             if rep.get('stages', {}).get('generated', {}).get('status') != 'passed':
                 status = 'failed'
-        ctx = dict(ctx, hs3=str(pathlib.Path(ctx['out']) / (ctx['name'] + '.hs3')))
+        ctx = dict(ctx, hs3=str(pathlib.Path(ctx['out']) / (ctx['name'] + ctx.get('ext', '.hs3'))))
         self.record('reconstruct', status, ctx, '\n'.join(core.explain(lines)))
         if status == 'cancelled':                       # step 03 found something missing: show the checklist again
             try:
