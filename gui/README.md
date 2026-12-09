@@ -17,6 +17,8 @@ Both stay available: switch between them with the two tabs at the top. The windo
 
 The window is optional. Every step keeps its own `.bat` launcher and `.py` script, and they work exactly as before.
 
+**Look.** The window uses the Sun Valley theme (the look of Windows 11), shipped with the tools in [third_party/sv_ttk](third_party/sv_ttk) (sv-ttk 2.6.1, MIT licence, [LICENSE](third_party/sv_ttk/LICENSE)); nothing needs to be installed. Each tab's main button is blue. With Python 3.8, or if the theme cannot be loaded, the window uses the standard look and works the same.
+
 The window has no recovery logic of its own. The guided recovery and tabs 2, 3, 4 and 6 run the same command lines that the step READMEs describe, and show what they report ([gui_core.py](gui_core.py) builds the commands, [workspace.py](workspace.py) decides which step comes next). Tabs 1 and 5 call the same functions as the console tools, with the same checks. Only tabs 1 and 5 contact a HomeServer, and only after you type the confirmation.
 
 ## Everything in one folder next to the tools

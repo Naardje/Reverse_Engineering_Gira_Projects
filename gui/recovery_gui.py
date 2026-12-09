@@ -45,12 +45,36 @@ def open_folder(path):
             messagebox.showinfo('Gira HomeServer Recovery', 'The folder is:\n%s' % p)
 
 
+def apply_theme(root):
+    """The Sun Valley theme (the look of Windows 11; sv-ttk 2.6.1, MIT licence, shipped in gui/third_party). If it
+    cannot be loaded, the standard look; everything works the same. Returns the theme's name or None."""
+    bundled = str(pathlib.Path(__file__).resolve().parent / 'third_party')
+    sys.path.insert(0, bundled)
+    try:
+        import sv_ttk
+    except Exception:                                   # missing, or a Python older than it supports (3.9)
+        return None
+    finally:
+        sys.path.remove(bundled)
+    try:
+        sv_ttk.set_theme('light')
+    except Exception:                                   # an older Tk without the theme's features: standard look
+        return None
+    from tkinter import ttk
+    bg = ttk.Style(root).lookup('TFrame', 'background') or '#fafafa'
+    root.configure(background=bg)
+    for widget in ('Label', 'Text', 'Toplevel', 'Frame'):   # the plain tk widgets take the theme's background
+        root.option_add('*%s.background' % widget, bg if widget != 'Text' else '#ffffff')
+    return 'sun valley'
+
+
 class App:
     def __init__(self, root):
         import tkinter as tk
         from tkinter import ttk
         self.tk, self.ttk = tk, ttk
         self.root = root
+        self.theme = apply_theme(root)
         root.title('Gira HomeServer Recovery')
         root.minsize(980, 620)
         self.proc, self.lines, self.buttons, self.busy, self.output = None, queue.Queue(), [], False, []
@@ -716,8 +740,12 @@ class App:
                    info='password')
         return v
 
+    def accent(self):
+        """The style of a tab's main button: blue in the Sun Valley theme, standard otherwise."""
+        return {'style': 'Accent.TButton'} if self.theme else {}
+
     def button(self, frame, text, command, r, c=1):
-        b = self.ttk.Button(frame, text=text, command=command)
+        b = self.ttk.Button(frame, text=text, command=command, **self.accent())
         b.grid(row=r, column=c, sticky='w', pady=(10, 0))
         self.buttons.append(b)
         return b
@@ -820,7 +848,7 @@ class App:
         buttons = self.ttk.Frame(f)
         buttons.grid(row=13, column=1, columnspan=3, sticky='w')
         for text, cmd in (('1. Generate project', self.generate), ('2. Audit saved HST…', self.audit_saved)):
-            b = self.ttk.Button(buttons, text=text, command=cmd)
+            b = self.ttk.Button(buttons, text=text, command=cmd, **(self.accent() if cmd == self.generate else {}))
             b.pack(side='left', padx=(0, 8), pady=(10, 0))
             self.buttons.append(b)
         self.expert_changed()
