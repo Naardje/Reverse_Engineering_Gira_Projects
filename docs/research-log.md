@@ -762,3 +762,14 @@ Report from the owner: with an Expert 4.13 unpacked by **From installer…** (ne
 On request: the blank Expert 4.13 project step 06 needed (File → New in Expert 4.13, save) was the step most likely to stop a user. Step 06 takes from it only its `99999` line, its system objects (`11001` below ID 1000), the first record of each settings family (ID 0) and the device type (`99997`). These 83 records, measured from a blank project saved by Expert 4.13 under Wine, are now `06-conversion/blank413.json`. Left out: the random project ID (`99006`), the save information (`99996`, with a path and date) and the project's key (`27001`). Without `--blank`, step 06 writes a signed blank `.hs4` from them. The Expert 4.13 sample project of the installer was not usable instead: it is a 4.12 project, lacks system objects 41–51 and differs in most settings.
 
 Check: the owner's project converted with the built-in values and with the real blank project gives the same 2711 records; only the date in the `99999` line differs.
+
+## 2026-12-09 — UX audit fixes and a bundled theme
+
+From a UX audit on request ([ux-audit-2026-12-09.md](ux-audit-2026-12-09.md)):
+
+- **Tab 3** asks for the original PRG.DAT in a field (filled in when it is found) instead of a pop-up, and hands the rebuilt project on to tab 6.
+- **Expert fields** all offer the same two buttons: **Browse…** for a folder and **From installer…**.
+- **Tab 4** is filled in from tab 3 after a rebuild.
+- **Theme.** The window uses the Sun Valley theme (sv-ttk 2.6.1, MIT licence), included in `gui/third_party` so that nothing has to be installed. If it cannot load, the window keeps the plain Tk look.
+
+CI findings on Windows after the change: the theme needs the window passed explicitly (`set_theme('light', root)`); `tests/run_all.py` crashed printing a failing suite's output in the console's code page (now printed with replacement); and the Stop test could finish before it was stopped (the stand-in now runs longer).

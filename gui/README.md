@@ -99,7 +99,7 @@ It needs Python 3.8 or newer with tkinter. The installer from python.org include
 
 **ⓘ buttons.** Every field has a **ⓘ** button that explains it in a short pop-up.
 
-**Optional fields.** Fields that may stay empty say *(optional)* in their label and are empty when the window opens: the supplied files folder (tab 3), the Expert folder (tab 5), and the Expert 4.13 field and the QuadClient option (tab 6). All other fields are needed; where a sensible value exists (the port 8000, the folders to save in, all in `Data` next to the tools), it is filled in for you and you can change it. The line under the progress bar says this when the window opens.
+**Optional fields.** Fields that may stay empty say *(optional)* in their label and are empty when the window opens: the supplied files folder (tab 3), the Expert folder (tab 5), and the Expert 4.13 folder, the blank 4.13 project and the QuadClient option (tab 6). Without a blank project, step 06 uses the values of a blank Expert 4.13 project it carries itself. The original PRG.DAT in tab 3 is filled in for you when it is found next to the decoded program, and tab 4 is filled in from tab 3. All other fields are needed; where a sensible value exists (the port 8000, the folders to save in, all in `Data` next to the tools), it is filled in for you and you can change it. The line under the progress bar says this when the window opens.
 
 **Password.** The password field shows dots. Its contents are taken and the field is cleared when a run starts. The password is not saved, logged or passed on a command line, and it is not written to the report.
 
