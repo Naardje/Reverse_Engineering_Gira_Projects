@@ -594,6 +594,43 @@ def dependency_report(path, expert=None, supplied=None):
     return counts, '\n'.join(text)
 
 
+CANCELLED = 5                  # exit status of step 03 when it stops at the dependency step
+
+STOP_ADVICE = (
+    'Step 03 stopped before generating, because the project uses these parts and the Expert you chose has them '
+    'in another version (DIFFERS) or not at all (MISSING). Nothing was generated.\n\n'
+    'What you can do:\n'
+    '  1. Check the Expert version: the line under the Expert field says which version the PRG.DAT was made '
+    'with. A project from an Expert 4.4 HomeServer is rebuilt with Expert 4.4 and converted to 4.13 in tab 6.\n'
+    '  2. If you have the original file (for example from the qc_hst folder of an old project), put it in the '
+    'supplied files folder (button Open) and generate again.\n'
+    '  3. Otherwise choose "experimental rebuild…" at "If something is missing" and generate again: a different '
+    'part is then used in the version this Expert has, and the report names each one. Check those functions in '
+    'Expert and QC Config afterwards.')
+
+
+def stop_report(work):
+    """The text the window shows when step 03 stopped at the dependency step: each part that differs or is
+    missing (from work/dependencies.json), then what to do. None when there is no such report."""
+    try:
+        man = json.loads((pathlib.Path(work) / 'dependencies.json').read_text('utf-8'))
+    except (OSError, ValueError):
+        return None
+    _step03()
+    import dependencies
+    open_items = [it for it in man.get('items', []) if it.get('state') in dependencies.OPEN_STATES]
+    if not open_items:
+        return None
+    parts = []
+    for it in open_items:
+        try:
+            parts.append(dependencies.describe(it))
+        except (KeyError, TypeError, IndexError):
+            parts.append('%s %s: %s' % (it.get('kind', '?').replace('_', ' '), it.get('id', '?'),
+                                        str(it.get('state', '?')).upper()))
+    return STOP_ADVICE + '\n\n' + '\n\n'.join(parts)
+
+
 def config_file(env=None):
     """Where the window remembers the last recovery folder and page: Data/window-settings.json."""
     return data('window-settings.json')
@@ -815,10 +852,11 @@ EXPLAIN = [
     (r'RESEARCH CASE|research case', 'This program was compiled by an Expert version whose rules the toolkit has not '
                                      'measured yet. No project was made, so nothing wrong can be transferred. The '
                                      'report research.json in the work folder says which version it is.'),
-    (r'CANCELLED: cancelled at the dependency step|policy stop', 'The project needs files that are not in Expert '
-                                                                 'or in your supplied files folder. Nothing was '
-                                                                 'written. Supply them and run again; the list says '
-                                                                 'what is missing and where to put it.'),
+    (r'CANCELLED: cancelled at the dependency step|policy stop', 'The project needs parts that are not in the '
+                                                                 'Expert you chose, or are there in another version. '
+                                                                 'Nothing was written. Put the originals in the '
+                                                                 'supplied files folder, or see the list for each '
+                                                                 'part and what else you can do.'),
     (r'project name: letters', 'The project name may only contain letters, digits, - and _ (no spaces).'),
     (r'confirm with --checked', 'Expert\'s Check (Prüfen) must report "No errors found" before the saved file is '
                                 'audited. Correct the errors in Expert first, or ask for help with the report.'),
@@ -1086,6 +1124,19 @@ def run_self_test():
                        and (t / 'AppData' / 'Gira' / 'HS+FS Experte 4.13' / 'experte.dat').is_file()
                        and (own.parent / '1_a.hsl').is_file() and library_missing(prog, **kw) == []
                        and expert_library(t / 'Public', **kw) == []))
+    with tempfile.TemporaryDirectory() as tmp:
+        t = pathlib.Path(tmp)
+        item = {'kind': 'quadclient_template', 'id': '1-120', 'name': 'Demo', 'version': '1.0', 'state': 'differs',
+                'why': '2 QuadClient device(s) are built from function template 1-120', 'required_by': [],
+                'definition_check': 'version 2.0, input 1.0', 'place_in': None, 'without_it': 'not measured',
+                'can_continue': True, 'rebuild': {'possible': False}}
+        (t / 'dependencies.json').write_text(json.dumps({'items': [item, dict(item, id='1-3', state='available')]}),
+                                             'utf-8')
+        text = stop_report(t) or ''
+        checks.append(('a stop at the dependency step is explained: the part that differs, its versions, what to do; '
+                       'nothing without a report',
+                       '1-120' in text and 'version 2.0, input 1.0' in text and 'experimental rebuild' in text
+                       and '1-3' not in text and stop_report(t / 'none') is None))
     checks.append(('every tool script exists',
                    all(p.is_file() for p in (EXTRACT, DECODE, RECONSTRUCT, AUDIT, UPLOAD, CONVERT))))
     checks.append(('exit codes explained; unknown codes and a stop by the user too',

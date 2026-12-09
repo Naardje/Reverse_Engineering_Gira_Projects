@@ -96,6 +96,20 @@ def scenarios(tmp, tk):
     app.k_reference.set('')
     app.r_source.set('')
     app.r_prg.set('')
+    elsewhere = tmp / 'ux' / 'Elsewhere' / 'prg.dat'               # a PRG.DAT outside Data, decoded to Data\Decoded
+    elsewhere.parent.mkdir(parents=True)
+    elsewhere.write_bytes(b'synthetic program 2')
+    app.d_prg.set(str(elsewhere))
+    app.tool, app.output = 'decode', ['Written to %s' % (tmp / 'ux' / 'PRG-Decode-2')]
+    app.finish(0)
+    checks.append(('after Decode, tab 3 gets the decoded JSON and the PRG.DAT chosen in tab 2, also when that PRG.DAT '
+                   'is elsewhere; tab 4 the same PRG.DAT',
+                   app.r_source.get() == str(tmp / 'ux' / 'PRG-Decode-2' / 'projection.json')
+                   and app.r_prg.get() == os.path.normpath(str(elsewhere))
+                   and app.k_reference.get() == app.r_prg.get()))
+    for v in (app.k_reference, app.r_source, app.r_prg, app.d_prg):
+        v.set('')
+    app.output = []
     checks.append(('the window opens on the guided recovery, with nothing open and the technical output hidden',
                    app.modes.index('current') == 0 and app.ws is None and not app.details.winfo_manager()
                    and app.g_title.cget('text') == 'Start a recovery'))

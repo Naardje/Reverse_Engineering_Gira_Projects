@@ -1048,11 +1048,17 @@ class App:
         name = core.project_name(self.r_name.get())
         hs3 = pathlib.Path(self.r_out.get()) / (name + '.hs3')
 
+        work = core.work_folder(src)
+
         def then(code):
             if hs3.is_file() and hasattr(self, 'c_hs3'):    # handed on to tab 6, like tab 2 hands on to tab 3
                 self.c_hs3.set(str(hs3))
+            if code == core.CANCELLED:                      # stopped at the dependency step: say what and why
+                text = core.stop_report(work)
+                if text:
+                    self.text_window('Why step 03 stopped', text)
         self.run('reconstruct', core.reconstruct_command(
-            src, self.r_out.get(), name, core.work_folder(src),
+            src, self.r_out.get(), name, work,
             self.r_expert.get(), self.r_supplied.get() or None, rebuild=self.r_rebuild.get(), reference=reference),
             then=then)
 
@@ -1363,6 +1369,10 @@ class App:
                 self.refresh()
         if self.tool == 'decode' and code == 0 and core.decoded_json(self.output):
             self.r_source.set(core.decoded_json(self.output))
+            if os.path.isfile(self.d_prg.get().strip()):     # the PRG.DAT just decoded is the original of tab 3
+                self.r_prg.set(os.path.normpath(self.d_prg.get().strip()))
+                self.auto['prg'] = self.r_prg.get()
+                self.k_reference.set(self.r_prg.get())
 
     def set_status(self, level, text):
         self.status.configure(text=text, fg=COLOURS[level])
