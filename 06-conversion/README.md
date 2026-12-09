@@ -109,12 +109,12 @@ Checked as QuadConfig 4.13 checks: at least one system administrator, each login
 
 You need:
 - the Expert 4.x project, i.e. the `.hs3` with its folder next to it;
-- a blank project saved by Expert 4.13 (*Neues Projekt*, then save). Its `99999` line, its system objects and its default settings are the reference;
+- optional: a blank project saved by Expert 4.13 (*Neues Projekt*, then save) with `--blank`. Its `99999` line, its system objects and its default settings are the reference. Without it, the built-in [blank413.json](blank413.json) is used: those values, measured from such a project (its random project ID, save information and key left out). On a real project, the conversion with the built-in values and with a real blank project gives the same records;
 - recommended: `--expert`, Expert 4.13 as downloaded from Gira (the ZIP or the setup `.exe`) or its program folder. An installer is unpacked into `Data/Expert/4.13` with step 03's [expert_unpack.py](../03-reconstruction/expert_unpack.py) (7-Zip; the installer is never run, a version already unpacked there is reused). Its logic modules are checked link by link and taken over when that is safe (see above); its quad folder is used when `--quad` is not given. The recovery window fills in an installed Expert 4.13; you can choose an installer instead. The installer holds no blank project, so `--blank` is still needed.
 
 ```sh
 python3 hs3_to_hs4.py --self-test
-python3 hs3_to_hs4.py PROJECT.hs3 --blank BLANK.hs4 --out "<Expert 4.13 project folder>" [--name NAME] \
+python3 hs3_to_hs4.py PROJECT.hs3 [--blank BLANK.hs4] --out "<Expert 4.13 project folder>" [--name NAME] \
         [--expert gira_experte_setup_v4.13.0.zip | "<Program Files>/Gira/HS+FS Experte 4.13" [--keep-logic]] \
         [--source-expert gira_experte_setup_v4.4.0.zip] [--keep-quad] [--new-password-rules] \
         [--quad "<Public Documents>/Gira/HS+FS Experte 4.13/quad" [--quad-import]]
@@ -238,6 +238,6 @@ The firmware rules in the Expert 4.13 help ("Firmware hochladen", "Übertragung 
 - **Not on a real device.** The converted project ran on Gira's virtual HomeServer 4.13, not yet on HomeServer hardware. KNX and the QuadClient app were not tested.
 - **One project.** The rules come from one project. Visualisation, lists and logic records are kept unchanged. Expert 4.13 accepted them on that project; other projects may hold families that 4.13 reads differently.
 - **Other versions.** The rules are written for any `.hs3` of Expert 4.x: settings records keep their fields and get the blank 4.13 project's values for the fields they lack, whatever their length. Converted offline without error: Expert 4.4 projects, and Gira's sample project in the older format that Expert 2.8 saved (as shipped with Expert 4.4; its settings records are shorter). Only the conversion of Expert 4.4 projects was checked in Expert 4.13. A project of another version is converted with a note in the report: let Expert 4.13 check it. The tool also notes a blank project of another version than 4.13.
-- **Your data.** The blank project, the quad folder and the projects contain vendor and installation content. They stay on your machine and are never part of this repository.
+- **Your data.** A blank project you give, the quad folder and the projects contain vendor and installation content. They stay on your machine and are never part of this repository. `blank413.json` holds only the default values of a new project (no Gira file or code).
 
 Independent project; not affiliated with or endorsed by Gira.

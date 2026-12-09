@@ -88,6 +88,9 @@ def scenarios(tmp, tk):
     checks.append(('tab 3 shows the original PRG.DAT in its own field, found next to the decoded folder; one you '
                    'chose yourself stays',
                    found == str(dl / 'prg.dat') and app.r_prg.get() == str(tmp / 'mine.dat')))
+    checks.append(('tab 4\'s reference is filled in with the same original PRG.DAT',
+                   app.k_reference.get() == str(dl / 'prg.dat')))
+    app.k_reference.set('')
     app.r_source.set('')
     app.r_prg.set('')
     checks.append(('the window opens on the guided recovery, with nothing open and the technical output hidden',

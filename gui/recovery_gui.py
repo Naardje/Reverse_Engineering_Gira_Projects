@@ -840,6 +840,8 @@ class App:
         found = core.original_download(self.r_source.get().strip()) if self.r_source.get().strip() else None
         self.r_prg.set(str(found) if found else '')
         self.auto['prg'] = self.r_prg.get()
+        if found and hasattr(self, 'k_reference') and not self.k_reference.get().strip():
+            self.k_reference.set(str(found))            # tab 4's reference: the same original PRG.DAT
 
     def supplied_folder(self):
         """The supplied files folder: the one you chose, else step 03's default in the work folder."""
@@ -1031,6 +1033,10 @@ class App:
         hst = filedialog.askopenfilename(title='The HST you saved in Expert', filetypes=[('HST', '*.hst')])
         if not hst:
             return
+        self.k_export.set(os.path.normpath(hst))       # tab 4 compares the same files
+        reference = self.r_prg.get().strip() or core.original_download(self.r_source.get())
+        if reference:
+            self.k_reference.set(str(reference))
         checked = messagebox.askyesno('Expert check', 'Did Check (Prüfen) in Expert report "No errors found" '
                                                       '(Keine Fehler gefunden)?')
         self.run('reconstruct', core.resume_command(work, os.path.normpath(hst), checked))
@@ -1043,8 +1049,8 @@ class App:
         self.c_out = tk.StringVar(value=str(core.data('Projects')))
         self.row(f, 'Expert 4.x project', self.c_hs3, [('Expert 4.x project', '*.hs3')], 0,
                  'the .hs3 file; its project folder must be next to it', info='c_hs3')
-        self.row(f, 'Blank 4.13 project', self.c_blank, [('Expert 4.13 project', '*.hs4')], 2,
-                 'a new, empty project saved by Expert 4.13', info='c_blank')
+        self.row(f, 'Blank 4.13 project\n(optional)', self.c_blank, [('Expert 4.13 project', '*.hs4')], 2,
+                 'leave empty: the built-in Expert 4.13 defaults are used', info='c_blank')
         self.row(f, 'Output folder', self.c_out, 'folder', 4, 'nothing is overwritten', info='c_out')
         installed = core.installed_experts().get('4.13')
         self.c_expert = tk.StringVar(value=str(installed) if installed else '')
@@ -1058,8 +1064,12 @@ class App:
         self.button(f, 'Convert', self.convert, 9)
 
     def convert(self):
-        if not self.require({'Expert 4.x project': self.c_hs3, 'Blank 4.13 project': self.c_blank,
-                             'Output folder': self.c_out}, files=('Expert 4.x project', 'Blank 4.13 project')):
+        if not self.require({'Expert 4.x project': self.c_hs3, 'Output folder': self.c_out},
+                            files=('Expert 4.x project',)):
+            return
+        if self.c_blank.get().strip() and not os.path.isfile(self.c_blank.get().strip()):
+            from tkinter import messagebox
+            messagebox.showerror('Gira HomeServer Recovery', 'Not found: %s' % self.c_blank.get(), parent=self.root)
             return
         from tkinter import messagebox
         expert = self.c_expert.get().strip()               # its logic modules, compared with the project's
@@ -1072,7 +1082,7 @@ class App:
         if expert and not os.path.exists(expert):
             messagebox.showerror('Gira HomeServer Recovery', 'Expert 4.13 installer or folder not found:\n%s' % expert)
             return
-        self.run('convert', core.convert_command(self.c_hs3.get(), self.c_blank.get(), self.c_out.get(),
+        self.run('convert', core.convert_command(self.c_hs3.get(), self.c_blank.get().strip() or None, self.c_out.get(),
                                                  quad if quad.is_dir() else None, self.c_import.get(),
                                                  os.path.normpath(expert) if expert else None))
 

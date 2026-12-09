@@ -431,7 +431,7 @@ def convert_command(hs3, blank, out, quad=None, quad_import=False, expert=None):
     """Step 06: .hs3 of Expert 4.x to .hs4 of Expert 4.13. With quad, Expert 4.13's QuadClient folder is compared;
     with quad_import too, the project's missing templates and plug-ins are added there (never replaced). With expert
     (the Expert 4.13 program folder), the logic modules the project uses are compared link by link."""
-    return python(CONVERT, hs3, '--blank', blank, '--out', out, *(['--quad', quad] if quad else []),
+    return python(CONVERT, hs3, *(['--blank', blank] if blank else []), '--out', out, *(['--quad', quad] if quad else []),
                   *(['--quad-import'] if quad and quad_import else []), *(['--expert', expert] if expert else []))
 
 
@@ -737,8 +737,9 @@ INFO = {
              'next to it. The conversion rules were measured on Expert 4.4 projects; projects of other 4.x versions '
              'are converted with the same rules and a note in the report. An .hs4 project (Expert 4.12) is opened '
              'in Expert 4.13 directly.',
-    'c_blank': 'A new, empty project saved by Expert 4.13 (File -> New, then save). Its settings are the base of '
-               'the converted project.',
+    'c_blank': 'Optional; may stay empty. A new, empty project saved by Expert 4.13 (File -> New, then save): its '
+               'settings and system objects are the base of the converted project. Left empty, the built-in Expert '
+               '4.13 defaults are used, measured from such a project (the same result for a real project).',
     'c_expert': 'Optional. The program folder of Expert 4.13; an installed or unpacked Expert 4.13 is filled in. '
                 '"From installer…" takes the ZIP (or setup .exe) downloaded from Gira and unpacks it into '
                 'Data\\Expert, without running it. The project\'s logic blocks are carried over to Expert 4.13\'s logic modules: links follow '
@@ -992,6 +993,7 @@ def run_self_test():
                    and convert_command('p.hs3', 'b.hs4', 'O')[n:] == ['p.hs3', '--blank', 'b.hs4', '--out', 'O']
                    and convert_command('p', 'b', 'O', 'Q', True)[-3:] == ['--quad', 'Q', '--quad-import']
                    and '--quad-import' not in convert_command('p', 'b', 'O', None, True)
+                   and '--blank' not in convert_command('p', None, 'O')
                    and compare_command('e', 'r', 'o.json', True)[n:] == ['--strict', '--migration', 'e', 'r', '-o',
                                                                           'o.json']
                    and compare_command('e', 'r', 'o.json', False)[n:] == ['--strict', 'e', 'r', '-o', 'o.json']))

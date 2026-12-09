@@ -3,7 +3,8 @@
 
 Gira's documented route is "Projekt archivieren" in the old Expert and "Projekt importieren" in the new one. This
 tool does the same offline, without either Expert, from rules measured with Expert 4.13 as the judge (see the
-README). It needs a blank project made by the target Expert 4.13 (`--blank`): its 99999 line, its system objects
+README). It takes from a blank project made by the target Expert 4.13 (`--blank`; by default the built-in defaults in
+blank413.json, measured from one): its 99999 line, its system objects
 and its default settings are the reference. Vendor content stays on your machine; nothing is sent anywhere.
 
 Rules, each reported with what it changed:
@@ -568,9 +569,20 @@ def quad_format_step(project_dir, report, keep=False):
         'upgrade swaps these rights)')
 
 
+BLANK_PROFILE = pathlib.Path(__file__).resolve().parent / 'blank413.json'
+
+
+def builtin_blank(profile=BLANK_PROFILE):
+    """A blank Expert 4.13 project (.hs4 bytes, signed) written from the measured defaults in blank413.json: what
+    a project made with File -> New in Expert 4.13 holds for the records this step takes from a blank project."""
+    p = json.loads(pathlib.Path(profile).read_text('utf-8'))
+    return hs4_source.write(hs4_source.header_from(p['first_line'], 'blank.hs4'), p['records'])
+
+
 def convert(hs3, blank, out_dir, name=None, quad=None, quad_import=False, allow_modified=False, expert=None,
             catalogue='default', keep_logic=False, keep_quad=False, source_expert=None, new_password_rules=False):
-    hs3, blank, out_dir = pathlib.Path(hs3), pathlib.Path(blank), pathlib.Path(out_dir)
+    hs3, out_dir = pathlib.Path(hs3), pathlib.Path(out_dir)
+    blank = pathlib.Path(blank) if blank else None
     name = name or hs3.stem
     report = {'schema': 'gira-hs3-to-hs4', 'schema_version': 1, 'tool_version': VERSION,
               'input': hs3.name, 'output': name + '.hs4', 'assumptions': [], 'problems': [], 'needs_review': []}
@@ -591,7 +603,10 @@ def convert(hs3, blank, out_dir, name=None, quad=None, quad_import=False, allow_
         report['assumptions'].append('the rules were measured on Expert 4.4 projects; this project names Expert %s '
                                      '(converted with the same rules, not verified for that version)' % version)
 
-    braw = blank.read_bytes()
+    braw = blank.read_bytes() if blank else builtin_blank()
+    if not blank:
+        report['assumptions'].append('no blank project given: the built-in Expert 4.13 defaults (blank413.json) '
+                                     'were used')
     bheader, bbody = hs4_source.read(braw)
     if not hs4_source.verify(braw)[0]:
         raise ConvertError('%s does not match its own signature: use a blank project saved by Expert 4.13' % blank)
@@ -771,6 +786,15 @@ def run_self_test():
                            .exists() and not (quad / 'templates' / 'data' / '0-2').exists()))
         (t / 'p' / 'qc_hst' / '0-2.hst').unlink()
         shutil.rmtree(t / 'outz', ignore_errors=True)
+        bb = builtin_blank()
+        hb, rb = hs4_source.read(bb)
+        rep_b = convert(t / 'p.hs3', None, t / 'out_builtin')
+        checks.append(('without --blank, the built-in Expert 4.13 defaults are a signed blank project (system objects, '
+                       'settings, no project ID) and the conversion uses them',
+                       hs4_source.verify(bb)[0] and hs4_source.expert_version(hb)[0] == '4.13'
+                       and sum(l.startswith('11001|') for l in rb) >= 30 and not any(l.startswith('99006|') for l in rb)
+                       and (t / 'out_builtin' / 'p.hs4').is_file()
+                       and any('built-in Expert 4.13 defaults' in x for x in rep_b['assumptions'])))
         rep3 = convert(t / 'p.hs3', t / 'blank.hs4', t / 'out3', quad=quad)
         checks.append(('an installed template is listed as installed',
                        rep3['quadclient_packages']['installed'] == ['0-1.hst']))
@@ -872,7 +896,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description='Convert an Expert 4.x project (.hs3) into an Expert 4.13 project '
                                              '(.hs4), offline (experimental).')
     ap.add_argument('hs3', nargs='?', help='the .hs3 file; its project folder must be next to it')
-    ap.add_argument('--blank', help='a blank project saved by Expert 4.13 (.hs4): the reference for the rules')
+    ap.add_argument('--blank', help='a blank project saved by Expert 4.13 (.hs4): the reference for the rules; '
+                    'default: the built-in Expert 4.13 defaults (blank413.json)')
     ap.add_argument('--out', help='folder for NAME.hs4 and NAME/ (new names only; nothing is overwritten)')
     ap.add_argument('--name', help='project name (default: the input\'s)')
     ap.add_argument('--quad', help='Expert 4.13 quad folder (Public Documents/Gira/HS+FS Experte 4.13/quad), to '
@@ -901,8 +926,8 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.self_test:
         return 0 if run_self_test() else 1
-    if not (a.hs3 and a.blank and a.out):
-        ap.error('give the .hs3 file, --blank and --out (or --self-test)')
+    if not (a.hs3 and a.out):
+        ap.error('give the .hs3 file and --out (or --self-test)')
     if a.quad_import and not a.quad:
         ap.error('--quad-import needs --quad')
     name = a.name or pathlib.Path(a.hs3).stem

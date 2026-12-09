@@ -119,7 +119,7 @@ These notes record verified observations and unresolved hypotheses separately. T
 
 Steps 03 and 06 need Gira Expert, a free download from Gira, on Windows or under Wine on Linux:
 - step 03: the version the project needs (4.4 is verified);
-- step 06: Expert 4.13 (for its blank project).
+- step 06: Expert 4.13, to open the converted project (a blank project is optional).
 
 Expert does the project check and the export; the tools prepare the project before that and audit the result after. The tab *Über Netzwerk* (*Via network*) is never used by these tools.
 
