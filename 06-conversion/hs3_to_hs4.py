@@ -313,6 +313,18 @@ def convert_records(body, blank_body, report, new_password_rules=False):
     return out
 
 
+def quad_used(project_dir):
+    """The template and plug-in files the QuadClient configuration uses: <tpl>.hst for every function (device tpl),
+    <parent>.hsp for every plug-in. None without quadconfig/project.xml (then every file in the folder counts)."""
+    xml = project_dir / 'quadconfig' / 'project.xml'
+    if not xml.is_file():
+        return None
+    text = xml.read_bytes()
+    used = {m.decode('latin-1').lower() + '.hst' for m in re.findall(rb'<device\b[^>]*?\stpl="([^"]+)"', text)}
+    used |= {m.decode('latin-1').lower() + '.hsp' for m in re.findall(rb'<plugin\b[^>]*?\sparent="([^"]+)"', text)}
+    return used
+
+
 def quad_packages(project_dir, quad, do_import, report):
     """QuadClient templates and plug-ins the project holds, against the target Expert's quad folder."""
     found = {}
@@ -327,9 +339,13 @@ def quad_packages(project_dir, quad, do_import, report):
                                        'files': sorted(p.name for p in hsm.iterdir())})
     if not found:
         return
-    state = {'installed': [], 'missing': [], 'added': []}
+    used = quad_used(project_dir)
+    state = {'installed': [], 'missing': [], 'added': [], 'unused': []}
     for kind, files in found.items():
         for p in files:
+            if used is not None and p.name.lower() not in used:
+                state['unused'].append(p.name)          # in the folder, but no function or plug-in uses it
+                continue
             if quad is None:
                 state['missing'].append(p.name)
                 continue
@@ -758,6 +774,18 @@ def run_self_test():
         rep3 = convert(t / 'p.hs3', t / 'blank.hs4', t / 'out3', quad=quad)
         checks.append(('an installed template is listed as installed',
                        rep3['quadclient_packages']['installed'] == ['0-1.hst']))
+        (t / 'p' / 'quadconfig').mkdir(exist_ok=True)
+        (t / 'p' / 'quadconfig' / 'project.xml').write_text(
+            '<project><device id="1" caption="a" tpl="0-1" subtpl="0" /></project>', 'utf-8')
+        shutil.copyfile(t / 'p' / 'qc_hst' / '0-1.hst', t / 'p' / 'qc_hst' / '0-9.hst')
+        quad_u = t / 'quad_u'
+        (quad_u / 'templates' / 'src').mkdir(parents=True)
+        rep4 = convert(t / 'p.hs3', t / 'blank.hs4', t / 'out_used', quad=quad_u, quad_import=True)
+        checks.append(('only templates the QuadClient functions use are needed: an unused one is neither reported '
+                       'nor imported',
+                       rep4['quadclient_packages']['added'] == ['0-1.hst']
+                       and rep4['quadclient_packages']['unused'] == ['0-9.hst']
+                       and not (quad_u / 'templates' / 'src' / '0-9.hst').exists()))
         checks.append(('the update check of project_update.py is part of the report (with the catalogue, and '
                        'without one when --catalogue is empty)',
                        'logic_modules' in rep3['update'] and 'packages' in rep3['update']
@@ -910,6 +938,11 @@ def main(argv=None):
               'links lost %d, links hidden %d, parameter values unused with their settings %d'
               % (s['functions'], s['checked'], qf.get('changed', 0), s['links_lost'], s['links_hidden'],
                  sum((s.get('parameters_unused') or {}).values())))
+    qp = report.get('quadclient_packages')
+    if qp:
+        print('  QuadClient templates/plug-ins the functions use: installed in Expert 4.13 %d, added %d, missing %d; '
+              'in the project folder but unused (not needed) %d'
+              % (len(qp['installed']), len(qp['added']), len(qp['missing']), len(qp.get('unused', []))))
     qfm = report.get('quadclient_format')
     if qfm:
         print('  QuadClient users: %d, system administrators %d; configuration %s'

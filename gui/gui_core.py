@@ -12,6 +12,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import struct
 import sys
 import unicodedata
@@ -340,6 +341,41 @@ def unpack_command(installer, dest=None):
 def expert_store():
     """Where unpacked Expert installers are kept: Data/Expert next to the tools, one folder per version."""
     return data('Expert')
+
+
+def expert_library(expert, env=None, known=known_folder):
+    """For an Expert unpacked from Gira's installer: [(folder in the unpacked installer, where Expert looks for it)].
+    Gira's installer puts Expert's library outside the program folder, and Expert only looks for it there:
+    $DOCUMENTS (logic modules, QuadClient templates and plug-ins, help, templates) in Public Documents, $APPDATA (its
+    settings) in the user's AppData. Empty for an installed Expert, or when the place is unknown (not Windows)."""
+    env = os.environ if env is None else env
+    program = pathlib.Path(expert) if expert else None
+    if not program or not program.is_dir():
+        return []
+    public = known('PublicDocuments') or (pathlib.Path(env['PUBLIC']) / 'Documents' if env.get('PUBLIC') else None)
+    roots = (('$DOCUMENTS', public), ('$APPDATA', pathlib.Path(env['APPDATA']) if env.get('APPDATA') else None))
+    pairs = []
+    for part, root in roots:
+        base = program / part / 'Gira'
+        if root and base.is_dir():
+            pairs += [(d, root / 'Gira' / d.name) for d in sorted(base.iterdir()) if d.is_dir()]
+    return pairs
+
+
+def library_missing(expert, **kw):
+    """The files of an unpacked Expert's library that are not yet where Expert looks for them."""
+    return [(f, dst / f.relative_to(src)) for src, dst in expert_library(expert, **kw)
+            for f in sorted(src.rglob('*')) if f.is_file() and not (dst / f.relative_to(src)).exists()]
+
+
+def install_library(expert, **kw):
+    """Copy the missing library files to where Expert looks for them, as Gira's installer does. Only adds: a file
+    that is already there is never replaced. Returns the number of files copied."""
+    missing = library_missing(expert, **kw)
+    for src, dst in missing:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(str(src), str(dst))
+    return len(missing)
 
 
 def unpacked_folder(lines):
@@ -1023,6 +1059,27 @@ def run_self_test():
                    'Renovatie_v2' and typed_project_name('a b') == 'a_b' and project_name('...') == ''
                    and len(project_name('x' * 60)) == NAME_MAX and project_name('Recovered') == 'Recovered'
                    and all(re.match(r'^[A-Za-z0-9_-]{1,40}$', project_name(t)) for t in ('a/b\\c', 'ß-1', 'é' * 50 + 'x'))))
+    with tempfile.TemporaryDirectory() as tmp:
+        t = pathlib.Path(tmp)
+        prog = t / 'Data' / 'Expert' / '4.13'
+        (prog / '$DOCUMENTS' / 'Gira' / 'HS+FS Experte 4.13' / 'logic').mkdir(parents=True)
+        (prog / '$DOCUMENTS' / 'Gira' / 'HS+FS Experte 4.13' / 'logic' / '1_a.hsl').write_bytes(b'new')
+        (prog / '$DOCUMENTS' / 'Gira' / 'HS+FS Experte 4.13' / 'logic' / '2_b.hsl').write_bytes(b'new')
+        (prog / '$APPDATA' / 'Gira' / 'HS+FS Experte 4.13').mkdir(parents=True)
+        (prog / '$APPDATA' / 'Gira' / 'HS+FS Experte 4.13' / 'experte.dat').write_bytes(b'new')
+        env = {'PUBLIC': str(t / 'Public'), 'APPDATA': str(t / 'AppData')}
+        own = t / 'Public' / 'Documents' / 'Gira' / 'HS+FS Experte 4.13' / 'logic' / '2_b.hsl'
+        own.parent.mkdir(parents=True)
+        own.write_bytes(b'own')
+        kw = dict(env=env, known=lambda name: None)
+        before = len(library_missing(prog, **kw))
+        copied = install_library(prog, **kw)
+        checks.append(('an unpacked Expert\'s library is copied to Public Documents and AppData, where Expert looks '
+                       'for it; a file already there is kept; an installed Expert needs nothing',
+                       before == 2 and copied == 2 and own.read_bytes() == b'own'
+                       and (t / 'AppData' / 'Gira' / 'HS+FS Experte 4.13' / 'experte.dat').is_file()
+                       and (own.parent / '1_a.hsl').is_file() and library_missing(prog, **kw) == []
+                       and expert_library(t / 'Public', **kw) == []))
     checks.append(('every tool script exists',
                    all(p.is_file() for p in (EXTRACT, DECODE, RECONSTRUCT, AUDIT, UPLOAD, CONVERT))))
     checks.append(('exit codes explained; unknown codes and a stop by the user too',

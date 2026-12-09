@@ -63,6 +63,19 @@ def scenarios(tmp, tk):
     typed = app.r_name.get()
     app.r_name.set('Recovered')
     checks.append(('the Project name field turns a space or dot into _ as it is typed', typed == 'prg_4_dec'))
+    unpacked = tmp / 'tool' / 'Data' / 'Expert' / '4.13'
+    (unpacked / '$DOCUMENTS' / 'Gira' / 'HS+FS Experte 4.13' / 'logic').mkdir(parents=True)
+    (unpacked / '$DOCUMENTS' / 'Gira' / 'HS+FS Experte 4.13' / 'logic' / '1_a.hsl').write_bytes(b'x')
+    os.environ['PUBLIC'] = str(tmp / 'Public')
+    answers['yes'] = True
+    app.offer_library(str(unpacked))
+    copied = (tmp / 'Public' / 'Documents' / 'Gira' / 'HS+FS Experte 4.13' / 'logic' / '1_a.hsl').is_file()
+    asked = len(shown)
+    app.offer_library(str(unpacked))
+    checks.append(('an unpacked Expert: the window offers to copy its library where Expert looks for it, once',
+                   copied and len(shown) == asked and any('only adds' in t.lower() for _, t in shown)))
+    del os.environ['PUBLIC']
+    shown.clear()
     checks.append(('the window opens on the guided recovery, with nothing open and the technical output hidden',
                    app.modes.index('current') == 0 and app.ws is None and not app.details.winfo_manager()
                    and app.g_title.cget('text') == 'Start a recovery'))

@@ -748,3 +748,11 @@ Results:
 **Not tested here:** the QuadClient app and KNX.
 
 **Firmware notes from the Expert 4.13 help.** From 4.10 the device must already run 4.9; from 4.7 it must be an HS4/FS4. A USB stick with `hs.iso` and "factory reset" can update an HS4/FS4 on 4.8 or older directly, but it erases all data. A downgrade is possible only to 4.8, also erasing all data.
+
+## 2026-12-09 — Unpacked Expert on Windows lacks its library
+
+Report from the owner: with an Expert 4.13 unpacked by **From installer…** (never installed), Expert 4.13 on Windows reported four door-communication logic modules (`.hsl`) missing in its `logic` folder and "Language files not complete", and QC Config could not open the converted project. The same project gave 0 check errors under Wine.
+
+- **Cause.** Gira's installer puts Expert's library outside the program folder: `$DOCUMENTS` (logic modules, QuadClient templates and plug-ins, help, templates) in Public Documents, `$APPDATA` (settings) in the user's AppData. Expert looks for it only there. The unpacked folder keeps it inside `Data\Expert`; the Wine set-up (`expert_env.py`) already copied it into the prefix, which is why it worked there.
+- **Fix.** The window now offers to copy the library there after unpacking, and before generating or converting with an unpacked Expert whose library is missing. It only adds files and never replaces one.
+- **Second finding.** Step 06 counted every template and plug-in file in the project folder as needed (40 in this project). The QuadClient functions use only 6 templates, all shipped with Expert 4.13. It now counts only those used by functions (`tpl`) and plug-ins (`parent`), and lists the others as unused.

@@ -543,6 +543,7 @@ class App:
     def guided_reconstruct(self):
         if not self.need_ws():
             return
+        self.offer_library(self.ws.settings.get('expert'))
         try:
             cmd, ctx = self.ws.plan_reconstruct()
         except (ValueError, OSError) as exc:
@@ -625,7 +626,37 @@ class App:
             folder = core.unpacked_folder(self.output)
             if code == 0 and folder:
                 var.set(folder)
+                self.offer_library(folder)
         self.run('unpack', core.unpack_command(os.path.normpath(path)), then=then)
+
+    def offer_library(self, expert):
+        """An Expert unpacked from Gira's installer lacks its library where Expert looks for it (logic modules,
+        QuadClient templates and help in Public Documents, its settings in AppData): Gira's installer puts it there.
+        Ask once per Expert folder to copy it there; only adds, never replaces a file."""
+        from tkinter import messagebox
+        asked = self.__dict__.setdefault('library_asked', set())
+        if not expert or expert in asked:
+            return
+        missing = core.library_missing(expert)
+        if not missing:
+            return
+        asked.add(expert)
+        targets = '\n'.join(sorted({str(dst) for _, dst in core.expert_library(expert)}))
+        if not messagebox.askyesno('Gira HomeServer Recovery', 'Expert looks for its logic modules, QuadClient '
+                                   'templates and help outside its own folder, where Gira\'s installer puts them:\n\n'
+                                   '%s\n\nThis Expert was unpacked, so %d of its files are not there yet. Without them '
+                                   'Expert reports missing logic modules and QC Config cannot open the project.\n\n'
+                                   'Copy them there now? Only adds files: nothing already there is replaced.'
+                                   % (targets, len(missing)), parent=self.root):
+            return
+        try:
+            n = core.install_library(expert)
+        except OSError as exc:
+            messagebox.showerror('Gira HomeServer Recovery', 'Could not copy Expert\'s library: %s' % exc,
+                                 parent=self.root)
+            return
+        messagebox.showinfo('Gira HomeServer Recovery', '%d files of Expert\'s library copied to:\n\n%s' % (n, targets),
+                            parent=self.root)
 
     def browse(self, var, kind):
         from tkinter import filedialog
@@ -943,6 +974,7 @@ class App:
             messagebox.showerror('Gira HomeServer Recovery', 'No Expert program found in the Expert folder '
                                  '(experte.exe is missing). Expert can be downloaded from the Gira website.')
             return
+        self.offer_library(self.r_expert.get().strip())
         src = self.r_source.get()
         reference = core.original_download(src)
         if reference is None:
@@ -1010,11 +1042,13 @@ class App:
                              'Output folder': self.c_out}, files=('Expert 4.x project', 'Blank 4.13 project')):
             return
         from tkinter import messagebox
+        expert = self.c_expert.get().strip()               # its logic modules, compared with the project's
+        if expert and os.path.isdir(expert):
+            self.offer_library(os.path.normpath(expert))
         quad = core.documents_folder('4.13', 'quad')
         if self.c_import.get() and not quad.is_dir():
             messagebox.showerror('Gira HomeServer Recovery', 'Expert 4.13 QuadClient folder not found:\n%s' % quad)
             return
-        expert = self.c_expert.get().strip()               # its logic modules, compared with the project's
         if expert and not os.path.exists(expert):
             messagebox.showerror('Gira HomeServer Recovery', 'Expert 4.13 installer or folder not found:\n%s' % expert)
             return
