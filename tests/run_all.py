@@ -52,8 +52,9 @@ def run(label, args, expected=0):
                           universal_newlines=True, encoding='utf-8', errors='replace')
     ok = proc.returncode == expected
     print('%s %s (exit %d, expected %d)' % ('PASS' if ok else 'FAIL', label, proc.returncode, expected))
-    if not ok:
-        print(proc.stdout)
+    if not ok:                                          # shown in the console's own encoding, whatever it is
+        enc = sys.stdout.encoding or 'utf-8'
+        print(proc.stdout.encode(enc, 'replace').decode(enc, 'replace'))
     else:
         summary = [line for line in proc.stdout.splitlines() if line.startswith('Ran ')]
         if summary:
