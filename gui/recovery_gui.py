@@ -1259,7 +1259,7 @@ class App:
             b.configure(state='disabled')
         self.stop_button.configure(state='normal' if stoppable else 'disabled')
         self.progress.configure(mode='indeterminate')
-        self.progress.start(12)
+        self.progress.start(40)
 
     def run_inline(self, tool, work):
         """Steps 01 and 05: work(progress, ask) runs in a thread; ask() shows a typed confirmation in the window."""

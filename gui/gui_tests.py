@@ -143,7 +143,7 @@ def scenarios(tmp, tk):
         'work': str(ws.fresh('work')), 'name': 'x', 'out': str(tmp)}))
     started = pump(root, lambda: 'working' in app.output, 60)
     app.stop()
-    done = pump(root, lambda: not app.busy, 30)
+    done = pump(root, lambda: not app.busy, 60)
     stopped = (done and app.status.cget('text') == 'Stopped by you.' and ws.state('reconstruct') == 'stopped'
                and app.g_title.cget('text') == 'Rebuild the project')
     checks.append(('Stop ends a running step; it is shown as stopped, not as done%s' % ('' if stopped else
@@ -246,7 +246,7 @@ def scenarios(tmp, tk):
 def main(argv):
     if '--sleep' in argv:                               # a slow stand-in tool for the Stop test
         print('working', flush=True)
-        time.sleep(30)
+        time.sleep(300)                                 # ended by the test's Stop long before
         return 0
     try:
         import tkinter as tk
