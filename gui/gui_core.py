@@ -191,28 +191,19 @@ def known_folder(name):
         return None
 
 
-def user_documents(env=None, known=None):
-    """The user's own Documents folder, where Windows says it is (also when moved to OneDrive)."""
+def documents_folder(version, sub, env=None, home=None, known=known_folder):
+    """Expert's own folder in Documents ('Projekte'), or the shared 'quad' folder in Public Documents. Documents is
+    where Windows says it is (also when moved to OneDrive); home, when given, is used as is (tests)."""
     env = os.environ if env is None else env
-    docs = (known or known_folder)('Documents')
-    if docs:
-        return docs
-    return pathlib.Path(env['USERPROFILE'] if env.get('USERPROFILE') else pathlib.Path.home()) / 'Documents'
-
-
-def documents_folder(version, sub, env=None, home=None, known=None):
-    """Expert's folder <sub> ('Projekte', 'quad', 'logic' ...) in the user's own Documents, where the window copies
-    an unpacked Expert's library. For the 'quad' folder, Public Documents is used when only that one exists (an
-    Expert installed there). home, when given, is used as is (tests)."""
-    env = os.environ if env is None else env
-    known = known or known_folder
     tail = pathlib.Path('Gira') / ('HS+FS Experte ' + version) / sub
-    own = (pathlib.Path(home) / 'Documents' if home else user_documents(env, known)) / tail
-    if sub == 'quad' and not home and not own.is_dir():
-        public = known('PublicDocuments') or (pathlib.Path(env['PUBLIC']) / 'Documents' if env.get('PUBLIC') else None)
-        if public and (public / tail).is_dir():
+    if sub == 'quad':
+        public = None if home else known('PublicDocuments')
+        if public:
             return public / tail
-    return own
+        if env.get('PUBLIC'):
+            return pathlib.Path(env['PUBLIC']) / 'Documents' / tail
+    docs = None if home else known('Documents')
+    return (docs or pathlib.Path(home or pathlib.Path.home()) / 'Documents') / tail
 
 
 def _hst_firmware(p):
@@ -352,17 +343,17 @@ def expert_store():
     return data('Expert')
 
 
-def expert_library(expert, env=None, known=None):
+def expert_library(expert, env=None, known=known_folder):
     """For an Expert unpacked from Gira's installer: [(folder in the unpacked installer, where Expert looks for it)].
-    Gira's installer puts Expert's library outside the program folder, and Expert looks for it there: $DOCUMENTS
-    (logic modules, QuadClient templates and plug-ins, help, templates) in the user's own Documents, $APPDATA (its
-    settings) in the user's AppData. Empty for an installed Expert."""
+    Gira's installer puts Expert's library outside the program folder, and Expert only looks for it there:
+    $DOCUMENTS (logic modules, QuadClient templates and plug-ins, help, templates) in Public Documents, $APPDATA (its
+    settings) in the user's AppData. Empty for an installed Expert, or when the place is unknown (not Windows)."""
     env = os.environ if env is None else env
     program = pathlib.Path(expert) if expert else None
     if not program or not program.is_dir():
         return []
-    roots = (('$DOCUMENTS', user_documents(env, known)),
-             ('$APPDATA', pathlib.Path(env['APPDATA']) if env.get('APPDATA') else None))
+    public = known('PublicDocuments') or (pathlib.Path(env['PUBLIC']) / 'Documents' if env.get('PUBLIC') else None)
+    roots = (('$DOCUMENTS', public), ('$APPDATA', pathlib.Path(env['APPDATA']) if env.get('APPDATA') else None))
     pairs = []
     for part, root in roots:
         base = program / part / 'Gira'
@@ -767,7 +758,7 @@ INFO = {
                 '4.4 is fully verified. "From installer…" takes the ZIP (or setup .exe) downloaded from Gira and '
                 'unpacks it with 7-Zip into the Data\\Expert folder next to the tools, without running or installing it; that '
                 'folder is then filled in. Expert also needs its library (logic modules, QuadClient templates, help) '
-                'in your own Documents (Documents\\Gira\\HS+FS Experte <version>): the window offers to copy it there.',
+                'in Public Documents, where Gira\'s installer puts it: the window offers to copy it there.',
     'r_prg': 'The PRG.DAT the decoded JSON was made from. The HST you save in Expert is compared with it later '
              '(button 2 and tab 4). It is found by itself, by its checksum, when it is next to the decoded folder '
              '(where tabs 1 and 2 save); otherwise choose it here. For a PRG.DAT or HST as input it is that file.',
@@ -1008,18 +999,10 @@ def run_self_test():
                        sorted(['a44.hst', 'b413.hst', 'prg.dat', 'r.json', 'r-2.json', 'pf', 'syn.dat'])))
         checks.append(('the panel summary is read again for another file (no stale result)',
                        project_info(t / 'syn.dat')['counts'] == info['counts']))
-        env_u = dict(env, USERPROFILE=str(t / 'me'))
-        own_quad = t / 'me/Documents/Gira/HS+FS Experte 4.13/quad'
-        before = documents_folder('4.13', 'quad', env_u, known=lambda n: None)
-        (t / 'pub/Documents/Gira/HS+FS Experte 4.13/quad').mkdir(parents=True)
-        only_public = documents_folder('4.13', 'quad', env_u, known=lambda n: None)
-        own_quad.mkdir(parents=True)
-        both = documents_folder('4.13', 'quad', env_u, known=lambda n: None)
-        checks.append(('projects and the QuadClient folder in the user\'s own Documents; Public Documents only when '
-                       'only that one exists',
+        checks.append(('projects in Documents, the QuadClient folder in Public Documents',
                        documents_folder('4.4', 'Projekte', env, t) == t / 'Documents/Gira/HS+FS Experte 4.4/Projekte'
-                       and before == own_quad and both == own_quad
-                       and only_public == t / 'pub/Documents/Gira/HS+FS Experte 4.13/quad'))
+                       and documents_folder('4.13', 'quad', env, known=lambda n: None) ==
+                       t / 'pub/Documents/Gira/HS+FS Experte 4.13/quad'))
         pe = t / 'pf' / 'Gira' / 'Expert-renamed'
         pe.mkdir()
         (pe / 'experte.exe').write_bytes(b'MZ' + b'\0' * 64 + b'\xbd\x04\xef\xfe' +
@@ -1030,9 +1013,9 @@ def run_self_test():
                        and expert_version(exe44) == '4.4' and exe_version(t / 'prg.dat') is None))
         onedrive = t / 'OneDrive' / 'Documenten'
         known = {'Documents': onedrive, 'PublicDocuments': t / 'Openbaar'}.get
-        checks.append(('Documents where Windows says it is, also when moved to OneDrive',
+        checks.append(('Documents where Windows says it is, also when moved to OneDrive; Public Documents likewise',
                        documents_folder('4.4', 'Projekte', env, known=known) == onedrive / 'Gira/HS+FS Experte 4.4/Projekte'
-                       and documents_folder('4.13', 'quad', env, known=known) == onedrive / 'Gira/HS+FS Experte 4.13/quad'
+                       and documents_folder('4.13', 'quad', env, known=known) == t / 'Openbaar/Gira/HS+FS Experte 4.13/quad'
                        and documents_folder('4.4', 'Projekte', {}, known=lambda n: None, home=None).parts[-4:] ==
                        ('Documents', 'Gira', 'HS+FS Experte 4.4', 'Projekte')))
         dl = t / 'HS-Recovery-1' / 'prg'
@@ -1143,19 +1126,19 @@ def run_self_test():
         (prog / '$DOCUMENTS' / 'Gira' / 'HS+FS Experte 4.13' / 'logic' / '2_b.hsl').write_bytes(b'new')
         (prog / '$APPDATA' / 'Gira' / 'HS+FS Experte 4.13').mkdir(parents=True)
         (prog / '$APPDATA' / 'Gira' / 'HS+FS Experte 4.13' / 'experte.dat').write_bytes(b'new')
-        env = {'USERPROFILE': str(t / 'me'), 'PUBLIC': str(t / 'Public'), 'APPDATA': str(t / 'AppData')}
-        own = t / 'me' / 'Documents' / 'Gira' / 'HS+FS Experte 4.13' / 'logic' / '2_b.hsl'
+        env = {'PUBLIC': str(t / 'Public'), 'APPDATA': str(t / 'AppData')}
+        own = t / 'Public' / 'Documents' / 'Gira' / 'HS+FS Experte 4.13' / 'logic' / '2_b.hsl'
         own.parent.mkdir(parents=True)
         own.write_bytes(b'own')
         kw = dict(env=env, known=lambda name: None)
         before = len(library_missing(prog, **kw))
         copied = install_library(prog, **kw)
-        checks.append(('an unpacked Expert\'s library is copied to the user\'s own Documents and AppData, where Expert '
-                       'looks for it, not to Public Documents; a file already there is kept; an installed Expert needs nothing',
-                       before == 2 and copied == 2 and own.read_bytes() == b'own' and not (t / 'Public').exists()
+        checks.append(('an unpacked Expert\'s library is copied to Public Documents and AppData, where Expert looks '
+                       'for it; a file already there is kept; an installed Expert needs nothing',
+                       before == 2 and copied == 2 and own.read_bytes() == b'own'
                        and (t / 'AppData' / 'Gira' / 'HS+FS Experte 4.13' / 'experte.dat').is_file()
                        and (own.parent / '1_a.hsl').is_file() and library_missing(prog, **kw) == []
-                       and expert_library(t / 'none', **kw) == []))
+                       and expert_library(t / 'Public', **kw) == []))
     with tempfile.TemporaryDirectory() as tmp:
         t = pathlib.Path(tmp)
         item = {'kind': 'quadclient_template', 'id': '1-120', 'name': 'Demo', 'version': '1.0', 'state': 'differs',

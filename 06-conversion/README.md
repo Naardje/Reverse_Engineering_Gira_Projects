@@ -117,7 +117,7 @@ python3 hs3_to_hs4.py --self-test
 python3 hs3_to_hs4.py PROJECT.hs3 [--blank BLANK.hs4] --out "<Expert 4.13 project folder>" [--name NAME] \
         [--expert gira_experte_setup_v4.13.0.zip | "<Program Files>/Gira/HS+FS Experte 4.13" [--keep-logic]] \
         [--source-expert gira_experte_setup_v4.4.0.zip] [--keep-quad] [--new-password-rules] \
-        [--quad "<Documents>/Gira/HS+FS Experte 4.13/quad" [--quad-import]]
+        [--quad "<Public Documents>/Gira/HS+FS Experte 4.13/quad" [--quad-import]]
 ```
 
 The tool writes these new files and never overwrites one:

@@ -661,7 +661,7 @@ class App:
 
     def offer_library(self, expert):
         """An Expert unpacked from Gira's installer lacks its library where Expert looks for it (logic modules,
-        QuadClient templates and help in your own Documents, its settings in AppData): Gira's installer puts it there.
+        QuadClient templates and help in Public Documents, its settings in AppData): Gira's installer puts it there.
         Ask once per Expert folder to copy it there; only adds, never replaces a file."""
         from tkinter import messagebox
         asked = self.__dict__.setdefault('library_asked', set())

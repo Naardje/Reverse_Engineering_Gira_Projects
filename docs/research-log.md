@@ -785,3 +785,7 @@ Correction from the owner, who works on Windows with Expert unpacked, never inst
 ## 2026-12-09 — One folder per project and format
 
 Report from the owner: after tab 3 had written `<name>.hs3` and its project folder `<name>` into `Data\Projects`, tab 6 refused to write `<name>.hs4` there, because the converted project needs a project folder of the same name. On request, each project now gets its own folder in the chosen folder: `<name> HS3` for step 03 (in tab 3 and the guided recovery; `<name> HS4` when step 03 itself makes an `.hs4` with Expert 4.12 or later) and `<name> HS4` for step 06. A name whose HS3 or HS4 folder exists already gets `-2`, `-3` in the guided recovery, as before.
+
+## 2026-12-09 — Correction: the library belongs in Public Documents after all
+
+Tested by the owner on Windows with Expert 4.13 unpacked: with the library in the user's own Documents, Expert 4.13 still reported the four door-communication logic modules missing. With the same `$DOCUMENTS` part copied to `C:\Users\Public\Documents\Gira\HS+FS Experte 4.13`, those errors were gone. This agrees with the official Expert 4.4 installation on Windows Server 2022 ([template notes](../03-reconstruction/QUADCONFIG-TEMPLATES.md)). Expert keeps the library in the shared Public Documents and the user's projects, backups and templates (`Projekte`, `Backups`, `Vorlagen`) in the user's own Documents. The change of the previous entry is undone: the window copies the library to Public Documents again, and its settings to the user's AppData.
