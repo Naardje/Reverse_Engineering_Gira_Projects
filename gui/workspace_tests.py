@@ -195,6 +195,13 @@ def scenarios(tmp):
     (tmp / 'Projekte' / 'Recovered.hs3').write_bytes(b'')
     checks.append(('an existing project is never overwritten: the next run uses a new name',
                    ws.project_name() == 'Recovered-2'))
+    ws.set(name='prg 4.' + 'x' * 50)
+    first = ws.project_name()
+    (tmp / 'Projekte' / (first + '.hs3')).write_bytes(b'')
+    second = ws.project_name()
+    checks.append(('a typed name with a space or dot is cleaned, and name-2 stays within 40 characters',
+                   first == 'prg_4_' + 'x' * 34 and second.endswith('-2') and len(second) == 40))
+    ws.set(name='Recovered')
 
     saved = tmp / 'saved.hst'
     saved.write_bytes(b'PK synthetic')

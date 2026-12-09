@@ -59,6 +59,10 @@ def scenarios(tmp, tk):
                    all(pathlib.Path(v.get()).parent == core.DATA for v in (app.e_folder, app.r_out, app.c_out,
                                                                            app.u_folder))
                    and core.default_workspace().parent == core.DATA / 'Recoveries'))
+    app.r_name.set('prg 4.dec')
+    typed = app.r_name.get()
+    app.r_name.set('Recovered')
+    checks.append(('the Project name field turns a space or dot into _ as it is typed', typed == 'prg_4_dec'))
     checks.append(('the window opens on the guided recovery, with nothing open and the technical output hidden',
                    app.modes.index('current') == 0 and app.ws is None and not app.details.winfo_manager()
                    and app.g_title.cget('text') == 'Start a recovery'))

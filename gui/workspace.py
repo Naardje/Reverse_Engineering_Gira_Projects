@@ -360,16 +360,17 @@ class Workspace:
         """The project name, or name-2, -3 ... when a project of that name is already in the folder (an earlier
         run's project stays; nothing is overwritten)."""
         s = self.settings
-        out, base = pathlib.Path(s['out']), s['name']
+        out, base = pathlib.Path(s['out']), core.project_name(s['name'])
         name, n = base, 2
         while (out / (name + '.hs3')).exists() or (out / (name + '.hs4')).exists() or (out / name).exists():
-            name, n = '%s-%d' % (base, n), n + 1
+            suffix = '-%d' % n                          # the -N stays within step 03's 40 characters
+            name, n = base[:core.NAME_MAX - len(suffix)] + suffix, n + 1
         return name
 
     def plan_reconstruct(self):
         s = self.settings
-        if not s['out'] or not s['name']:
-            raise ValueError('choose where to save the project and its name first')
+        if not s['out'] or not core.project_name(s['name']):
+            raise ValueError('choose where to save the project and its name (letters, digits, - and _) first')
         work = self.fresh('work')
         name = self.project_name()
         cmd = core.reconstruct_command(self.out('decode')['json'], s['out'], name, work, s['expert'],

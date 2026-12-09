@@ -188,6 +188,7 @@ class App:
                                                                                   sticky='w')
         self.row(sets, 'Save project in', self.g_out, 'folder', 2, info='r_out')
         self.field(sets, 'Project name', self.g_name, 3, info='r_name')
+        self.keep_valid_name(self.g_name)
         for var, key in ((self.g_expert, 'expert'), (self.g_out, 'out'), (self.g_name, 'name')):
             var.trace_add('write', lambda *_, v=var, k=key: self.setting_changed(k, v))
 
@@ -272,7 +273,7 @@ class App:
     def setting_changed(self, key, var):
         if not self.ws or getattr(self, 'loading', False):
             return
-        value = var.get().strip()
+        value = core.project_name(var.get()) if key == 'name' else var.get().strip()
         if self.ws.settings.get(key) != value:
             self.ws.set(**{key: value})
             if key == 'expert' and core.expert_version(value) and not self.g_out.get().strip():
@@ -646,6 +647,16 @@ class App:
         book.add(f, text=title)
         return f
 
+    def keep_valid_name(self, var):
+        """A project name field only keeps what step 03 accepts: a space, a dot or another character becomes _ as
+        it is typed (or pasted), accents are dropped, and it stops at 40 characters."""
+        def clean(*_):
+            value = var.get()
+            if core.typed_project_name(value) != value:
+                var.set(core.typed_project_name(value))
+        var.trace_add('write', clean)
+        clean()
+
     def field(self, frame, label, var, r, hint=None, show=None, width=30, info=None):
         ttk = self.ttk
         ttk.Label(frame, text=label).grid(row=r, column=0, sticky='w', pady=2, padx=(0, 8))
@@ -761,6 +772,7 @@ class App:
         self.row(f, 'Save project in', self.r_out, 'folder', 7, 'Data\\Projects next to the tools by default; open it in Expert with File -> Open',
                  info='r_out')
         self.field(f, 'Project name', self.r_name, 9, info='r_name')
+        self.keep_valid_name(self.r_name)
         self.ttk.Label(f, text='If something is missing').grid(row=10, column=0, sticky='w', pady=(6, 0))
         opts = self.ttk.Frame(f)
         opts.grid(row=10, column=1, columnspan=3, sticky='w', pady=(6, 0))
@@ -923,6 +935,10 @@ class App:
                 'Project name': self.r_name}
         if not self.require(need, files=('Decoded JSON', 'Expert folder')):
             return
+        if not core.project_name(self.r_name.get()):
+            messagebox.showerror('Gira HomeServer Recovery', 'The project name needs at least one letter or digit '
+                                 '(letters, digits, - and _ only).')
+            return
         if core.expert_version(self.r_expert.get()) is None:
             messagebox.showerror('Gira HomeServer Recovery', 'No Expert program found in the Expert folder '
                                  '(experte.exe is missing). Expert can be downloaded from the Gira website.')
@@ -949,7 +965,7 @@ class App:
                 return
             reference = chosen
         self.run('reconstruct', core.reconstruct_command(
-            src, self.r_out.get(), self.r_name.get().strip(), core.work_folder(src),
+            src, self.r_out.get(), core.project_name(self.r_name.get()), core.work_folder(src),
             self.r_expert.get(), self.r_supplied.get() or None, rebuild=self.r_rebuild.get(), reference=reference))
 
     def audit_saved(self):

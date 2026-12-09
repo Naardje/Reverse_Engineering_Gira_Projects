@@ -14,6 +14,7 @@ import pathlib
 import re
 import struct
 import sys
+import unicodedata
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -349,6 +350,22 @@ def unpacked_folder(lines):
     return None
 
 
+NAME_MAX = 40                                            # step 03 accepts letters, digits, - and _, at most 40
+
+
+def typed_project_name(text):
+    """What the Project name field keeps while the user types: accents dropped (é -> e), every other character
+    that is not a letter, digit, - or _ (a space, a dot, a slash ...) replaced by _, at most 40 characters."""
+    text = unicodedata.normalize('NFKD', text).encode('ascii', 'ignore').decode('ascii')
+    return re.sub(r'[^A-Za-z0-9_-]', '_', text)[:NAME_MAX]
+
+
+def project_name(text):
+    """The project name step 03 is given: the typed name cleaned the same way, without - or _ at either end.
+    Empty when nothing usable is left."""
+    return typed_project_name(text.strip()).strip('_-')
+
+
 def reconstruct_command(source, out, name, work, expert=None, supplied=None, blank=None, rebuild=False, template=None,
                         reference=None):
     """Step 03, up to the generated project (the Expert check and export are done in Expert afterwards). Without a
@@ -661,7 +678,8 @@ INFO = {
     'r_out': 'Where the new project is saved: a file <name>.hs3 (or .hs4) and a folder <name>. By default this is '
              'Data\\Projects next to the tools, where everything the tools make is kept; open it in Expert with File '
              '-> Open. Nothing is overwritten.',
-    'r_name': 'The name of the new project in Expert: letters, digits, - and _ only.',
+    'r_name': 'The name of the new project in Expert: letters, digits, - and _ only, at most 40 characters. '
+              'A space, a dot or another character is replaced by _ as you type; accents are dropped.',
     'r_rebuild': 'What to do when the project needs something that is neither in Expert nor in your supplied files '
                  'folder, for example a custom logic module. "Stop" (the default) ends the run before anything is '
                  'written, so you can supply the original files first. "Experimental rebuild" reconstructs what it '
@@ -1000,6 +1018,11 @@ def run_self_test():
                        and decode_folder(inside) == inside.parent and decode_folder(outside) == DATA / 'Decoded'
                        and not (DATA / 'Recoveries').exists()))
     DATA = saved
+    checks.append(('a project name with spaces, dots or accents becomes one step 03 accepts; too long is cut at 40',
+                   project_name(' prg 4 december ') == 'prg_4_december' and project_name('Rénovatie.v2') ==
+                   'Renovatie_v2' and typed_project_name('a b') == 'a_b' and project_name('...') == ''
+                   and len(project_name('x' * 60)) == NAME_MAX and project_name('Recovered') == 'Recovered'
+                   and all(re.match(r'^[A-Za-z0-9_-]{1,40}$', project_name(t)) for t in ('a/b\\c', 'ß-1', 'é' * 50 + 'x'))))
     checks.append(('every tool script exists',
                    all(p.is_file() for p in (EXTRACT, DECODE, RECONSTRUCT, AUDIT, UPLOAD, CONVERT))))
     checks.append(('exit codes explained; unknown codes and a stop by the user too',
