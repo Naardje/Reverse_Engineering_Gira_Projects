@@ -63,10 +63,10 @@ class App:
         self.modes.add(guided, text='Guided recovery')
         self.modes.add(advanced, text='Advanced tools')
         top = ttk.Frame(advanced)
-        top.pack(fill='x')
+        top.pack(fill='both', expand=True)
+        self.project_panel(top)                         # packed first, so the tabs never push it out of the window
         self.book = book = ttk.Notebook(top)
         book.pack(side='left', fill='both', expand=True)
-        self.project_panel(top)
         self.extract_tab(book)
         self.decode_tab(book)
         self.reconstruct_tab(book)
@@ -767,7 +767,7 @@ class App:
                  'the program download of your HomeServer (tab 1)', info='d_prg')
         self.row(f, 'Save in folder', self.d_folder, 'folder', 2, 'a new PRG-Decode-<time> folder is made here',
                  info='d_folder')
-        self.button(f, 'Convert', self.decode, 4)
+        self.button(f, 'Decode', self.decode, 4)
 
     def decode(self):
         if not self.require({'PRG.DAT': self.d_prg, 'Save in folder': self.d_folder}, files=('PRG.DAT', 'Save in folder')):
@@ -778,7 +778,7 @@ class App:
     def reconstruct_tab(self, book):
         tk = self.tk
         f = self.frame(book, '3 · Reconstruct')
-        self.r_source = tk.StringVar()
+        self.r_source, self.r_prg = tk.StringVar(), tk.StringVar()
         self.r_expert = tk.StringVar(value=self.text(core.default_expert()))
         self.auto = {'expert': self.r_expert.get()}       # values the window filled in; a choice of yours stays
         self.r_expert_note = tk.StringVar()
@@ -787,33 +787,38 @@ class App:
         self.auto['out'] = self.r_out.get()
         self.r_rebuild = tk.BooleanVar(value=False)    # experimental: only after an informed choice
         self.r_source.trace_add('write', lambda *_: self.show_info(self.r_source.get()))
+        self.r_source.trace_add('write', lambda *_: self.find_original())
         self.r_expert.trace_add('write', lambda *_: self.expert_changed())
         self.row(f, 'Decoded JSON', self.r_source, [('Decoded JSON (tab 2)', 'projection.json *.json'),
                                                      ('PRG.DAT or HST', '*.dat *.DAT *.hst'), ('All', '*')], 0,
                  'projection.json from tab 2 (a PRG.DAT or HST also works)', info='r_source')
-        self.row(f, 'Expert folder', self.r_expert, 'folder', 2,
+        self.row(f, 'Original PRG.DAT', self.r_prg, [('PRG.DAT', '*.dat *.DAT'), ('All', '*')], 2,
+                 'the PRG.DAT the JSON was decoded from; found by itself when it is next to the decoded folder',
+                 info='r_prg')
+        self.row(f, 'Expert folder', self.r_expert, 'folder', 4,
                  'program folder of HS+FS Experte, any version, or "From installer…" for the download from Gira',
                  extra=('From installer…', lambda: self.from_installer(self.r_expert)), info='r_expert')
-        self.ttk.Label(f, textvariable=self.r_expert_note, foreground='#1f4e9c').grid(row=4, column=1, columnspan=4,
+        self.ttk.Label(f, textvariable=self.r_expert_note, foreground='#1f4e9c').grid(row=6, column=1, columnspan=4,
                                                                                     sticky='w')
-        self.row(f, 'Supplied files\n(optional)', self.r_supplied, 'folder', 5,
+        self.row(f, 'Supplied files\n(optional)', self.r_supplied, 'folder', 7,
                  'leave empty unless you supply files; empty: a folder next to the input is used',
                  extra=('Open', lambda: self.supplied_folder() and open_folder(self.supplied_folder())))
-        self.ttk.Button(f, text='ⓘ', width=3, command=self.show_dependencies).grid(row=5, column=4, padx=(4, 0))
-        self.row(f, 'Save project in', self.r_out, 'folder', 7, 'Data\\Projects next to the tools by default; open it in Expert with File -> Open',
+        self.ttk.Button(f, text='ⓘ', width=3, command=self.show_dependencies).grid(row=7, column=4, padx=(4, 0))
+        self.row(f, 'Save project in', self.r_out, 'folder', 9, 'Data\\Projects next to the tools by default; open it in Expert with File -> Open',
                  info='r_out')
-        self.field(f, 'Project name', self.r_name, 9, info='r_name')
+        self.field(f, 'Project name', self.r_name, 11, info='r_name')
         self.keep_valid_name(self.r_name)
-        self.ttk.Label(f, text='If something is missing').grid(row=10, column=0, sticky='w', pady=(6, 0))
+        self.ttk.Label(f, text='If something is missing').grid(row=12, column=0, sticky='w', pady=(6, 0),
+                                                              padx=(0, 8))
         opts = self.ttk.Frame(f)
-        opts.grid(row=10, column=1, columnspan=3, sticky='w', pady=(6, 0))
+        opts.grid(row=12, column=1, columnspan=3, sticky='w', pady=(6, 0))
         self.ttk.Radiobutton(opts, text='stop, I will supply it', variable=self.r_rebuild,
                              value=False).pack(side='left')
         self.ttk.Radiobutton(opts, text='experimental rebuild…', variable=self.r_rebuild, value=True,
                              command=self.confirm_rebuild).pack(side='left', padx=(12, 0))
         self.info_button(opts, 'r_rebuild', 'If something is missing')
         buttons = self.ttk.Frame(f)
-        buttons.grid(row=11, column=1, columnspan=3, sticky='w')
+        buttons.grid(row=13, column=1, columnspan=3, sticky='w')
         for text, cmd in (('1. Generate project', self.generate), ('2. Audit saved HST…', self.audit_saved)):
             b = self.ttk.Button(buttons, text=text, command=cmd)
             b.pack(side='left', padx=(0, 8), pady=(10, 0))
@@ -826,6 +831,15 @@ class App:
         text = wsm.EXPERIMENTAL_REBUILD.format(n='one or more', items='  (the list: ⓘ on the "Supplied files" row)')
         if not messagebox.askyesno('Experimental rebuild', text, icon='warning', default='no', parent=self.root):
             self.r_rebuild.set(False)
+
+    def find_original(self):
+        """Fill in the original PRG.DAT when it is found next to the decoded folder (by its checksum), unless you
+        chose one yourself."""
+        if self.r_prg.get().strip() and self.r_prg.get() != self.auto.get('prg'):
+            return
+        found = core.original_download(self.r_source.get().strip()) if self.r_source.get().strip() else None
+        self.r_prg.set(str(found) if found else '')
+        self.auto['prg'] = self.r_prg.get()
 
     def supplied_folder(self):
         """The supplied files folder: the one you chose, else step 03's default in the work folder."""
@@ -976,29 +990,35 @@ class App:
             return
         self.offer_library(self.r_expert.get().strip())
         src = self.r_source.get()
-        reference = core.original_download(src)
+        reference = self.r_prg.get().strip() or core.original_download(src)
         if reference is None:
-            from tkinter import filedialog
-            messagebox.showinfo('Original PRG.DAT', 'The original PRG.DAT this JSON was decoded from was not found '
-                                'next to it. Choose it now: the HST you save in Expert is compared with it later.',
-                                parent=self.root)
-            chosen = filedialog.askopenfilename(title='The original PRG.DAT', filetypes=[('PRG.DAT', '*.dat *.DAT'),
-                                                                                          ('All', '*')])
-            if not chosen:
-                return
+            messagebox.showerror('Gira HomeServer Recovery', 'Please fill in: Original PRG.DAT (the PRG.DAT this JSON '
+                                 'was decoded from; the HST you save in Expert is compared with it later).',
+                                 parent=self.root)
+            return
+        if not pathlib.Path(reference).is_file():
+            messagebox.showerror('Gira HomeServer Recovery', 'Not found: %s' % reference, parent=self.root)
+            return
+        if src.lower().endswith('.json'):
             try:
                 expected = json.loads(pathlib.Path(src).read_text('utf-8'))['source']['sha256']
             except (OSError, ValueError, KeyError):
                 expected = None
-            if expected and core.sha256(chosen) != expected:
+            if expected and core.sha256(reference) != expected:
                 messagebox.showerror('Gira HomeServer Recovery', 'This is not the PRG.DAT the JSON was decoded from '
                                      '(the contents differ). Choose the original one, or decode this PRG.DAT again '
                                      'in tab 2.', parent=self.root)
                 return
-            reference = chosen
+        name = core.project_name(self.r_name.get())
+        hs3 = pathlib.Path(self.r_out.get()) / (name + '.hs3')
+
+        def then(code):
+            if hs3.is_file() and hasattr(self, 'c_hs3'):    # handed on to tab 6, like tab 2 hands on to tab 3
+                self.c_hs3.set(str(hs3))
         self.run('reconstruct', core.reconstruct_command(
-            src, self.r_out.get(), core.project_name(self.r_name.get()), core.work_folder(src),
-            self.r_expert.get(), self.r_supplied.get() or None, rebuild=self.r_rebuild.get(), reference=reference))
+            src, self.r_out.get(), name, core.work_folder(src),
+            self.r_expert.get(), self.r_supplied.get() or None, rebuild=self.r_rebuild.get(), reference=reference),
+            then=then)
 
     def audit_saved(self):
         from tkinter import filedialog, messagebox
@@ -1028,12 +1048,12 @@ class App:
         self.row(f, 'Output folder', self.c_out, 'folder', 4, 'nothing is overwritten', info='c_out')
         installed = core.installed_experts().get('4.13')
         self.c_expert = tk.StringVar(value=str(installed) if installed else '')
-        self.row(f, 'Expert 4.13', self.c_expert, [('Expert installer', '*.zip *.exe')], 6,
-                 'optional: the installer as downloaded from Gira, or its program folder', info='c_expert',
-                 extra=('Folder…', lambda: self.browse(self.c_expert, 'folder')))
+        self.row(f, 'Expert 4.13 folder', self.c_expert, 'folder', 6,
+                 'optional: program folder of Expert 4.13, or "From installer…" for the download from Gira',
+                 extra=('From installer…', lambda: self.from_installer(self.c_expert)), info='c_expert')
         self.c_import = tk.BooleanVar(value=False)
-        self.ttk.Checkbutton(f, variable=self.c_import, text='Optional: add the QuadClient templates and plug-ins that '
-                             'Expert 4.13 lacks (only adds, never replaces)').grid(row=8, column=1, columnspan=3, sticky='w')
+        self.ttk.Checkbutton(f, variable=self.c_import, text='Optional: add the QuadClient templates the project uses '
+                             'and Expert 4.13 lacks (only adds)').grid(row=8, column=1, columnspan=3, sticky='w')
         self.info_button(f, 'c_import', 'QuadClient templates and plug-ins', row=8, column=4, padx=(4, 0))
         self.button(f, 'Convert', self.convert, 9)
 
@@ -1100,9 +1120,9 @@ class App:
         self.u_expert = tk.StringVar()
         self.u_note = tk.StringVar()
         self.u_hst.trace_add('write', lambda *_: self.upload_note())
-        self.row(f, 'HST file', self.u_hst, [('HST', '*.hst')], 1, 'saved by Expert 4.4 (Transfer → Save in file)', info='u_hst')
+        self.row(f, 'HST file', self.u_hst, [('HST', '*.hst')], 1, 'saved by Expert (Transfer → Save in file)', info='u_hst')
         self.row(f, 'Expert folder\n(optional)', self.u_expert, 'folder', 3, 'may stay empty; with it the HST signature is '
-                 'checked too', info='u_expert')
+                 'checked too', extra=('From installer…', lambda: self.from_installer(self.u_expert)), info='u_expert')
         self.u_note_label = tk.Label(f, textvariable=self.u_note, anchor='w', justify='left', wraplength=640)
         self.u_note_label.grid(row=12, column=0, columnspan=5, sticky='w', pady=(8, 0))
         self.u = self.connection_fields(f, 'u', 5)

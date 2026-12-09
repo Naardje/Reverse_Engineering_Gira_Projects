@@ -696,7 +696,7 @@ INFO = {
                 'projection.json (readable summary), records.txt (all runtime records) and files\\ (the files inside '
                 'the PRG.DAT: designs, logic modules, QuadClient). Tab 3 reads this folder. By default: next to the PRG.DAT '
                 'when it is in the Data folder, else Data\\Decoded. Nothing is overwritten.',
-    'r_source': 'The projection.json that tab 2 made (it is filled in automatically after Convert). As soon as it '
+    'r_source': 'The projection.json that tab 2 made (it is filled in automatically after Decode). As soon as it '
                 'is chosen, the panel on the right shows what the project contains and which Expert version it '
                 'needs. A PRG.DAT or an HST exported by Expert also works.',
     'r_expert': 'The program folder of HS+FS Experte, any version, for example C:\\Program Files (x86)\\Gira\\HS+FS '
@@ -705,8 +705,11 @@ INFO = {
                 'modules, designs and QuadClient parts that come with Expert are taken from this folder. Only Expert '
                 '4.4 is fully verified. "From installer…" takes the ZIP (or setup .exe) downloaded from Gira and '
                 'unpacks it with 7-Zip into the Data\\Expert folder next to the tools, without running or installing it; that '
-                'folder is then filled in. Its files are enough to rebuild the project; opening, checking and saving it '
-                'in Expert still needs Expert installed.',
+                'folder is then filled in. Expert also needs its library (logic modules, QuadClient templates, help) '
+                'in Public Documents, where Gira\'s installer puts it: the window offers to copy it there.',
+    'r_prg': 'The PRG.DAT the decoded JSON was made from. The HST you save in Expert is compared with it later '
+             '(button 2 and tab 4). It is found by itself, by its checksum, when it is next to the decoded folder '
+             '(where tabs 1 and 2 save); otherwise choose it here. For a PRG.DAT or HST as input it is that file.',
     'r_supplied': 'Optional. One folder for the files you supply yourself, so you do not have to pick them one by one: '
                   'hsl\\ (logic modules), designs\\ and quadclient\\templates, plugins, symbols. The subfolders are '
                   'made on the first run. Below: what the project needs from outside, where it was found, and what is '
@@ -724,9 +727,10 @@ INFO = {
     'k_export': 'The HST you saved in Expert with Transfer -> Save in file (Übertragen -> In Datei speichern).',
     'k_reference': 'What to compare with: the original PRG.DAT of the HomeServer, or another HST. When the two come '
                    'from different Expert versions, objects are compared by their source ID.',
-    'u_hst': 'The HST to upload, saved by Expert 4.4 with Transfer -> Save in file. It is checked before anything '
+    'u_hst': 'The HST to upload, saved by Expert with Transfer -> Save in file. It is checked before anything '
              'is sent.',
-    'u_expert': 'Optional; may stay empty. The Expert program folder; with it the HST\'s signature is checked too.',
+    'u_expert': 'Optional; may stay empty. The Expert program folder, or "From installer…" for the download from '
+                'Gira; with it the HST\'s signature is checked too.',
     'u_folder': 'Where the backup of the project now on the HomeServer is saved, before the upload. A new folder '
                 'HS-Upload-<date-time> is made here. By default: Data\\Backups next to the tools. Nothing is overwritten.',
     'c_hs3': 'The project of an older Expert 4.x (.hs3). Its project folder (same name, without .hs3) must be '
@@ -735,9 +739,9 @@ INFO = {
              'in Expert 4.13 directly.',
     'c_blank': 'A new, empty project saved by Expert 4.13 (File -> New, then save). Its settings are the base of '
                'the converted project.',
-    'c_expert': 'Optional. Expert 4.13 as you downloaded it from Gira (the ZIP or the setup .exe), or its program '
-                'folder; an installed Expert 4.13 is filled in. An installer is unpacked into Data\\Expert and never '
-                'run. The project\'s logic blocks are carried over to Expert 4.13\'s logic modules: links follow '
+    'c_expert': 'Optional. The program folder of Expert 4.13; an installed or unpacked Expert 4.13 is filled in. '
+                '"From installer…" takes the ZIP (or setup .exe) downloaded from Gira and unpacks it into '
+                'Data\\Expert, without running it. The project\'s logic blocks are carried over to Expert 4.13\'s logic modules: links follow '
                 'renumbered inputs and outputs, and an input whose default changed keeps its old value. When every '
                 'block can be carried over, the converted project gets Expert 4.13\'s logic modules '
                 '(hs_dat\\logik.dat), as a project made in Expert 4.13 has them. Otherwise the project keeps its own and the report names '

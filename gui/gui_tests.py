@@ -11,6 +11,7 @@ tab's warning for an HST that was not audited, and the tunnel option of tab 1.
 
   python3 gui_tests.py --self-test
 """
+import json
 import os
 import pathlib
 import sys
@@ -76,6 +77,19 @@ def scenarios(tmp, tk):
                    copied and len(shown) == asked and any('only adds' in t.lower() for _, t in shown)))
     del os.environ['PUBLIC']
     shown.clear()
+    dl = tmp / 'ux' / 'HS-Recovery-1'
+    (dl / 'PRG-Decode-1').mkdir(parents=True)
+    (dl / 'prg.dat').write_bytes(b'synthetic program')
+    (dl / 'PRG-Decode-1' / 'projection.json').write_text(json.dumps({'source': {'sha256': core.sha256(dl / 'prg.dat')}}))
+    app.r_source.set(str(dl / 'PRG-Decode-1' / 'projection.json'))
+    found = app.r_prg.get()
+    app.r_prg.set(str(tmp / 'mine.dat'))
+    app.r_source.set(str(dl / 'PRG-Decode-1' / 'projection.json') + ' ')
+    checks.append(('tab 3 shows the original PRG.DAT in its own field, found next to the decoded folder; one you '
+                   'chose yourself stays',
+                   found == str(dl / 'prg.dat') and app.r_prg.get() == str(tmp / 'mine.dat')))
+    app.r_source.set('')
+    app.r_prg.set('')
     checks.append(('the window opens on the guided recovery, with nothing open and the technical output hidden',
                    app.modes.index('current') == 0 and app.ws is None and not app.details.winfo_manager()
                    and app.g_title.cget('text') == 'Start a recovery'))
