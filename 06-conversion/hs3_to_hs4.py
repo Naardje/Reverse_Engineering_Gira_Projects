@@ -900,7 +900,7 @@ def main(argv=None):
                     'default: the built-in Expert 4.13 defaults (blank413.json)')
     ap.add_argument('--out', help='folder for NAME.hs4 and NAME/ (new names only; nothing is overwritten)')
     ap.add_argument('--name', help='project name (default: the input\'s)')
-    ap.add_argument('--quad', help='Expert 4.13 quad folder (Public Documents/Gira/HS+FS Experte 4.13/quad), to '
+    ap.add_argument('--quad', help='Expert 4.13 quad folder (Documents/Gira/HS+FS Experte 4.13/quad), to '
                                    'compare the project\'s QuadClient templates and plug-ins with')
     ap.add_argument('--quad-import', action='store_true',
                     help='with --quad: add the missing templates and plug-ins there (never replaces a file)')

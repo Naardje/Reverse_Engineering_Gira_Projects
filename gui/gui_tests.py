@@ -70,15 +70,17 @@ def scenarios(tmp, tk):
     unpacked = tmp / 'tool' / 'Data' / 'Expert' / '4.13'
     (unpacked / '$DOCUMENTS' / 'Gira' / 'HS+FS Experte 4.13' / 'logic').mkdir(parents=True)
     (unpacked / '$DOCUMENTS' / 'Gira' / 'HS+FS Experte 4.13' / 'logic' / '1_a.hsl').write_bytes(b'x')
-    os.environ['PUBLIC'] = str(tmp / 'Public')
+    real_known = core.known_folder
+    core.known_folder = lambda name: tmp / 'me' / 'Documents' if name == 'Documents' else None
     answers['yes'] = True
     app.offer_library(str(unpacked))
-    copied = (tmp / 'Public' / 'Documents' / 'Gira' / 'HS+FS Experte 4.13' / 'logic' / '1_a.hsl').is_file()
+    copied = (tmp / 'me' / 'Documents' / 'Gira' / 'HS+FS Experte 4.13' / 'logic' / '1_a.hsl').is_file()
     asked = len(shown)
     app.offer_library(str(unpacked))
-    checks.append(('an unpacked Expert: the window offers to copy its library where Expert looks for it, once',
+    checks.append(('an unpacked Expert: the window offers to copy its library to your own Documents, where Expert '
+                   'looks for it, once',
                    copied and len(shown) == asked and any('only adds' in t.lower() for _, t in shown)))
-    del os.environ['PUBLIC']
+    core.known_folder = real_known
     shown.clear()
     dl = tmp / 'ux' / 'HS-Recovery-1'
     (dl / 'PRG-Decode-1').mkdir(parents=True)
